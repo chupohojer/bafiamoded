@@ -45480,8 +45480,8 @@ function readBafiaEdition() {
     history.replaceState(history.state, '', url.href);
     return explicit;
   }
-  try { return sessionStorage.getItem('bafia.edition.v1') === 'classic' ? 'classic' : 'modern'; }
-  catch { return 'modern'; }
+  try { return sessionStorage.getItem('bafia.edition.v1') === 'modern' ? 'modern' : 'classic'; }
+  catch { return 'classic'; }
 }
 
   var Launcher = class {
