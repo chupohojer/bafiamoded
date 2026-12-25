@@ -1617,9 +1617,7 @@ export default class Server extends Events<ServerEvents> {
       this.syncPushNotificationWorkerState();
 
       if(!wasAlreadySaved) {
-        this.reportOfficialCloudMessagingProbe(
-          'Официальный сервер принял Web FCM token и ответил cmts. Теперь полностью заблокируй iPhone и отправь этому аккаунту личное сообщение с другого аккаунта.'
-        );
+        this.logger.info('Official Web FCM registration acknowledged.');
       }
     } catch(error) {
       console.error(

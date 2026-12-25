@@ -2,7 +2,7 @@ import App from "../App";
 import Screen from "./Screen";
 import { wrap } from "../../../core/src/utils/TypeScript";
 import fs from "../../../core/src/fs/fs";
-import { getBackgroundImg, getTexture } from "../utils/Resources";
+import { getTexture } from "../utils/Resources";
 import { createElement } from "../../../core/src/utils/DOM";
 
 export default class Loading extends Screen {
@@ -15,7 +15,7 @@ export default class Loading extends Screen {
 
     App.title = 'Загрузка';
 
-    (async()=> this.element.style.background = `url(${await getBackgroundImg('menu3')}) 0% 0% / cover`)();
+    
 
     const header = document.createElement('div');
     header.className = 'header';

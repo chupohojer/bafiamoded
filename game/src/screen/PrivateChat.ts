@@ -6,7 +6,7 @@ import App from "../App";
 import ProfileInfo from "../dialog/ProfileInfo";
 import { MessageStyle } from "../enums";
 import { createElement, insertAtCaret } from '../../../core/src/utils/DOM'
-import { getAvatarImg, getBackgroundImg, getTexture } from "../utils/Resources";
+import { getAvatarImg, getTexture } from "../utils/Resources";
 import Friends from "./Friends";
 import Screen from "./Screen";
 import { applyMessageStyleBackground, currentUserHasVip, makeMessageStylePaletteButton, normalizeMessageStyle, openMessageStylePicker, readSelectedMessageStyle, saveSelectedMessageStyle } from "../utils/MessageStyleUI";
@@ -16,6 +16,111 @@ export default class PrivateChat extends Screen {
   writingElem!: HTMLDivElement
   input!: HTMLInputElement
   emojiPanel!: HTMLDivElement;
+
+  private privateViewportHost?: {element: HTMLElement, height: string, priority: string};
+
+  private restorePrivateViewportHost() {
+    const saved=this.privateViewportHost;
+    this.privateViewportHost=undefined;
+    if(saved) {
+      if(saved.height)saved.element.style.setProperty('height',saved.height,saved.priority);
+      else saved.element.style.removeProperty('height');
+    }
+  }
+
+  private normalizePrivateViewportHost() {
+    if(!isIOS()||!this.element.isConnected||
+      !(window.matchMedia('(display-mode: standalone)').matches||(navigator as any).standalone===true))return;
+    const active=document.activeElement;
+    if(active instanceof HTMLInputElement||active instanceof HTMLTextAreaElement||(active instanceof HTMLElement&&active.isContentEditable))return;
+    const vv=window.visualViewport;
+    if(!vv || Math.abs(vv.offsetTop)>1 || Math.abs(window.scrollY)>1 ||
+      Math.abs(vv.height-window.innerHeight)>6 || Math.abs(vv.scale-1)>.02)return;
+
+    // The launcher flow container is unzoomed CSS pixels inside a zoomed body.
+    // Its game window is absolute and already has its own viewport-sized height.
+    const win=App.element.closest('.win');
+    const host=win?.parentElement;
+    if(!(win instanceof HTMLElement)||!(host instanceof HTMLElement)||host.parentElement!==document.body||
+      getComputedStyle(win).position!=='absolute'||!/^\d+(?:\.\d+)?px$/.test(win.style.height))return;
+    if(this.privateViewportHost&&this.privateViewportHost.element!==host)return;
+    const outer=host.getBoundingClientRect();
+    const before=win.getBoundingClientRect();
+    const beforeApp=App.element.getBoundingClientRect();
+    const scale=outer.height/host.offsetHeight;
+    if(!Number.isFinite(scale)||scale<.25||scale>4||before.height<100||
+      Math.abs(before.height-window.innerHeight)>8||Math.abs(beforeApp.height-before.height)>8)return;
+    if(!this.privateViewportHost&&outer.height-before.height<12)return;
+    if(Math.abs(outer.height-before.height)<1.5)return;
+
+    const height=host.style.height,priority=host.style.getPropertyPriority('height');
+    host.style.setProperty('height',String(before.height/scale)+'px',priority);
+    const after=win.getBoundingClientRect();
+    const afterApp=App.element.getBoundingClientRect();
+    const same=(a:DOMRect,b:DOMRect)=>Math.abs(a.top-b.top)<1.5&&Math.abs(a.left-b.left)<1.5&&Math.abs(a.width-b.width)<1.5&&Math.abs(a.height-b.height)<1.5;
+    if(!same(before,after)||!same(beforeApp,afterApp)||Math.abs(host.getBoundingClientRect().height-before.height)>2){
+      if(height)host.style.setProperty('height',height,priority);else host.style.removeProperty('height');
+      return;
+    }
+    if(!this.privateViewportHost)this.privateViewportHost={element:host,height,priority};
+  }
+
+  private initialTouchFocusCleanup?: () => void;
+
+  private installInitialTouchFocus() {
+    this.initialTouchFocusCleanup?.();
+    const field = this.input;
+    if(!isIOS() || !field.isConnected ||
+      !(window.matchMedia('(display-mode: standalone)').matches || (navigator as any).standalone === true))return;
+
+    let tap: {id:number,x:number,y:number,time:number} | null = null;
+    const onTouchStart = (event: TouchEvent) => {
+      tap = null;
+      if(event.target !== field || !event.isTrusted || event.touches.length !== 1 ||
+        document.activeElement === field || field.value !== '')return;
+      const point = event.touches[0];
+      tap = {id:point.identifier,x:point.clientX,y:point.clientY,time:performance.now()};
+    };
+    const onTouchMove = (event: TouchEvent) => {
+      if(!tap)return;
+      const point = event.touches[0];
+      if(event.touches.length !== 1 || point.identifier !== tap.id ||
+        Math.hypot(point.clientX-tap.x,point.clientY-tap.y)>10)tap = null;
+    };
+    const onTouchCancel = () => { tap = null; };
+    const onTouchEnd = (event: TouchEvent) => {
+      const token = tap;
+      tap = null;
+      if(!token || event.target !== field || !event.isTrusted || !event.cancelable ||
+        !field.isConnected || document.activeElement === field || field.disabled ||
+        field.readOnly || field.value !== '' || event.touches.length !== 0 ||
+        event.changedTouches.length !== 1)return;
+      const point = event.changedTouches[0];
+      if(point.identifier !== token.id || performance.now()-token.time>450 ||
+        Math.hypot(point.clientX-token.x,point.clientY-token.y)>10)return;
+
+      // Focus inside the trusted gesture without the native reveal scroll.
+      // Existing text, selection gestures and failed focus retain native behavior.
+      try {
+        field.focus({preventScroll:true});
+        if(document.activeElement === field)event.preventDefault();
+      } catch {}
+    };
+    const passive = {capture:true,passive:true};
+    document.addEventListener('touchstart',onTouchStart,passive);
+    document.addEventListener('touchmove',onTouchMove,passive);
+    document.addEventListener('touchcancel',onTouchCancel,passive);
+    document.addEventListener('touchend',onTouchEnd,{capture:true,passive:false});
+
+    this.initialTouchFocusCleanup = () => {
+      tap = null;
+      document.removeEventListener('touchstart',onTouchStart,true);
+      document.removeEventListener('touchmove',onTouchMove,true);
+      document.removeEventListener('touchcancel',onTouchCancel,true);
+      document.removeEventListener('touchend',onTouchEnd,true);
+      this.initialTouchFocusCleanup = undefined;
+    };
+  }
 
   private keyboardCleanup?: () => void;
   private renderingHistory = false;
@@ -73,6 +178,7 @@ export default class PrivateChat extends Screen {
     }
 
     const restoreDocumentOrigin = () => {
+      if(!this.element.isConnected)return;
       /*
         Do not fight Safari while some other editable field is still
         focused during the keyboard-close animation.
@@ -109,6 +215,7 @@ export default class PrivateChat extends Screen {
 
       document.documentElement.scrollTop = 0;
       document.body.scrollTop = 0;
+      this.normalizePrivateViewportHost();
     };
 
     /*
@@ -154,21 +261,54 @@ export default class PrivateChat extends Screen {
     this.element.style.boxSizing = 'border-box';
     this.element.style.transformOrigin = 'top left';
 
-    (async()=> this.element.style.background = `url(${await getBackgroundImg('day3')}) 0% 0% / cover`)();
+    this.element.id='bafia-private-chat';
+    const privateStyle=document.createElement('style');privateStyle.textContent=`#bafia-private-chat{background:linear-gradient(160deg,#f3efea,#eae2da);color:#392c31;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
+#bafia-private-chat .bpc-header{height:auto;min-height:48px;display:flex;align-items:center;gap:10px;padding:5px 12px;box-sizing:border-box;background:linear-gradient(105deg,#c73b44,#a92a34);border-bottom:1px solid #973039;color:#fff5ef}
+#bafia-private-chat button.bpc-back{display:grid;place-items:center;width:40px;height:40px;min-height:40px;padding:0;margin:0;flex:0 0 40px;border:1px solid #ec8d8e75;border-radius:10px;background:#9c26346b;box-shadow:none;cursor:pointer;touch-action:manipulation}
+#bafia-private-chat button.bpc-back:enabled:hover,#bafia-private-chat button.bpc-back:enabled:active{background:#90232ec9;transform:none}
+#bafia-private-chat .bpc-back img{width:21px;height:21px;object-fit:contain}
+#bafia-private-chat .bpc-title{min-width:0;flex:1;margin:0;font-size:18px;font-weight:750;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#bafia-private-chat .bpc-messages{padding:10px 12px 6px;scrollbar-width:thin;scrollbar-color:#bba7a1 transparent}
+#bafia-private-chat .bpc-row{flex:0 0 auto;gap:8px;margin-top:8px;min-width:0;justify-content:flex-start}
+#bafia-private-chat .bpc-row-own{flex-direction:row-reverse}
+#bafia-private-chat .bpc-avatar{display:block;border:1px solid #c8afa5;box-sizing:border-box;object-fit:cover;background:#d9cbc4;cursor:pointer}
+#bafia-private-chat .bpc-column{gap:3px;max-width:min(82%,600px);min-width:0;align-items:flex-start;line-height:1.36}
+#bafia-private-chat .bpc-row-own .bpc-column{align-items:flex-end}
+#bafia-private-chat .bpc-column.bpc-styled-column{flex:0 1 auto}
+#bafia-private-chat .bpc-column .bpc-bubble-custom{align-self:stretch;box-shadow:none}
+#bafia-private-chat .bpc-nick{display:block;max-width:100%;font-size:12px;font-weight:700;color:#685154;line-height:1.2;overflow-wrap:anywhere;cursor:pointer;margin:0 3px 1px}
+#bafia-private-chat .bpc-row-own .bpc-nick{color:#a33a49}
+#bafia-private-chat .bpc-bubble{font-size:16px;line-height:1.38;color:#352b2e;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;box-sizing:border-box;border:1px solid #d6c8c0;box-shadow:0 1px 2px #49312a0b}
+#bafia-private-chat .bpc-bubble-custom{border-color:#7f64542b}
+#bafia-private-chat .bpc-bubble img{display:inline-block;width:23px;height:23px;vertical-align:middle;object-fit:contain;margin:0 2px}
+#bafia-private-chat .bpc-time{flex:0 0 auto;width:100%;box-sizing:border-box;font-size:11px;line-height:1.22;font-variant-numeric:tabular-nums;color:#857575}
+#bafia-private-chat .bpc-time span{white-space:normal}
+#bafia-private-chat .bpc-footer{background:#f3ebe5;border-top:1px solid #d9c7bd;box-sizing:border-box;box-shadow:0 -3px 9px #46342a0b}
+#bafia-private-chat .bpc-composer{gap:7px;padding:7px 9px;box-sizing:border-box}
+#bafia-private-chat .bpc-composer input.bpc-input{height:44px;max-height:44px;min-height:44px;box-sizing:border-box;border:1px solid #cfbdb2;border-radius:13px;outline:none;padding:0 12px;background:#fffdf9;color:#352b30;box-shadow:inset 0 1px 1px #4f30220b}
+#bafia-private-chat .bpc-composer input.bpc-input:focus{border-color:#c15360;box-shadow:0 0 0 1px #d4a1a6}
+#bafia-private-chat .bpc-input::placeholder{color:#92817c}
+#bafia-private-chat .bpc-composer .bpc-emoji,#bafia-private-chat .bpc-composer .bpc-send,#bafia-private-chat .bpc-composer .bpc-palette{width:44px;height:44px;min-width:44px;min-height:44px;flex:0 0 44px;box-sizing:border-box;border-radius:12px;cursor:pointer;object-fit:contain;touch-action:manipulation}
+#bafia-private-chat .bpc-composer .bpc-emoji{background:#fff8f1;border:1px solid #d6c1b5;padding:6px}
+#bafia-private-chat .bpc-composer .bpc-send{background:linear-gradient(120deg,#c63c45,#aa2d38);border:1px solid #d9626b;padding:10px;box-shadow:0 2px 5px #6a29302a}
+#bafia-private-chat .bpc-composer button.bpc-palette{background:#fff8f1;border:1px solid #d6c1b5;padding:4px}
+#bafia-private-chat .bpc-emoji-panel{border:1px solid #ceb7aa;border-bottom:0;scrollbar-width:thin}
+#bafia-private-chat .bpc-emoji-panel img{background:#fffaf4;border:1px solid #e3d5cb;border-radius:8px;box-sizing:border-box;padding:3px}
+#bafia-private-chat button.bpc-back:focus-visible,#bafia-private-chat .bpc-send:focus-visible,#bafia-private-chat .bpc-emoji:focus-visible,#bafia-private-chat .bpc-palette:focus-visible{outline:2px solid #e18a8c;outline-offset:2px}`;this.element.appendChild(privateStyle);
 
     const header = document.createElement('div');
-    header.className = 'header';
+    header.className="header bpc-header";
     header.style.flexShrink = '0';
     this.element.appendChild(header);
     const back = document.createElement('button');
-    back.className = 'back';
+    back.className="back bpc-back";back.setAttribute("aria-label","Назад");
     back.onclick = () => this.emit('back');
     header.appendChild(back);
     const backImg = document.createElement('img');
     backImg.width = 24;
     getTexture(`ui/Jb.png`).then(e => backImg.src = e);
     back.appendChild(backImg);
-    const title = document.createElement('label');
+    const title = document.createElement('label');title.className="bpc-title";
     title.textContent = user[PacketDataKeys.USERNAME];
     header.appendChild(title);
 
@@ -248,8 +388,7 @@ export default class PrivateChat extends Screen {
         ? 'Прочитано'
         : 'Отправлено, не прочитано';
 
-    receipt.style.color =
-      '#737373';
+    receipt.style.color = isRead?"#64816d":"#8d7a79";
 
     receipt.style.fontWeight =
       '600';
@@ -290,23 +429,19 @@ export default class PrivateChat extends Screen {
     elem.style.alignItems =
       'center';
 
-    elem.style.justifyContent =
-      'flex-end';
+    elem.style.justifyContent = isMe?"flex-end":"flex-start";
 
     elem.style.gap =
       '3px';
 
-    elem.style.textAlign =
-      'right';
+    elem.style.textAlign = isMe?"right":"left";
 
-    elem.style.padding =
-      '3px 8px';
+    elem.style.padding = "2px 42px 3px";
 
     elem.style.boxSizing =
       'border-box';
 
-    elem.style.color =
-      '#333';
+    elem.className="bpc-time";elem.style.color="#857575";
 
     const date =
       document.createElement('span');
@@ -449,7 +584,7 @@ export default class PrivateChat extends Screen {
     this.element.style.maxHeight =
       App.height + 'px';
 
-    this.messagesElem = document.createElement('div');
+    this.messagesElem = document.createElement('div');this.messagesElem.className="bpc-messages";
 
     /*
       Only the message list scrolls.
@@ -459,15 +594,15 @@ export default class PrivateChat extends Screen {
     this.messagesElem.style.flex = '1 1 auto';
     this.messagesElem.style.minHeight = '0';
     this.messagesElem.style.height = 'auto';
-    this.messagesElem.style.textAlign = 'center';
+    this.messagesElem.style.textAlign = 'left';
     this.messagesElem.style.overflowX = 'hidden';
     this.messagesElem.style.overflowY = 'auto';
     this.messagesElem.style.setProperty('-webkit-overflow-scrolling', 'touch');
     this.messagesElem.style.overscrollBehavior = 'contain';
-    this.messagesElem.style.margin = '10px 10px 5px 10px';
-    this.messagesElem.style.outline = '2px solid #c0c0c0';
-    this.messagesElem.style.borderRadius = '3px';
-    this.messagesElem.style.background = 'rgba(255,255,255,.5)';
+    this.messagesElem.style.margin = '0';
+    this.messagesElem.style.outline = 'none';
+    this.messagesElem.style.borderRadius = '0';
+    this.messagesElem.style.background = 'transparent';
     this.messagesElem.style.display = 'flex';
     this.messagesElem.style.flexDirection = 'column';
     this.messagesElem.style.justifyContent = 'flex-start';
@@ -483,7 +618,7 @@ export default class PrivateChat extends Screen {
       appendTo: this.element
     });
 
-    const footer = createElement('div', {
+    const footer = createElement('div', {className:"bpc-footer",
       css: {
         position: 'relative',
         display: 'flex',
@@ -494,7 +629,7 @@ export default class PrivateChat extends Screen {
       },
       appendTo: this.element
     });
-    const footer2 = createElement('div', {
+    const footer2 = createElement('div', {className:"bpc-composer",
       css: {
         display: 'flex',
         alignItems: 'center',
@@ -507,7 +642,7 @@ export default class PrivateChat extends Screen {
 
     let lastValue = '';
     this.input = document.createElement('input');
-    this.input.className = 'input-chat'
+    this.input.className="input-chat bpc-input";
     this.input.type = `text`;
     this.input.placeholder = `Сообщение`;
 
@@ -557,7 +692,7 @@ export default class PrivateChat extends Screen {
       Float it above the composer instead: opening it changes zero layout
       dimensions.
     */
-    this.emojiPanel = createElement('div', {
+    this.emojiPanel = createElement('div', {className:"bpc-emoji-panel",
       css: {
         position: 'absolute',
         left: '6px',
@@ -569,8 +704,8 @@ export default class PrivateChat extends Screen {
         padding: '5px 6px',
         boxSizing: 'border-box',
         borderRadius: '8px 8px 0 0',
-        background: 'rgba(225,225,225,.96)',
-        boxShadow: '0 -2px 8px rgba(0,0,0,.18)',
+        background: '#f2e6dd',
+        boxShadow: '0 -4px 14px rgba(67,42,34,.14)',
         zIndex: '20',
         overflowX: 'auto',
         overflowY: 'hidden',
@@ -620,7 +755,7 @@ export default class PrivateChat extends Screen {
       };
     }
 
-    const emojiBtn = createElement('img', {
+    const emojiBtn = createElement('img', {className:"bpc-emoji",
       width: isMobile() ? 40 : 25,
       height: isMobile() ? 40 : 25,
       css: {
@@ -631,7 +766,7 @@ export default class PrivateChat extends Screen {
       appendTo: footer2
     });
 
-    emojiBtn.draggable = false;
+    emojiBtn.draggable = false;emojiBtn.alt="Эмодзи";emojiBtn.setAttribute("aria-label","Эмодзи");
 
     getTexture('emoji/sm1.png')
       .then(src => emojiBtn.src = src);
@@ -668,12 +803,13 @@ export default class PrivateChat extends Screen {
     this.on('keydown', e => e.key == 'Enter' && this.input.focus());
     footer2.appendChild(this.input);
 
-    const sendBtn = createElement('img', {
+    const sendBtn = createElement('img', {className:"bpc-send",
       width: isMobile() ? 40 : 25, height: isMobile() ? 40 : 25,
       css: {},
       appendTo: footer2
     });
-    getTexture('ui/6p.png').then(e => sendBtn.src = e);
+    sendBtn.src='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#fff8f1" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 3 10 14M21 3l-7 18-4-7-7-4 18-7z"/></svg>');
+    sendBtn.alt="Отправить";sendBtn.setAttribute("aria-label","Отправить сообщение");sendBtn.setAttribute("role","button");sendBtn.tabIndex=0;
 
     /*
       iOS send arrow
@@ -764,7 +900,8 @@ export default class PrivateChat extends Screen {
       }
     );
 
-    const paletteBtn = makeMessageStylePaletteButton();
+    sendBtn.addEventListener("keydown",event=>{if(event.key==="Enter"||event.key===" "){sendFromArrow(event);}});
+    const paletteBtn = makeMessageStylePaletteButton();paletteBtn.classList.add("bpc-palette");
     footer2.appendChild(paletteBtn);
 
     let closeStylePicker: (() => void) | undefined;
@@ -1062,6 +1199,8 @@ export default class PrivateChat extends Screen {
       };
 
     const normalLayout = () => {
+      // A delayed keyboard-close callback must not undo a new focus.
+      if((keyboardFocused && viewport) || !this.element.isConnected)return;
       this.element.style.height =
         App.height + 'px';
 
@@ -1093,6 +1232,7 @@ export default class PrivateChat extends Screen {
 
       document.documentElement.scrollTop = 0;
       document.body.scrollTop = 0;
+      this.normalizePrivateViewportHost();
     };
 
     const applyStableKeyboardInset = () => {
@@ -1261,17 +1401,13 @@ export default class PrivateChat extends Screen {
             0 moves the input during the very tap that is trying to focus
             it; that is the "jump once, keyboard opens on second tap" bug.
 
-            Standalone/PWA already works perfectly, so keep its behavior
-            unchanged. In normal Safari, wait until the viewport has really
-            shrunk by >90px before adding the extra native-accessory gap.
+            In standalone mode, increase the clearance only as the viewport
+            actually shrinks. In normal Safari, keep the existing >90px
+            threshold. Both modes reach their existing final inset.
           */
-          const accessoryGap =
-            (
-              isStandaloneMode ||
-              keyboardInset > 90
-            )
-              ? iosAccessoryGapLogical()
-              : 0;
+          const accessoryGap = isStandaloneMode
+            ? iosAccessoryGapLogical() * Math.min(1, keyboardInset / 90)
+            : keyboardInset > 90 ? iosAccessoryGapLogical() : 0;
 
           stableKeyboardInset =
             Math.max(
@@ -1475,6 +1611,7 @@ export default class PrivateChat extends Screen {
     );
 
     this.keyboardCleanup = () => {
+      this.initialTouchFocusCleanup?.();
       cancelAnimationFrame(
         viewportRaf
       );
@@ -1518,6 +1655,7 @@ export default class PrivateChat extends Screen {
         undefined;
     };
 
+    this.installInitialTouchFocus();
     normalLayout();
     refreshClosedBaseline();
 
@@ -1605,6 +1743,20 @@ export default class PrivateChat extends Screen {
     playerObjectId?: string,
     elem?: HTMLElement
   }
+  private renderPrivateBubble(msg: HTMLElement,text: unknown,isMe: boolean,messageStyle: number) {
+    applyMessageStyleBackground(msg,messageStyle);
+    msg.className="bpc-bubble"+(isMe?" bpc-bubble-own":"")+(messageStyle?" bpc-bubble-custom":"");
+    Object.assign(msg.style,{display:"block",width:messageStyle?"100%":"fit-content",maxWidth:"100%",minWidth:"0",padding:"7px 11px",borderRadius:isMe?"13px 5px 13px 13px":"5px 13px 13px 13px",color:"#352b2e",userSelect:"text"});
+    if(!messageStyle)msg.style.background="#fffdf9";
+    for(const part of String(text??"").split(/(:sm[1-6]:)/g)){
+      if(/^:sm[1-6]:$/.test(part)){
+        const icon=document.createElement("img");icon.alt=part;icon.draggable=false;
+        getTexture("emoji/"+part.slice(1,-1)+".png").then(src=>icon.src=src);
+        msg.appendChild(icon);
+      }else if(part)msg.appendChild(document.createTextNode(part));
+    }
+  }
+
   addMessage(
     m: any,
     deleteFirst =
@@ -1666,25 +1818,8 @@ export default class PrivateChat extends Screen {
       ){
         const msg =
           document.createElement('span');
-
-        msg.textContent =
-          noXSS(text);
-
-        msg.className =
-          'black';
-
-        msg.style.userSelect =
-          'text';
-
-        /*
-          IMPORTANT:
-          Changing palette does NOT start a new sender block.
-          Only this message gets the selected background.
-        */
-        applyMessageStyleBackground(
-          msg,
-          messageStyle
-        );
+        this.renderPrivateBubble(msg,text,isMe,messageStyle);
+        if(messageStyle){this.lastMessage.divM.classList.add("bpc-styled-column");this.lastMessage.divM.style.width="min(82%,600px)";}
 
         /*
           Keep each message as its own full-width row inside the existing
@@ -1720,25 +1855,25 @@ export default class PrivateChat extends Screen {
         }
       } else {
         const div = document.createElement('div');
-        div.style.display = 'flex';
+div.className="bpc-row"+(isMe?" bpc-row-own":"");div.style.display="flex";
         div.style.textAlign = 'left';
         div.style.width = '100%';
         div.style.boxSizing = 'border-box';
-        div.style.alignItems = 'flex-start';
-        const divM = document.createElement('div');
+        div.style.alignItems="flex-end";
+        const divM = document.createElement('div');divM.className="bpc-column";
         divM.style.display = 'flex';
         divM.style.flexDirection = 'column';
         divM.style.justifyContent = 'center';
-        divM.style.wordBreak = 'auto-phrase';
-        divM.style.flex = '1 1 0';
+        divM.style.wordBreak="normal";
+        divM.style.flex="0 1 auto";
         divM.style.minWidth = '0';
-        divM.style.width = '0';
-        const avatar = document.createElement('img');
+        divM.style.width="fit-content";
+        const avatar = document.createElement('img');avatar.className="bpc-avatar";avatar.alt="";
         getAvatarImg(user).then(e => avatar.src = e);
         avatar.style.borderRadius = '100%'
-        avatar.width = 35;
-        avatar.height = 35;
-        avatar.style.margin = '5px';
+        avatar.width = 34;
+        avatar.height = 34;
+        avatar.style.margin="0";
         avatar.style.flexShrink = '0';
         avatar.onmousedown = e => e.preventDefault();
         avatar.onclick = () => ProfileInfo(playerObjectId);
@@ -1750,24 +1885,12 @@ export default class PrivateChat extends Screen {
         // }
         createElement('span', { css: { marginLeft: '2px' }, text: user[PacketDataKeys.VIP] ? username + ` ${user[PacketDataKeys.VIP]}` : username, appendTo: nick });
         if(App.settings.data.hideUsername && username == App.user.username) nick.style.filter = 'blur(5px)';
-        nick.className = 'black';
+        nick.className="bpc-nick";
         nick.onclick = () => this.addNickToInput(username);
         const msg =
           document.createElement('span');
-
-        msg.textContent =
-          noXSS(text);
-
-        msg.style.color =
-          'black';
-
-        msg.style.userSelect =
-          'text';
-
-        applyMessageStyleBackground(
-          msg,
-          messageStyle
-        );
+        this.renderPrivateBubble(msg,text,isMe,messageStyle);
+        if(messageStyle){divM.classList.add("bpc-styled-column");divM.style.width="min(82%,600px)";}
 
         this.messagesElem.appendChild(
           div
@@ -1896,8 +2019,11 @@ export default class PrivateChat extends Screen {
     this.messages++
   }
 
+  destroy(){
+    try{this.initialTouchFocusCleanup?.();super.destroy();}finally{this.restorePrivateViewportHost();}
+  }
+
   addNickToInput(username: string){
-    const isFocused = document.activeElement == this.input;
 
     if(this.input.value.includes(`[${username}]`)) {
       const posStart = this.input.value.indexOf(`[${username}]`);
@@ -1912,12 +2038,10 @@ export default class PrivateChat extends Screen {
       }
     } else {
       if(['',' '].includes(this.input.value.substring((this.input.selectionStart??1)-1)))
-        insertAtCaret(this.input, `[${username}] `);
+        insertAtCaret(this.input, `[${username}] `, false);
       else
-        insertAtCaret(this.input, ` [${username}] `);
+        insertAtCaret(this.input, ` [${username}] `, false);
     }
-
-    if(isMobile()) this.input.focus();
   }
 
   sendMessage(message: string, options: { messageStyle?: MessageStyle, messageSticker?: boolean } = {}){

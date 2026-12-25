@@ -1,4 +1,5 @@
 import App from "../App";
+import { formatDate } from "../../../core/src/utils/format";
 import { MessageStyle } from "../enums";
 import PacketDataKeys from "../../../core/src/PacketDataKeys";
 import Dashboard from "./Dashboard";
@@ -6,7 +7,7 @@ import Screen from "./Screen";
 import { createElement, insertAtCaret, processEmojis } from '../../../core/src/utils/DOM'
 import ProfileInfo from "../dialog/ProfileInfo";
 import fs from "../../../core/src/fs/fs";
-import { getAvatarImg, getBackgroundImg, getTexture } from "../utils/Resources";
+import { getAvatarImg, getTexture } from "../utils/Resources";
 import { getZoom, noXSS, wait } from "../../../core/src/utils/utils";
 import { isIOS, isMobile } from "../../../core/src/utils/mobile";
 import users from '../../../core/users.json'
@@ -22,8 +23,113 @@ export default class GlobalChat extends Screen {
   messagesElem!: HTMLDivElement
   input!: HTMLInputElement
 
+  private globalViewportHost?: {element: HTMLElement, height: string, priority: string};
+
+  private restoreGlobalViewportHost() {
+    const saved=this.globalViewportHost;
+    this.globalViewportHost=undefined;
+    if(saved) {
+      if(saved.height)saved.element.style.setProperty('height',saved.height,saved.priority);
+      else saved.element.style.removeProperty('height');
+    }
+  }
+
+  private normalizeGlobalViewportHost() {
+    if(!isIOS()||!this.element.isConnected||
+      !(window.matchMedia('(display-mode: standalone)').matches||(navigator as any).standalone===true))return;
+    const active=document.activeElement;
+    if(active instanceof HTMLInputElement||active instanceof HTMLTextAreaElement||(active instanceof HTMLElement&&active.isContentEditable))return;
+    const vv=window.visualViewport;
+    if(!vv || Math.abs(vv.offsetTop)>1 || Math.abs(window.scrollY)>1 ||
+      Math.abs(vv.height-window.innerHeight)>6 || Math.abs(vv.scale-1)>.02)return;
+
+    // The launcher flow container is unzoomed CSS pixels inside a zoomed body.
+    // Its game window is absolute and already has its own viewport-sized height.
+    const win=App.element.closest('.win');
+    const host=win?.parentElement;
+    if(!(win instanceof HTMLElement)||!(host instanceof HTMLElement)||host.parentElement!==document.body||
+      getComputedStyle(win).position!=='absolute'||!/^\d+(?:\.\d+)?px$/.test(win.style.height))return;
+    if(this.globalViewportHost&&this.globalViewportHost.element!==host)return;
+    const outer=host.getBoundingClientRect();
+    const before=win.getBoundingClientRect();
+    const beforeApp=App.element.getBoundingClientRect();
+    const scale=outer.height/host.offsetHeight;
+    if(!Number.isFinite(scale)||scale<.25||scale>4||before.height<100||
+      Math.abs(before.height-window.innerHeight)>8||Math.abs(beforeApp.height-before.height)>8)return;
+    if(!this.globalViewportHost&&outer.height-before.height<12)return;
+    if(Math.abs(outer.height-before.height)<1.5)return;
+
+    const height=host.style.height,priority=host.style.getPropertyPriority('height');
+    host.style.setProperty('height',String(before.height/scale)+'px',priority);
+    const after=win.getBoundingClientRect();
+    const afterApp=App.element.getBoundingClientRect();
+    const same=(a:DOMRect,b:DOMRect)=>Math.abs(a.top-b.top)<1.5&&Math.abs(a.left-b.left)<1.5&&Math.abs(a.width-b.width)<1.5&&Math.abs(a.height-b.height)<1.5;
+    if(!same(before,after)||!same(beforeApp,afterApp)||Math.abs(host.getBoundingClientRect().height-before.height)>2){
+      if(height)host.style.setProperty('height',height,priority);else host.style.removeProperty('height');
+      return;
+    }
+    if(!this.globalViewportHost)this.globalViewportHost={element:host,height,priority};
+  }
+
+  private initialTouchFocusCleanup?: () => void;
+
+  private installInitialTouchFocus() {
+    this.initialTouchFocusCleanup?.();
+    const field = this.input;
+    if(!isIOS() || !field.isConnected ||
+      !(window.matchMedia('(display-mode: standalone)').matches || (navigator as any).standalone === true))return;
+
+    let tap: {id:number,x:number,y:number,time:number} | null = null;
+    const onTouchStart = (event: TouchEvent) => {
+      tap = null;
+      if(event.target !== field || !event.isTrusted || event.touches.length !== 1 ||
+        document.activeElement === field || field.value !== '')return;
+      const point = event.touches[0];
+      tap = {id:point.identifier,x:point.clientX,y:point.clientY,time:performance.now()};
+    };
+    const onTouchMove = (event: TouchEvent) => {
+      if(!tap)return;
+      const point = event.touches[0];
+      if(event.touches.length !== 1 || point.identifier !== tap.id ||
+        Math.hypot(point.clientX-tap.x,point.clientY-tap.y)>10)tap = null;
+    };
+    const onTouchCancel = () => { tap = null; };
+    const onTouchEnd = (event: TouchEvent) => {
+      const token = tap;
+      tap = null;
+      if(!token || event.target !== field || !event.isTrusted || !event.cancelable ||
+        !field.isConnected || document.activeElement === field || field.disabled ||
+        field.readOnly || field.value !== '' || event.touches.length !== 0 ||
+        event.changedTouches.length !== 1)return;
+      const point = event.changedTouches[0];
+      if(point.identifier !== token.id || performance.now()-token.time>450 ||
+        Math.hypot(point.clientX-token.x,point.clientY-token.y)>10)return;
+
+      // Focus inside the trusted gesture without the native reveal scroll.
+      // Existing text, selection gestures and failed focus retain native behavior.
+      try {
+        field.focus({preventScroll:true});
+        if(document.activeElement === field)event.preventDefault();
+      } catch {}
+    };
+    const passive = {capture:true,passive:true};
+    document.addEventListener('touchstart',onTouchStart,passive);
+    document.addEventListener('touchmove',onTouchMove,passive);
+    document.addEventListener('touchcancel',onTouchCancel,passive);
+    document.addEventListener('touchend',onTouchEnd,{capture:true,passive:false});
+
+    this.initialTouchFocusCleanup = () => {
+      tap = null;
+      document.removeEventListener('touchstart',onTouchStart,true);
+      document.removeEventListener('touchmove',onTouchMove,true);
+      document.removeEventListener('touchcancel',onTouchCancel,true);
+      document.removeEventListener('touchend',onTouchEnd,true);
+      this.initialTouchFocusCleanup = undefined;
+    };
+  }
+
   private keyboardCleanup?: () => void;
-  private keyboardInsetLogical = 0;
+  private screenDestroyed = false;
   private renderingHistory = false;
 
   constructor(){
@@ -42,17 +148,60 @@ export default class GlobalChat extends Screen {
     this.element.style.width = '100%';
     this.element.style.height = App.height + 'px';
     this.element.style.maxHeight = App.height + 'px';
+    this.element.style.display = 'flex';
+    this.element.style.flexDirection = 'column';
     this.element.style.overflow = 'hidden';
     this.element.style.boxSizing = 'border-box';
     this.element.style.transformOrigin = 'top left';
 
-    (async()=> this.element.style.background = `url(${await getBackgroundImg('day3')}) 0% 0% / cover`)();
+    this.element.id='bafia-global-chat';
+    const globalStyle=document.createElement('style');globalStyle.textContent=`#bafia-global-chat{background:linear-gradient(160deg,#f3efea,#eae2da);color:#392c31;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
+#bafia-global-chat .bgc-header{height:auto;min-height:48px;display:flex;align-items:center;gap:10px;padding:5px 12px;box-sizing:border-box;background:linear-gradient(105deg,#c73b44,#a92a34);border-bottom:1px solid #973039;color:#fff5ef}
+#bafia-global-chat button.bgc-back{display:grid;place-items:center;width:40px;height:40px;min-height:40px;padding:0;margin:0;flex:0 0 40px;border:1px solid #ec8d8e75;border-radius:10px;background:#9c26346b;box-shadow:none;cursor:pointer;touch-action:manipulation}
+#bafia-global-chat button.bgc-back:enabled:hover,#bafia-global-chat button.bgc-back:enabled:active{background:#90232ec9;transform:none}
+#bafia-global-chat .bgc-back img{width:21px;height:21px;object-fit:contain}
+#bafia-global-chat .bgc-title{min-width:0;flex:1;margin:0;font-size:18px;font-weight:750;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#bafia-global-chat .bgc-messages{padding:10px 12px 6px;scrollbar-width:thin;scrollbar-color:#bba7a1 transparent}
+#bafia-global-chat .bgc-row{flex:0 0 auto;gap:8px;margin-top:8px;min-width:0;justify-content:flex-start}
+#bafia-global-chat .bgc-row-own{flex-direction:row-reverse}
+#bafia-global-chat .bgc-avatar{display:block;border:1px solid #c8afa5;box-sizing:border-box;object-fit:cover;background:#d9cbc4;cursor:pointer}
+#bafia-global-chat .bgc-column{gap:3px;max-width:min(82%,600px);min-width:0;align-items:flex-start;line-height:1.36}
+#bafia-global-chat .bgc-row-own .bgc-column{align-items:flex-end}
+#bafia-global-chat .bgc-column.bgc-styled-column{flex:0 1 auto}
+#bafia-global-chat .bgc-column .bgc-bubble-custom{align-self:stretch;box-shadow:none}
+#bafia-global-chat .bgc-nick{display:block;max-width:100%;font-size:12px;font-weight:700;color:#685154;line-height:1.2;overflow-wrap:anywhere;cursor:pointer;margin:0 3px 1px}
+#bafia-global-chat .bgc-row-own .bgc-nick{color:#a33a49}
+#bafia-global-chat .bgc-bubble{font-size:16px;line-height:1.38;color:#352b2e;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;box-sizing:border-box;border:1px solid #d6c8c0;box-shadow:0 1px 2px #49312a0b}
+#bafia-global-chat .bgc-bubble-custom{border-color:#7f64542b}
+#bafia-global-chat .bgc-bubble img{max-width:100%;vertical-align:middle;object-fit:contain}
+#bafia-global-chat .bgc-time{flex:0 0 auto;width:100%;box-sizing:border-box;font-size:11px;line-height:1.22;font-variant-numeric:tabular-nums;color:#857575}
+#bafia-global-chat .bgc-time span{white-space:normal}
+#bafia-global-chat .bgc-footer{background:#f3ebe5;border-top:1px solid #d9c7bd;box-sizing:border-box;box-shadow:0 -3px 9px #46342a0b}
+#bafia-global-chat .bgc-composer{gap:7px;padding:7px 9px;box-sizing:border-box}
+#bafia-global-chat .bgc-composer input.bgc-input{height:44px;max-height:44px;min-height:44px;box-sizing:border-box;border:1px solid #cfbdb2;border-radius:13px;outline:none;padding:0 12px;background:#fffdf9;color:#352b30;box-shadow:inset 0 1px 1px #4f30220b}
+#bafia-global-chat .bgc-composer input.bgc-input:focus{border-color:#c15360;box-shadow:0 0 0 1px #d4a1a6}
+#bafia-global-chat .bgc-input::placeholder{color:#92817c}
+#bafia-global-chat .bgc-composer .bgc-emoji,#bafia-global-chat .bgc-composer .bgc-send,#bafia-global-chat .bgc-composer .bgc-palette{width:44px;height:44px;min-width:44px;min-height:44px;flex:0 0 44px;box-sizing:border-box;border-radius:12px;cursor:pointer;object-fit:contain;touch-action:manipulation}
+#bafia-global-chat .bgc-composer .bgc-emoji{background:#fff8f1;border:1px solid #d6c1b5;padding:6px}
+#bafia-global-chat .bgc-composer .bgc-send{background:linear-gradient(120deg,#c63c45,#aa2d38);border:1px solid #d9626b;padding:10px;box-shadow:0 2px 5px #6a29302a}
+#bafia-global-chat .bgc-composer button.bgc-palette{background:#fff8f1;border:1px solid #d6c1b5;padding:4px}
+#bafia-global-chat .bgc-emoji-panel{border:1px solid #ceb7aa;border-bottom:0;scrollbar-width:thin}
+#bafia-global-chat .bgc-emoji-panel img{background:#fffaf4;border:1px solid #e3d5cb;border-radius:8px;box-sizing:border-box;padding:3px}
+#bafia-global-chat .bgc-online{scrollbar-width:thin;scrollbar-color:#bba7a1 transparent}
+#bafia-global-chat .bgc-online-user{display:flex;align-items:center;gap:7px;min-width:116px;max-width:180px;padding:4px 8px;box-sizing:border-box;flex:0 0 auto;border:1px solid #ded1c9;border-radius:9px;background:#fffaf5;font-size:13px}
+#bafia-global-chat .bgc-online-user .bgc-nick{margin:0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#bafia-global-chat .bgc-system{align-self:center;max-width:100%;padding:3px 10px;border-radius:9px;background:#e5dbd3;box-sizing:border-box;font-size:13px;line-height:1.3;text-align:center;overflow-wrap:anywhere;user-select:text}
+#bafia-global-chat .bgc-system-join{color:#4f7047}
+#bafia-global-chat .bgc-system-leave{color:#9a343b}
+#bafia-global-chat button.bgc-back:focus-visible,#bafia-global-chat .bgc-send:focus-visible,#bafia-global-chat .bgc-emoji:focus-visible,#bafia-global-chat .bgc-palette:focus-visible{outline:2px solid #e18a8c;outline-offset:2px}`;this.element.appendChild(globalStyle);
 
     const header = document.createElement('div');
-    header.className = 'header';
+    header.className = 'header bgc-header';
+    header.style.flexShrink = '0';
     this.element.appendChild(header);
     const back = document.createElement('button');
-    back.className = 'back';
+    back.className = 'back bgc-back';
+    back.setAttribute('aria-label','Назад');
     back.onclick = () => this.emit('back');
     header.appendChild(back);
     const backImg = document.createElement('img');
@@ -60,6 +209,7 @@ export default class GlobalChat extends Screen {
     getTexture(`ui/Jb.png`).then(e => backImg.src = e);
     back.appendChild(backImg);
     const logo = document.createElement('label');
+    logo.className = 'bgc-title';
     logo.textContent = 'Общий чат';
     header.appendChild(logo);
 
@@ -74,93 +224,90 @@ export default class GlobalChat extends Screen {
     this.listPlayersFromInput = createElement('div', {
       css: {
         position: 'absolute',
-        background: 'rgba(255,255,255,.5)'
+        display: 'none',
+        background: '#fffdf9',
+        color: '#392c31',
+        borderRadius: '8px',
+        zIndex: '21'
       }
     });
     this.element.appendChild(this.listPlayersFromInput);
 
     this.playersListElem = createElement('div', {
+      className: 'bgc-online',
       css: {
-        height: '155px',
-        overflow: 'overlay',
-        margin: '10px',
-        outline: '2px solid #c0c0c0',
-        borderRadius: '3px',
-        background: 'rgba(255,255,255,.5)',
+        height: '112px',
+        flex: '0 0 auto',
+        minHeight: '0',
+        width: '100%',
+        overflowX: 'auto',
+        overflowY: 'hidden',
+        padding: '7px 12px',
+        gap: '5px',
+        boxSizing: 'border-box',
+        borderBottom: '1px solid #d9c7bd',
+        background: '#f3ebe5',
         display: 'flex',
         flexWrap: 'wrap',
-        flexDirection: 'column'
+        flexDirection: 'column',
+        alignContent: 'flex-start',
+        alignItems: 'flex-start'
       },
       appendTo: this.element
     });
+    this.playersListElem.setAttribute('aria-label','Игроки в чате');
 
     this.messagesElem = createElement('div', {
+      className: 'bgc-messages',
       css: {
-        height: (App.height - (isMobile() ? 270 : 250)) + 'px',
-        textAlign: 'center',
+        flex: '1 1 auto',
+        minHeight: '0',
+        height: 'auto',
+        textAlign: 'left',
         overflowX: 'hidden',
-        overflowY: 'overlay',
-        margin: '10px 10px 5px 10px',
-        outline: '2px solid #c0c0c0',
-        borderRadius: '3px',
-        background: 'rgba(255,255,255,.5)',
+        overflowY: 'auto',
+        margin: '0',
+        outline: 'none',
+        borderRadius: '0',
+        background: 'transparent',
         display: 'flex',
         flexDirection: 'column',
-        justifyContent: 'flex-start'
+        justifyContent: 'flex-start',
+        boxSizing: 'border-box'
       },
       appendTo: this.element
     });
+    this.messagesElem.style.setProperty('-webkit-overflow-scrolling','touch');
+    this.messagesElem.style.overscrollBehavior = 'contain';
 
     const data = await App.server.awaitPacket(PacketDataKeys.MESSAGES);
+    if(this.screenDestroyed)return;
 
-    /*
-      Build the initial history without queuing Safari smooth-scroll
-      animations. Pin to the real bounded bottom once the DOM exists.
-    */
-    this.renderingHistory = true;
-    for(const m of data[PacketDataKeys.MESSAGES])
-      this.addMessage(m, false);
-    this.renderingHistory = false;
-
-    const pinMessagesToBottom = () => {
-      const maxScroll = Math.max(
-        0,
-        this.messagesElem.scrollHeight -
-        this.messagesElem.clientHeight
-      );
-
-      this.messagesElem.scrollTop = maxScroll;
-    };
-
-    pinMessagesToBottom();
-    requestAnimationFrame(() => {
-      pinMessagesToBottom();
-      window.setTimeout(pinMessagesToBottom, 60);
-    });
-
-    const footer = createElement('div', {
+    const footer = createElement('div', {className:'bgc-footer',
       css: {
         position: 'relative',
         display: 'flex',
         flexDirection: 'column',
         width: '100%',
+        flexShrink: '0',
         boxSizing: 'border-box'
       },
       appendTo: this.element
     });
 
-    const footer2 = createElement('div', {
+    const footer2 = createElement('div', {className:'bgc-composer',
       css: {
         display: 'flex',
         alignItems: 'center',
         width: '100%',
+        flexShrink: '0',
         boxSizing: 'border-box'
       },
       appendTo: footer
     });
 
     this.input = document.createElement('input');
-    this.input.className = 'input-chat'
+    this.input.className = 'input-chat bgc-input'
     this.input.type = `text`;
     this.input.placeholder = `Сообщение`;
 
@@ -222,7 +369,7 @@ export default class GlobalChat extends Screen {
       Float the emoji tray above the composer so opening it does not change
       chat height while Safari is animating the keyboard.
     */
-    const emojiPanel = createElement('div', {
+    const emojiPanel = createElement('div', {className:'bgc-emoji-panel',
       css: {
         position: 'absolute',
         left: '6px',
@@ -234,8 +381,8 @@ export default class GlobalChat extends Screen {
         padding: '5px 6px',
         boxSizing: 'border-box',
         borderRadius: '8px 8px 0 0',
-        background: 'rgba(225,225,225,.96)',
-        boxShadow: '0 -2px 8px rgba(0,0,0,.18)',
+        background: '#f2e6dd',
+        boxShadow: '0 -4px 14px rgba(67,42,34,.14)',
         zIndex: '20',
         overflowX: 'auto',
         overflowY: 'hidden',
@@ -280,7 +427,7 @@ export default class GlobalChat extends Screen {
       };
     }
 
-    const emojiBtn = createElement('img', {
+    const emojiBtn = createElement('img', {className:'bgc-emoji',
       width: isMobile() ? 40 : 25,
       height: isMobile() ? 40 : 25,
       css: {
@@ -292,6 +439,8 @@ export default class GlobalChat extends Screen {
     });
 
     emojiBtn.draggable = false;
+    emojiBtn.alt='Эмодзи';
+    emojiBtn.setAttribute('aria-label','Эмодзи');
     getTexture('emoji/sm1.png').then(src => emojiBtn.src = src);
 
     emojiBtn.onpointerdown = event => {
@@ -317,14 +466,15 @@ export default class GlobalChat extends Screen {
     this.on('keydown', e => e.key == 'Enter' && this.input.focus());
     footer2.appendChild(this.input);
 
-    const sendBtn = createElement('img', {
+    const sendBtn = createElement('img', {className:'bgc-send',
       width: isMobile() ? 40 : 25,
       height: isMobile() ? 40 : 25,
       css: {},
       appendTo: footer2
     });
 
-    getTexture('ui/6p.png').then(e => sendBtn.src = e);
+    sendBtn.src='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#fff8f1" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 3 10 14M21 3l-7 18-4-7-7-4 18-7z"/></svg>');
+    sendBtn.alt="Отправить";sendBtn.setAttribute("aria-label","Отправить сообщение");sendBtn.setAttribute("role","button");sendBtn.tabIndex=0;
 
     /*
       Same iPhone send strategy as the finished PrivateChat:
@@ -396,7 +546,10 @@ export default class GlobalChat extends Screen {
       }
     );
 
+    sendBtn.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' ')sendFromArrow(event);});
     const paletteBtn = makeMessageStylePaletteButton();
+    paletteBtn.classList.add('bgc-palette');
+    Object.assign(paletteBtn.style,{width:'44px',height:'44px',padding:'4px',border:'1px solid #d6c1b5',background:'#fff8f1'});
     footer2.appendChild(paletteBtn);
 
     let closeStylePicker: (() => void) | undefined;
@@ -411,6 +564,7 @@ export default class GlobalChat extends Screen {
       closeStylePicker?.();
 
       window.setTimeout(() => {
+        if(this.screenDestroyed || !this.element.isConnected)return;
         closeStylePicker = openMessageStylePicker(
           this.element,
           selectedMessageStyle,
@@ -448,13 +602,15 @@ export default class GlobalChat extends Screen {
       }
     });
 
-    /*
-      iOS keyboard handling copied from the finished PrivateChat, but instead
-      of padding the whole screen we reduce only GlobalChat's message list.
-      This preserves the existing 155px online-player panel.
-    */
-    const viewport = window.visualViewport;
+    const viewport =
+      window.visualViewport;
 
+    /*
+      Only distinguish Home Screen standalone mode from normal Safari for
+      ONE thing: the tiny accessory-bar clearance below.
+
+      No separate keyboard logic, no separate scroll logic.
+    */
     const isStandaloneMode =
       window.matchMedia(
         '(display-mode: standalone)'
@@ -468,42 +624,84 @@ export default class GlobalChat extends Screen {
     let viewportRaf = 0;
     let baselineRefreshTimer = 0;
     let keyboardOpenTransitionTimer = 0;
-    let stableKeyboardInset = 0;
-    let restoringKeyboardScroll = false;
 
-    const iosAccessoryGapLogical = () => {
-      if(!isIOS())
-        return 0;
+    /*
+      The debug trace showed the real iOS bug very clearly:
 
-      const visualGapPx =
-        isStandaloneMode
-          ? 20
-          : 30;
+        INPUT:  scrollY=0,   offsetTop=0
+        ~40ms later:
+        VV:     scrollY=219, offsetTop=219
 
-      const zoom = Number(App.zoom);
+      Then our old keyboardLayout reset scroll to 0 one RAF later.
+      That created the visible up/down bounce on every character.
 
-      const safeZoom =
-        Number.isFinite(zoom) &&
-        zoom > 0.05
-          ? zoom
-          : 1;
+      Keep the last keyboard inset measured at the real document origin,
+      and never recalculate it from Safari's transient caret pan.
+    */
+    let stableKeyboardInset =
+      0;
 
-      return visualGapPx / safeZoom;
-    };
+    let restoringKeyboardScroll =
+      false;
 
+    /* Preserve the approved native accessory-bar clearance in logical game coordinates. */
+    const iosAccessoryGapLogical =
+      () => {
+        if(!isIOS())
+          return 0;
+
+        const visualGapPx =
+          isStandaloneMode
+            ? 20
+            : 30;
+
+        const zoom =
+          Number(App.zoom);
+
+        const safeZoom =
+          (
+            Number.isFinite(zoom) &&
+            zoom > 0.05
+          )
+            ? zoom
+            : 1;
+
+        return (
+          visualGapPx /
+          safeZoom
+        );
+      };
+
+    /*
+      App.height and VisualViewport do NOT have the same bottom edge on
+      iPhone. In standalone/PWA this difference is roughly the extra gap
+      visible in the screenshot.
+
+      Therefore keyboard inset must be measured as:
+        CLOSED visual bottom - CURRENT visual bottom
+
+      and NOT:
+        App.height - CURRENT visual bottom
+    */
     const readVisibleBottom = () => {
       if(!viewport)
         return App.height;
 
-      const offsetTop = Math.max(
-        0,
-        Number(viewport.offsetTop) || 0
-      );
+      const offsetTop =
+        Math.max(
+          0,
+          Number(
+            viewport.offsetTop
+          ) || 0
+        );
 
-      const height = Math.max(
-        0,
-        Number(viewport.height) || 0
-      );
+      const height =
+        Math.max(
+          0,
+          Number(
+            viewport.height
+          ) || 0
+        );
 
       return offsetTop + height;
     };
@@ -515,45 +713,83 @@ export default class GlobalChat extends Screen {
       if(keyboardFocused)
         return;
 
-      const value = readVisibleBottom();
+      const value =
+        readVisibleBottom();
 
       if(
         Number.isFinite(value) &&
         value > 300
       ) {
-        closedVisibleBottom = value;
+        closedVisibleBottom =
+          value;
       }
     };
 
-    const startKeyboardOpenTransition = () => {
-      if(isStandaloneMode)
-        return;
+    const startKeyboardOpenTransition =
+      () => {
+        if(isStandaloneMode)
+          return;
 
-      window.clearTimeout(
-        keyboardOpenTransitionTimer
-      );
-
-      this.messagesElem.style.transition =
-        'height 120ms ease-out';
-
-      keyboardOpenTransitionTimer =
-        window.setTimeout(
-          () => {
-            this.messagesElem.style.transition = '';
-          },
-          420
+        window.clearTimeout(
+          keyboardOpenTransitionTimer
         );
-    };
 
-    const stopKeyboardOpenTransition = () => {
-      window.clearTimeout(
-        keyboardOpenTransitionTimer
-      );
+        /*
+          Safari reports several intermediate VisualViewport heights while
+          the keyboard animates. keyboardLayout() correctly follows them,
+          but without interpolation the whole chat looks like it jumps
+          through several discrete positions.
 
-      this.messagesElem.style.transition = '';
-    };
+          Smooth ONLY padding-bottom for the opening animation. After ~420ms
+          remove the transition completely so typing/send behavior remains
+          exactly as before.
+        */
+        this.element.style.transition =
+          'padding-bottom 120ms ease-out';
 
-    const resetDocumentOrigin = () => {
+        keyboardOpenTransitionTimer =
+          window.setTimeout(
+            () => {
+              this.element.style.transition =
+                '';
+            },
+            420
+          );
+      };
+
+    const stopKeyboardOpenTransition =
+      () => {
+        window.clearTimeout(
+          keyboardOpenTransitionTimer
+        );
+
+        this.element.style.transition =
+          '';
+      };
+
+    const normalLayout = () => {
+      // A delayed keyboard-close callback must not undo a new focus.
+      if(this.screenDestroyed || (keyboardFocused && viewport) || !this.element.isConnected)return;
+      this.element.style.height =
+        App.height + 'px';
+
+      this.element.style.maxHeight =
+        App.height + 'px';
+
+      /*
+        Safari may keep a visual viewport pan after keyboard dismissal.
+        Reset our own compensation, then ask the document to return home.
+      */
+      this.element.style.transform =
+        'translate3d(0, 0, 0)';
+
+      this.element.style.willChange =
+        '';
+
+      this.element.style.paddingBottom =
+        '0px';
+      this.playersListElem.style.height = '112px';
+
       window.scrollTo(0, 0);
 
       const scrollingElement =
@@ -566,24 +802,7 @@ export default class GlobalChat extends Screen {
 
       document.documentElement.scrollTop = 0;
       document.body.scrollTop = 0;
-    };
-
-    const normalLayout = () => {
-      this.element.style.height =
-        App.height + 'px';
-
-      this.element.style.maxHeight =
-        App.height + 'px';
-
-      this.element.style.transform =
-        'translate3d(0, 0, 0)';
-
-      this.element.style.willChange = '';
-
-      this.keyboardInsetLogical = 0;
-      this.#changeHeightMessagesElem();
-
-      resetDocumentOrigin();
+      this.normalizeGlobalViewportHost();
     };
 
     const applyStableKeyboardInset = () => {
@@ -596,12 +815,15 @@ export default class GlobalChat extends Screen {
       this.element.style.transform =
         'translate3d(0, 0, 0)';
 
-      this.element.style.willChange = '';
+      this.element.style.willChange =
+        '';
 
-      this.keyboardInsetLogical =
-        Math.ceil(stableKeyboardInset);
-
-      this.#changeHeightMessagesElem();
+      this.element.style.paddingBottom =
+        `${Math.ceil(
+          stableKeyboardInset
+        )}px`;
+      const spaceForRoster = App.height - stableKeyboardInset - 200;
+      this.playersListElem.style.height = Math.min(112,Math.max(52,spaceForRoster)) + 'px';
     };
 
     const restoreKeyboardScrollOrigin = () => {
@@ -615,29 +837,45 @@ export default class GlobalChat extends Screen {
       const scrollingElement =
         document.scrollingElement;
 
-      const currentScroll = Math.max(
-        window.scrollY || 0,
-        scrollingElement?.scrollTop || 0
-      );
+      const currentScroll =
+        Math.max(
+          window.scrollY || 0,
+          scrollingElement?.scrollTop || 0
+        );
 
       if(currentScroll <= 0)
         return;
 
-      restoringKeyboardScroll = true;
+      restoringKeyboardScroll =
+        true;
 
+      /*
+        Run inside the scroll event itself, not one requestAnimationFrame
+        later. This removes Safari's caret pan before our layout code can
+        learn the bogus offsetTop=219 geometry.
+      */
       if(scrollingElement)
         scrollingElement.scrollTop = 0;
 
-      document.documentElement.scrollTop = 0;
-      document.body.scrollTop = 0;
-      window.scrollTo(0, 0);
+      document.documentElement.scrollTop =
+        0;
+
+      document.body.scrollTop =
+        0;
+
+      window.scrollTo(
+        0,
+        0
+      );
 
       queueMicrotask(() => {
-        restoringKeyboardScroll = false;
+        restoringKeyboardScroll =
+          false;
       });
     };
 
     const keyboardLayout = () => {
+      if(this.screenDestroyed || !this.element.isConnected)return;
       if(
         !keyboardFocused ||
         !viewport
@@ -646,15 +884,24 @@ export default class GlobalChat extends Screen {
         return;
       }
 
-      const offsetTop = Math.max(
-        0,
-        Number(viewport.offsetTop) || 0
-      );
+      /*
+        Safari's typing/caret pan is NOT keyboard geometry.
+        Never measure while either the document or the visual viewport is
+        away from the real origin.
+      */
+      const offsetTop =
+        Math.max(
+          0,
+          Number(
+            viewport.offsetTop
+          ) || 0
+        );
 
-      const pageScroll = Math.max(
-        window.scrollY || 0,
-        document.scrollingElement?.scrollTop || 0
-      );
+      const pageScroll =
+        Math.max(
+          window.scrollY || 0,
+          document.scrollingElement?.scrollTop || 0
+        );
 
       if(
         pageScroll > 1 ||
@@ -665,19 +912,29 @@ export default class GlobalChat extends Screen {
         return;
       }
 
-      cancelAnimationFrame(viewportRaf);
+      cancelAnimationFrame(
+        viewportRaf
+      );
 
       viewportRaf =
         requestAnimationFrame(() => {
-          const rafOffsetTop = Math.max(
-            0,
-            Number(viewport.offsetTop) || 0
-          );
+          /*
+            Re-check inside RAF. A character can make Safari start its
+            caret pan between the event and this callback.
+          */
+          const rafOffsetTop =
+            Math.max(
+              0,
+              Number(
+                viewport.offsetTop
+              ) || 0
+            );
 
-          const rafPageScroll = Math.max(
-            window.scrollY || 0,
-            document.scrollingElement?.scrollTop || 0
-          );
+          const rafPageScroll =
+            Math.max(
+              window.scrollY || 0,
+              document.scrollingElement?.scrollTop || 0
+            );
 
           if(
             rafPageScroll > 1 ||
@@ -688,44 +945,59 @@ export default class GlobalChat extends Screen {
             return;
           }
 
-          const visibleHeight = Math.max(
-            260,
-            Number(viewport.height) || App.height
-          );
+          const visibleHeight =
+            Math.max(
+              260,
+              Number(
+                viewport.height
+              ) || App.height
+            );
 
-          const keyboardInset = Math.max(
-            0,
-            closedVisibleBottom -
-            visibleHeight
-          );
+          const visibleBottom =
+            visibleHeight;
 
           /*
-            In a normal Safari tab do not move the input during the original
-            focus tap. Add the native accessory clearance only after the
-            viewport proves that the keyboard has really opened.
+            At origin, visualBottom is just viewport.height.
+            This is the stable measurement that sits flush with
+            the keyboard.
           */
-          const accessoryGap =
-            (
-              isStandaloneMode ||
-              keyboardInset > 90
-            )
-              ? iosAccessoryGapLogical()
-              : 0;
+          const keyboardInset =
+            Math.max(
+              0,
+              closedVisibleBottom -
+              visibleBottom
+            );
 
-          stableKeyboardInset = Math.max(
-            0,
-            Math.min(
-              App.height * 0.65,
-              keyboardInset +
-              accessoryGap
-            )
-          );
+          /*
+            In normal Safari, focus fires BEFORE the keyboard has actually
+            opened. Applying the accessory gap while keyboardInset is still
+            0 moves the input during the very tap that is trying to focus
+            it; that is the "jump once, keyboard opens on second tap" bug.
+
+            In standalone mode, increase the clearance only as the viewport
+            actually shrinks. In normal Safari, keep the existing >90px
+            threshold. Both modes reach their existing final inset.
+          */
+          const accessoryGap = isStandaloneMode
+            ? iosAccessoryGapLogical() * Math.min(1, keyboardInset / 90)
+            : keyboardInset > 90 ? iosAccessoryGapLogical() : 0;
+
+          stableKeyboardInset =
+            Math.max(
+              0,
+              Math.min(
+                App.height * 0.65,
+                keyboardInset +
+                accessoryGap
+              )
+            );
 
           applyStableKeyboardInset();
 
-          requestAnimationFrame(
-            pinMessagesToBottom
-          );
+          requestAnimationFrame(() => {
+            this.messagesElem.scrollTop =
+              this.messagesElem.scrollHeight;
+          });
         });
     };
 
@@ -733,6 +1005,10 @@ export default class GlobalChat extends Screen {
       if(!keyboardFocused)
         return;
 
+      /*
+        If this is Safari's caret pan, restore origin and keep the already
+        correct inset. Otherwise it is a genuine keyboard/opening resize.
+      */
       if(
         (window.scrollY || 0) > 1 ||
         (Number(viewport?.offsetTop) || 0) > 1
@@ -774,30 +1050,62 @@ export default class GlobalChat extends Screen {
     this.input.addEventListener(
       'focus',
       () => {
+        /*
+          Focus fires before the keyboard animation on iOS in the normal
+          case, so grab the current closed bottom one last time.
+        */
         refreshClosedBaseline();
 
         keyboardFocused = true;
         stableKeyboardInset = 0;
 
         startKeyboardOpenTransition();
+
         keyboardLayout();
 
-        window.setTimeout(keyboardLayout, 60);
-        window.setTimeout(keyboardLayout, 180);
-        window.setTimeout(keyboardLayout, 320);
+        /*
+          Keyboard animation reports several intermediate viewport sizes.
+        */
+        window.setTimeout(
+          keyboardLayout,
+          60
+        );
+
+        window.setTimeout(
+          keyboardLayout,
+          180
+        );
+
+        window.setTimeout(
+          keyboardLayout,
+          320
+        );
       }
     );
 
     this.input.addEventListener(
       'blur',
       () => {
+        /*
+          Stop trusting VisualViewport immediately.
+
+          Safari can finish its keyboard-close / toolbar animation much
+          later than the blur event. Re-assert the normal App.height and
+          scroll origin several times while that animation settles. This
+          prevents the chat from getting stuck halfway up the screen.
+        */
         keyboardFocused = false;
         stableKeyboardInset = 0;
         restoringKeyboardScroll = false;
 
         stopKeyboardOpenTransition();
 
-        emojiPanel.style.display = 'none';
+        /*
+          If the keyboard is explicitly dismissed, close the floating
+          emoji tray too. This leaves no invisible/interactive layer behind.
+        */
+        emojiPanel.style.display =
+          'none';
 
         normalLayout();
 
@@ -818,6 +1126,10 @@ export default class GlobalChat extends Screen {
           );
         }
 
+        /*
+          Do not learn the baseline during the keyboard-close animation.
+          Wait until Safari has restored the closed visual viewport.
+        */
         baselineRefreshTimer =
           window.setTimeout(
             () => {
@@ -872,7 +1184,13 @@ export default class GlobalChat extends Screen {
     );
 
     this.keyboardCleanup = () => {
-      cancelAnimationFrame(viewportRaf);
+      keyboardFocused = false;
+      stableKeyboardInset = 0;
+      closeStylePicker?.();
+      this.initialTouchFocusCleanup?.();
+      cancelAnimationFrame(
+        viewportRaf
+      );
 
       window.clearTimeout(
         baselineRefreshTimer
@@ -901,21 +1219,85 @@ export default class GlobalChat extends Screen {
         onVisibilityChange
       );
 
-      this.keyboardInsetLogical = 0;
       this.element.style.transform =
         'translate3d(0, 0, 0)';
 
-      resetDocumentOrigin();
+      this.element.style.paddingBottom =
+        '0px';
+      this.playersListElem.style.height = '112px';
 
-      this.keyboardCleanup = undefined;
+      window.scrollTo(0, 0);
+
+      this.keyboardCleanup =
+        undefined;
     };
 
+    this.installInitialTouchFocus();
     normalLayout();
     refreshClosedBaseline();
 
+    requestAnimationFrame(
+      () => {
+        normalLayout();
+        refreshClosedBaseline();
+      }
+    );
+
+    for(const delay of [
+      80,
+      220,
+      420,
+      700
+    ]) {
+      window.setTimeout(
+        () => {
+          /*
+            If our own chat input is already focused, keyboardLayout owns
+            the geometry. Otherwise force the stable normal layout.
+          */
+          if(document.activeElement !== this.input)
+            normalLayout();
+        },
+        delay
+      );
+    }
+
+    this.renderingHistory = true;
+
+    for(
+      const m of
+      data[PacketDataKeys.MESSAGES]
+    ) {
+      this.addMessage(
+        m,
+        false
+      );
+    }
+
+    this.renderingHistory = false;
+
+    const pinInitialHistoryToBottom =
+      () => {
+        const maxScroll =
+          Math.max(
+            0,
+            this.messagesElem.scrollHeight -
+            this.messagesElem.clientHeight
+          );
+
+        this.messagesElem.scrollTop =
+          maxScroll;
+      };
+
+    pinInitialHistoryToBottom();
+
     requestAnimationFrame(() => {
-      normalLayout();
-      refreshClosedBaseline();
+      pinInitialHistoryToBottom();
+
+      window.setTimeout(
+        pinInitialHistoryToBottom,
+        60
+      );
     });
 
     this.on('back', () => {
@@ -925,41 +1307,45 @@ export default class GlobalChat extends Screen {
     });
   }
 
-  #changeHeightMessagesElem(){
-    const baseHeight =
-      App.height -
-      (
-        isMobile()
-          ? 270
-          : 250
-      );
-
-    const height = Math.max(
-      120,
-      baseHeight -
-      this.keyboardInsetLogical
-    );
-
-    this.messagesElem.style.height =
-      height + 'px';
-  }
-
   joinLeaveMessages: Record<string, HTMLElement> = {};
   lastMessage!: {
     user?: any,
-    divM?: HTMLElement
+    senderKey?: string,
+    divM?: HTMLElement,
+    time?: HTMLElement
   }
+
+  private renderGlobalBubble(msg: HTMLElement, text: string, type: number, objectId: string, isMe: boolean, messageStyle: number){
+    let cleanText = ((users as Record<string,string>)[objectId] == 'dev') ? text : noXSS(text);
+    if(text.includes(`[${App.user.username}]`))
+      cleanText = cleanText.replaceAll(`${App.user.username}`, `<span style="${App.settings.data.hideUsername ? 'filter: blur(5px)' : 'color: #ab1457; font-weight: bold'}">${App.user.username}</span>`);
+    processEmojis(msg, cleanText, 23);
+    applyMessageStyleBackground(msg, messageStyle);
+    msg.className = 'bgc-bubble' + (isMe?' bgc-bubble-own':'') + (messageStyle?' bgc-bubble-custom':'');
+    Object.assign(msg.style, {
+      display:'block',width:messageStyle?'100%':'fit-content',maxWidth:'100%',minWidth:'0',
+      padding:'7px 11px',borderRadius:isMe?'13px 5px 13px 13px':'5px 13px 13px 13px',
+      color:type==9?'#186400':type==11?'gray':type==17?'#113B81':type==27?'#940000':'#352b2e',userSelect:'text'
+    });
+    if(!messageStyle)msg.style.background = '#fffdf9';
+  }
+
+  private updateGlobalTime(group: {divM?:HTMLElement,time?:HTMLElement}, created: unknown, isMe:boolean){
+    const timestamp = Number(created);
+    if(!group.divM || !Number.isFinite(timestamp) || timestamp<=0 || !Number.isFinite(new Date(timestamp).getTime()))return;
+    const time = group.time || document.createElement('span');
+    group.time = time;
+    time.className = 'bgc-time';
+    time.textContent = formatDate(timestamp);
+    time.style.textAlign = isMe?'right':'left';
+    time.style.padding = '2px 3px 3px';
+    time.style.userSelect = 'text';
+    group.divM.appendChild(time);
+  }
+
   addMessage(m: any, deleteFirst = true){
-    const childrenBefore =
-      this.messagesElem.children.length;
-
-    const wasNearBottom =
-      (
-        this.messagesElem.scrollHeight -
-        this.messagesElem.clientHeight -
-        this.messagesElem.scrollTop
-      ) < 90;
-
+    const childrenBefore = this.messagesElem.children.length;
+    const wasNearBottom = (this.messagesElem.scrollHeight - this.messagesElem.clientHeight - this.messagesElem.scrollTop) < 90;
     const text = m[PacketDataKeys.TEXT];
     const type = m[PacketDataKeys.MESSAGE_TYPE];
     const sticker = m[PacketDataKeys.MESSAGE_STICKER];
@@ -968,117 +1354,62 @@ export default class GlobalChat extends Screen {
     const objectId = user ? user[PacketDataKeys.OBJECT_ID] : '';
     const playerObjectId = user ? user[PacketDataKeys.PLAYER_OBJECT_ID] : '';
     const username = user?.[PacketDataKeys.USERNAME] ?? '';
+    const created = m[PacketDataKeys.CREATED];
+    const isMe = playerObjectId === App.user.playerObjectId;
+    const senderKey = String(playerObjectId || objectId || username);
 
     if(user ? type != 2 && type != 3 : user){
-      if(
-        this.lastMessage &&
-        this.lastMessage.divM &&
-        this.lastMessage.user[PacketDataKeys.USERNAME] ==
-          user[PacketDataKeys.USERNAME]
-      ) {
-        const msg =
-          document.createElement('span');
-
-        let cleanText =
-          ((users as Record<string, string>)[objectId] == 'dev')
-            ? text
-            : noXSS(text);
-
-        if(text.includes(`[${App.user.username}]`))
-          cleanText = cleanText.replaceAll(`${App.user.username}`, `<span style="${App.settings.data.hideUsername ? 'filter: blur(5px)' : 'color: #ab1457; font-weight: bold'}">${App.user.username}</span>`);
-
-        processEmojis(
-          msg,
-          cleanText
-        );
-
-        msg.className =
-          'black';
-
-        msg.style.userSelect =
-          'text';
-
-        applyMessageStyleBackground(
-          msg,
-          messageStyle
-        );
-
-        this.lastMessage.divM.appendChild(
-          msg
-        );
+      const msg = document.createElement('span');
+      this.renderGlobalBubble(msg,text,type,objectId,isMe,messageStyle);
+      if(this.lastMessage?.divM && this.messagesElem.contains(this.lastMessage.divM) && this.lastMessage.senderKey === senderKey){
+        const column = this.lastMessage.divM;
+        if(messageStyle){column.classList.add('bgc-styled-column');column.style.width='min(82%,600px)';}
+        if(this.lastMessage.time)column.insertBefore(msg,this.lastMessage.time);
+        else column.appendChild(msg);
+        this.updateGlobalTime(this.lastMessage,created,isMe);
       } else {
         const div = document.createElement('div');
-        div.style.display = 'flex';
-        div.style.textAlign = 'left';
-        div.style.width = '100%';
-        div.style.boxSizing = 'border-box';
-        div.style.alignItems = 'flex-start';
+        div.className = 'bgc-row' + (isMe?' bgc-row-own':'');
+        Object.assign(div.style,{display:'flex',textAlign:'left',width:'100%',boxSizing:'border-box',alignItems:'flex-end'});
         const divM = document.createElement('div');
-        divM.style.display = 'flex';
-        divM.style.flexDirection = 'column';
-        divM.style.justifyContent = 'center';
-        divM.style.wordBreak = 'auto-phrase';
-        divM.style.flex = '1 1 0';
-        divM.style.minWidth = '0';
-        divM.style.width = '0';
+        divM.className = 'bgc-column';
+        Object.assign(divM.style,{display:'flex',flexDirection:'column',justifyContent:'center',wordBreak:'normal',flex:'0 1 auto',minWidth:'0',width:'fit-content'});
+        if(messageStyle){divM.classList.add('bgc-styled-column');divM.style.width='min(82%,600px)';}
         const avatar = document.createElement('img');
+        avatar.className='bgc-avatar'; avatar.alt='';
         getAvatarImg(user).then(e => avatar.src = e);
-        avatar.style.borderRadius = '100%'
-        avatar.width = 35;
-        avatar.height = 35;
-        avatar.style.margin = '5px';
-        avatar.style.flexShrink = '0';
-        avatar.onmousedown = e => e.preventDefault();
-        avatar.onclick = () => ProfileInfo(playerObjectId);
+        avatar.style.borderRadius='100%';avatar.width=34;avatar.height=34;
+        avatar.style.margin='0';avatar.style.flexShrink='0';
+        avatar.onmousedown=e=>e.preventDefault();
+        avatar.onclick=()=>ProfileInfo(playerObjectId);
         const nick = document.createElement('span');
-        // if(user[PacketDataKeys.VIP]) {
-        //   const img = createElement('img', { width: 20, height: 20 });
-        //   getTexture(`vip/0M.png`).then(e => img.src = e);
-        //   nick.appendChild(img);
-        // }
-        createElement('span', { css: { marginLeft: '2px' }, text: user[PacketDataKeys.VIP] ? username + ` ${user[PacketDataKeys.VIP]}` : username, appendTo: nick });
-        if(username == App.user.username && App.settings.data.hideUsername) nick.style.filter = 'blur(5px)';
-        nick.className = 'black';
-        nick.onclick = () => this.addNickToInput(username);
-        const msg = document.createElement('span');
-        let cleanText = ((users as Record<string, string>)[objectId] == 'dev') ? text : noXSS(text);
-        if(text.includes(`[${App.user.username}]`))
-          cleanText = cleanText.replaceAll(`${App.user.username}`, `<span style="${App.settings.data.hideUsername ? 'filter: blur(5px)' : 'color: #ab1457; font-weight: bold'}">${App.user.username}</span>`);
-        processEmojis(msg, cleanText);
-        msg.style.color = type == 9 ? '#186400' : type == 11 ? 'gray' : type == 17 ? '#113B81' : type == 27 ? '#940000' : 'black';
-        msg.style.userSelect = 'text';
-
-        applyMessageStyleBackground(
-          msg,
-          messageStyle
-        );
-
-        div.appendChild(avatar);
-        div.appendChild(divM);
-        divM.appendChild(nick);
-        divM.appendChild(msg);
+        createElement('span',{css:{marginLeft:'2px'},text:user[PacketDataKeys.VIP]?username+` ${user[PacketDataKeys.VIP]}`:username,appendTo:nick});
+        if(username==App.user.username && App.settings.data.hideUsername)nick.style.filter='blur(5px)';
+        nick.className='black bgc-nick';
+        nick.onclick=()=>this.addNickToInput(username);
+        div.appendChild(avatar);div.appendChild(divM);divM.appendChild(nick);divM.appendChild(msg);
         this.messagesElem.appendChild(div);
-        this.lastMessage = {
-          user,
-          divM
-        }
+        this.lastMessage={user,senderKey,divM};
+        this.updateGlobalTime(this.lastMessage,created,isMe);
       }
     } else {
       const div = document.createElement('div');
-      const nickElement = `<span style="${text == App.user.username && App.settings.data.hideUsername ? 'filter: blur(5px)' : ''}">${username}</span>`;
-      if(type == 2 || type == 3) div.innerHTML = type == 2 ? `Игрок ${nickElement} вошёл` : `Игрок ${nickElement} вышел`;
-      else div.textContent = noXSS(text);
-      div.style.color = type == 2 ? '#22640A' : type == 3 ? '#940000' : 'black';
-      div.style.userSelect = 'text';
-      div.style.margin = '3px'
+      if(type==2||type==3){
+        const nickElement=document.createElement('span');
+        nickElement.textContent=username;
+        if(App.settings.data.hideUsername && (username===App.user.username || text===App.user.username))nickElement.style.filter='blur(5px)';
+        div.appendChild(document.createTextNode('Игрок '));
+        div.appendChild(nickElement);
+        div.appendChild(document.createTextNode(type==2?' вошёл':' вышел'));
+      }else div.textContent=noXSS(text);
+      div.className='bgc-system'+(type==2?' bgc-system-join':type==3?' bgc-system-leave':'');
+      div.style.color=type==2?'#22640A':type==3?'#940000':'#392c31';
+      div.style.userSelect='text';div.style.margin='3px';
       this.messagesElem.appendChild(div);
-      this.lastMessage = { user: undefined, divM: undefined };
-
-      if(type == 2 || type == 3){
-        if(this.joinLeaveMessages[username])
-          this.joinLeaveMessages[username].remove();
-
-        this.joinLeaveMessages[username] = div;
+      this.lastMessage={};
+      if(type==2||type==3){
+        if(this.joinLeaveMessages[username])this.joinLeaveMessages[username].remove();
+        this.joinLeaveMessages[username]=div;
       }
     }
 
@@ -1093,6 +1424,7 @@ export default class GlobalChat extends Screen {
     */
     if(
       deleteFirst &&
+      childrenBefore > 0 &&
       appendedTopLevel &&
       this.messagesElem.firstElementChild
     ) {
@@ -1100,10 +1432,6 @@ export default class GlobalChat extends Screen {
         this.messagesElem.firstElementChild
       );
     }
-
-    const isMe =
-      playerObjectId ===
-      App.user.playerObjectId;
 
     if(
       !this.renderingHistory &&
@@ -1129,7 +1457,6 @@ export default class GlobalChat extends Screen {
   }
 
   addNickToInput(username: string){
-    const isFocused = document.activeElement == this.input;
 
     if(this.input.value.includes(`[${username}]`)) {
       const posStart = this.input.value.indexOf(`[${username}]`);
@@ -1144,13 +1471,12 @@ export default class GlobalChat extends Screen {
       }
     } else {
       if(['',' '].includes(this.input.value.substring((this.input.selectionStart??1)-1)))
-        insertAtCaret(this.input, `[${username}] `);
+        insertAtCaret(this.input, `[${username}] `, false);
       else
-        insertAtCaret(this.input, ` [${username}] `);
+        insertAtCaret(this.input, ` [${username}] `, false);
     }
 
     this.input.dispatchEvent(new Event('input', { bubbles: true }));
-    if(isMobile()) this.input.focus();
   }
 
   sendMessage(message: string, options: { messageStyle?: MessageStyle, messageSticker?: boolean } = {}){
@@ -1179,6 +1505,7 @@ export default class GlobalChat extends Screen {
       const playerUser = user[PacketDataKeys.PLAYER_USER];
       const playerObjectId = user[PacketDataKeys.PLAYER_OBJECT_ID];
       const div = document.createElement('div');
+      div.className='bgc-online-user';
       div.style.display = 'flex';
       div.style.textAlign = 'left';
       div.style.alignItems = 'center';
@@ -1186,7 +1513,10 @@ export default class GlobalChat extends Screen {
       getAvatarImg(user).then(e => avatar.src = e);
       avatar.style.borderRadius = '100%'
       avatar.width = avatar.height = 25;
-      avatar.style.margin = '5px';
+      avatar.className='bgc-avatar';
+      avatar.alt='';
+      avatar.style.margin = '0';
+      avatar.style.flexShrink='0';
       avatar.onmousedown = e => e.preventDefault();
       avatar.onclick = () => ProfileInfo(playerObjectId);
       const nick = document.createElement('span');
@@ -1197,7 +1527,7 @@ export default class GlobalChat extends Screen {
       // }
       createElement('span', { css: { marginLeft: '2px' }, text: user[PacketDataKeys.VIP] ? username + ` ${user[PacketDataKeys.VIP]}` : username, appendTo: nick });
       if(username == App.user.username && App.settings.data.hideUsername) nick.style.filter = 'blur(5px)';
-      nick.className = 'black';
+      nick.className = 'black bgc-nick';
       nick.onclick = () => this.addNickToInput(username);
       div.appendChild(avatar);
       div.appendChild(nick);
@@ -1205,9 +1535,11 @@ export default class GlobalChat extends Screen {
     }
   }
   destroy(){
+    this.screenDestroyed = true;
     this.input?.blur();
+    this.initialTouchFocusCleanup?.();
     this.keyboardCleanup?.();
-    super.destroy();
+    try{super.destroy();}finally{this.restoreGlobalViewportHost();}
   }
 
 }

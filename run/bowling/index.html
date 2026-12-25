@@ -1,0 +1,11 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Боулинг · Клуб Бафии</title><link rel="stylesheet" href="style.css?v=67"></head>
+<body><main class="game"><header><div class="brand"><span class="emblem">◆</span><div><h1>Боулинг</h1><small>BAFIA / BOWLING CLUB</small></div></div><div class="head-actions"><button id="reset" class="quiet" aria-label="Новая игра">↻</button><button id="minimize" class="quiet" aria-label="Свернуть" hidden>−</button><button id="close-game" class="quiet" aria-label="Закрыть" hidden>×</button></div></header>
+<section class="scoreboard" aria-label="Счёт"><div class="player active" id="p0"><span>ВЫ</span><b id="s0">0</b><div class="marks" id="f0"></div></div><div class="versus">VS</div><div class="player" id="p1"><span id="opponent">СОПЕРНИК</span><b id="s1">0</b><div class="marks" id="f1"></div></div></section>
+<div class="status"><strong id="turn">Ваш ход</strong><span id="frame">Фрейм 1 / 5</span></div>
+<section class="lane"><canvas id="canvas" width="440" height="465" tabindex="0" aria-label="Дорожка. Сдвиньте шар и проведите вверх для броска. Клавиши стрелок и пробел для управления."></canvas><div id="result" class="result" aria-live="polite"></div><div class="lane-label"><span>LANE 04</span><span id="pins">10 КЕГЛЕЙ</span></div></section>
+<section class="gesture-help" aria-label="Управление броском">
+<div class="gesture-icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none"><path d="M24 38V11m-9 10 9-10 9 10M9 38h30M12 34l-4 4 4 4m24-8 4 4-4 4" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24" cy="38" r="5" fill="#e5b985"/></svg></div>
+<div><strong id="gestureTitle">Возьми шар и толкни вверх</strong><p id="gestureHint">Отпусти шар раньше или доведи до пунктирной линии броска.</p></div>
+</section>
+<footer><button class="link" id="rules">Правила</button><button class="link" id="mode">Против бота · 5 фреймов</button></footer>
+</main><dialog id="modal"><form method="dialog"><h2 id="modalTitle">Новая партия</h2><div id="modalBody"></div><button class="throw" value="close">Закрыть</button></form></dialog><script src="engine.js?v=67"></script><script src="game.js?v=67"></script></body></html>

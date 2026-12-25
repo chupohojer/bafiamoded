@@ -50,6 +50,177 @@ export default class Room extends Screen {
   emojiPanel!: HTMLDivElement;
   input!: HTMLInputElement
 
+  private privateViewportHost?: {element: HTMLElement, height: string, priority: string};
+
+  private restorePrivateViewportHost() {
+    const saved=this.privateViewportHost;
+    this.privateViewportHost=undefined;
+    if(saved) {
+      if(saved.height)saved.element.style.setProperty('height',saved.height,saved.priority);
+      else saved.element.style.removeProperty('height');
+    }
+  }
+
+  private normalizePrivateViewportHost() {
+    if(!isIOS()||!this.element.isConnected||
+      !(window.matchMedia('(display-mode: standalone)').matches||(navigator as any).standalone===true))return;
+    const active=document.activeElement;
+    if(active instanceof HTMLInputElement||active instanceof HTMLTextAreaElement||(active instanceof HTMLElement&&active.isContentEditable))return;
+    const vv=window.visualViewport;
+    if(!vv || Math.abs(vv.offsetTop)>1 || Math.abs(window.scrollY)>1 ||
+      Math.abs(vv.height-window.innerHeight)>6 || Math.abs(vv.scale-1)>.02)return;
+
+    // The launcher flow container is unzoomed CSS pixels inside a zoomed body.
+    // Its game window is absolute and already has its own viewport-sized height.
+    const win=App.element.closest('.win');
+    const host=win?.parentElement;
+    if(!(win instanceof HTMLElement)||!(host instanceof HTMLElement)||host.parentElement!==document.body||
+      getComputedStyle(win).position!=='absolute'||!/^\d+(?:\.\d+)?px$/.test(win.style.height))return;
+    if(this.privateViewportHost&&this.privateViewportHost.element!==host)return;
+    const outer=host.getBoundingClientRect();
+    const before=win.getBoundingClientRect();
+    const beforeApp=App.element.getBoundingClientRect();
+    const scale=outer.height/host.offsetHeight;
+    if(!Number.isFinite(scale)||scale<.25||scale>4||before.height<100||
+      Math.abs(before.height-window.innerHeight)>8||Math.abs(beforeApp.height-before.height)>8)return;
+    if(!this.privateViewportHost&&outer.height-before.height<12)return;
+    if(Math.abs(outer.height-before.height)<1.5)return;
+
+    const height=host.style.height,priority=host.style.getPropertyPriority('height');
+    host.style.setProperty('height',String(before.height/scale)+'px',priority);
+    const after=win.getBoundingClientRect();
+    const afterApp=App.element.getBoundingClientRect();
+    const same=(a:DOMRect,b:DOMRect)=>Math.abs(a.top-b.top)<1.5&&Math.abs(a.left-b.left)<1.5&&Math.abs(a.width-b.width)<1.5&&Math.abs(a.height-b.height)<1.5;
+    if(!same(before,after)||!same(beforeApp,afterApp)||Math.abs(host.getBoundingClientRect().height-before.height)>2){
+      if(height)host.style.setProperty('height',height,priority);else host.style.removeProperty('height');
+      return;
+    }
+    if(!this.privateViewportHost)this.privateViewportHost={element:host,height,priority};
+  }
+
+  private initialTouchFocusCleanup?: () => void;
+
+  private installInitialTouchFocus() {
+    this.initialTouchFocusCleanup?.();
+    const field = this.input;
+    if(!isIOS() || !field.isConnected ||
+      !(window.matchMedia('(display-mode: standalone)').matches || (navigator as any).standalone === true))return;
+
+    let tap: {id:number,x:number,y:number,time:number} | null = null;
+    const onTouchStart = (event: TouchEvent) => {
+      tap = null;
+      if(event.target !== field || !event.isTrusted || event.touches.length !== 1 ||
+        document.activeElement === field || field.value !== '')return;
+      const point = event.touches[0];
+      tap = {id:point.identifier,x:point.clientX,y:point.clientY,time:performance.now()};
+    };
+    const onTouchMove = (event: TouchEvent) => {
+      if(!tap)return;
+      const point = event.touches[0];
+      if(event.touches.length !== 1 || point.identifier !== tap.id ||
+        Math.hypot(point.clientX-tap.x,point.clientY-tap.y)>10)tap = null;
+    };
+    const onTouchCancel = () => { tap = null; };
+    const onTouchEnd = (event: TouchEvent) => {
+      const token = tap;
+      tap = null;
+      if(!token || event.target !== field || !event.isTrusted || !event.cancelable ||
+        !field.isConnected || document.activeElement === field || field.disabled ||
+        field.readOnly || field.value !== '' || event.touches.length !== 0 ||
+        event.changedTouches.length !== 1)return;
+      const point = event.changedTouches[0];
+      if(point.identifier !== token.id || performance.now()-token.time>450 ||
+        Math.hypot(point.clientX-token.x,point.clientY-token.y)>10)return;
+
+      // Focus inside the trusted gesture without the native reveal scroll.
+      // Existing text, selection gestures and failed focus retain native behavior.
+      try {
+        field.focus({preventScroll:true});
+        if(document.activeElement === field)event.preventDefault();
+      } catch {}
+    };
+    const passive = {capture:true,passive:true};
+    document.addEventListener('touchstart',onTouchStart,passive);
+    document.addEventListener('touchmove',onTouchMove,passive);
+    document.addEventListener('touchcancel',onTouchCancel,passive);
+    document.addEventListener('touchend',onTouchEnd,{capture:true,passive:false});
+
+    this.initialTouchFocusCleanup = () => {
+      tap = null;
+      document.removeEventListener('touchstart',onTouchStart,true);
+      document.removeEventListener('touchmove',onTouchMove,true);
+      document.removeEventListener('touchcancel',onTouchCancel,true);
+      document.removeEventListener('touchend',onTouchEnd,true);
+      this.initialTouchFocusCleanup = undefined;
+    };
+  }
+
+
+  private roomChatTone(color:string) {
+    return color==='#186400'?'green':color==='#940000'?'red':color==='#113B81'?'night':color==='#C46509'?'day':color==='#545454'?'muted':'neutral';
+  }
+
+  private isRoomDeadMessage(m:any, live:boolean) {
+    const user=m[PacketDataKeys.USER];
+    if(!user || (live && !this.isGame)) return false;
+    const type=Number(m[PacketDataKeys.MESSAGE_TYPE]), id=user[PacketDataKeys.PLAYER_OBJECT_ID];
+    // Type 12 was rendered as muted text by the original room chat.
+    if(type===12) return true;
+    if(live && user[PacketDataKeys.ALIVE]===false) return true;
+    if(!id) return false;
+    if(live && (this.playersData[id]?.alive===false || this.getPlayerDataFromPUO(id)?.alive===false)) return true;
+    for(let i=this.messages.length-2;i>=0;i--){
+      const previous=this.messages[i], event=Number(previous[PacketDataKeys.MESSAGE_TYPE]);
+      if(event===4) break;
+      if(event===13 && previous[PacketDataKeys.USER]?.[PacketDataKeys.PLAYER_OBJECT_ID]===id) return true;
+    }
+    return false;
+  }
+
+  private isRoomLastWord(m:any) {
+    const id=m[PacketDataKeys.USER]?.[PacketDataKeys.PLAYER_OBJECT_ID];
+    const isChat=(msg:any)=>{const t=Number(msg[PacketDataKeys.MESSAGE_TYPE]);return ![2,3,4,6,7,8,9,10,13,14,15,16,17,19,20,21,22,24,25,28].includes(t) && (!!msg[PacketDataKeys.TEXT]||!!msg[PacketDataKeys.MESSAGE_STICKER]);};
+    if(!id || !isChat(m)) return false;
+    // Only mark a first post-death message when its death event is present in this game's timeline.
+    for(let i=this.messages.length-2;i>=0;i--){
+      const previous=this.messages[i], event=Number(previous[PacketDataKeys.MESSAGE_TYPE]);
+      if([4,16,17,22].includes(event) && !previous[PacketDataKeys.USER]) break;
+      if(previous[PacketDataKeys.USER]?.[PacketDataKeys.PLAYER_OBJECT_ID]!==id) continue;
+      if(event===13) return true;
+      if(isChat(previous)) return false;
+    }
+    return false;
+  }
+
+  private finishRoomBubble(msg:HTMLElement, style:number, m:any, color:string, dead=false,lastWord=false) {
+    msg.className='brc-bubble'+(style>0?' brc-bubble-custom':'')+(dead?' brc-bubble-dead':'')+(lastWord?' brc-bubble-last-word':'');
+    if(dead){
+      const label=document.createElement('span');label.className='brc-dead-label';label.textContent=lastWord?'Последнее слово':'Мёртвый';msg.prepend(label);
+    }
+    msg.dataset.tone=this.roomChatTone(color);
+    msg.style.color='var(--brc-message-ink,'+color+')';
+    msg.style.width=style>0?'100%':'fit-content';
+    msg.style.maxWidth='100%';
+    msg.style.padding=this.isGame?'6px 9px':'5px 9px';
+    msg.style.borderRadius=this.isGame?'10px':'11px';
+    msg.style.background=style>0?msg.style.background:
+      'var(--brc-peer-bg,#fffdf9)';
+    msg.style.fontSize='16px';
+    msg.style.lineHeight='1.32';
+    const created=m[PacketDataKeys.CREATED];
+    const numeric=typeof created==='number'||(typeof created==='string'&&/^\d{10,13}$/.test(created))?Number(created):NaN;
+    const ms=numeric>=1000000000&&numeric<10000000000?numeric*1000:numeric;
+    if(Number.isFinite(ms)&&ms>=946684800000&&ms<4102444800000){
+      const date=new Date(ms);
+      const time=document.createElement('time');
+      time.className='brc-time';
+      time.dateTime=date.toISOString();
+      time.textContent=String(date.getHours()).padStart(2,'0')+':'+String(date.getMinutes()).padStart(2,'0');
+      msg.appendChild(time);
+    }
+  }
+
+
   private keyboardCleanup?: () => void;
   private keyboardInsetLogical = 0;
 
@@ -80,6 +251,7 @@ export default class Room extends Screen {
   playerRoles: Record<string, number> = {};
   status = 0; // 0 - регистрация, 2 - подготовка, 3 - игра, 4 - конец игры
   get isGame() { return this.status == 3; }
+  knownMafiaRoles = new Map<string, Role>();
   gameDayTime = 0;
   timer = 0;
   playersStat: any
@@ -224,6 +396,98 @@ export default class Room extends Screen {
     this.element.style.overflow = 'hidden';
     this.element.style.boxSizing = 'border-box';
     this.element.style.transformOrigin = 'top left';
+    this.element.id='bafia-room';
+    if(!isMobile())this.element.classList.add('brc-compact');
+    const roomChatStyle=document.createElement('style');roomChatStyle.textContent=`#bafia-room .brc-messages{box-sizing:border-box;padding:6px 8px;scrollbar-width:thin;scrollbar-color:#bba7a1 transparent;border-radius:9px;overscroll-behavior:contain;text-align:left}
+#bafia-room .brc-row{flex:0 0 auto;gap:6px;margin:5px 0 4px;min-width:0}
+#bafia-room .brc-row-own{flex-direction:row-reverse}
+#bafia-room .brc-avatar{margin:0;display:block;object-fit:cover;border:1px solid #c8afa5;box-sizing:border-box;background:#d9cbc4;cursor:pointer}
+#bafia-room .brc-column{gap:3px;max-width:85%;min-width:0;align-items:flex-start;line-height:1.3}
+#bafia-room .brc-row-own .brc-column{align-items:flex-end}
+#bafia-room.brc-active .brc-column{max-width:100%}
+#bafia-room .brc-nick{cursor:pointer}
+#bafia-room .brc-nick-wrap{flex:0 1 auto!important}
+#bafia-room .brc-nick-text{min-width:0}
+#bafia-room .brc-bubble{max-width:100%;border:1px solid #d6c8c0;box-shadow:0 1px 2px #49312a0b;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}
+#bafia-room .brc-bubble.brc-bubble-custom{border-color:#967d6e38;box-shadow:none}
+#bafia-room .brc-dead-label{display:block;width:fit-content;max-width:100%;box-sizing:border-box;margin:0 0 3px;padding:2px 5px;border:1px solid #b59aa0;border-radius:5px;background:#f0dce0;color:#763c49;font-size:11px;font-weight:800;line-height:1.1;letter-spacing:.025em;white-space:nowrap}
+#bafia-room .brc-bubble-dead:not(.brc-bubble-custom){--brc-peer-bg:#e0d7d6;--brc-message-ink:#553f47;border-color:#b69da2;border-inline-start:3px solid #a56776}
+#bafia-room.brc-night .brc-bubble-dead:not(.brc-bubble-custom){--brc-peer-bg:#3d3541;--brc-message-ink:#ebd8df;border-color:#735c70;border-inline-start:3px solid #bb8799}
+#bafia-room.brc-night .brc-dead-label{background:#613b4d;color:#ffdee5;border-color:#b37b8e}
+#bafia-room .brc-bubble-last-word .brc-dead-label{background:#ead9b8;color:#654713;border-color:#bc985c}
+#bafia-room .brc-bubble-last-word:not(.brc-bubble-custom){--brc-peer-bg:#eee1c7;--brc-message-ink:#4c3823;border-color:#baa275;border-inline-start:3px solid #b8883e}
+#bafia-room.brc-night .brc-bubble-last-word .brc-dead-label{background:#68502d;color:#ffebc7;border-color:#b68f51}
+#bafia-room.brc-night .brc-bubble-last-word:not(.brc-bubble-custom){--brc-peer-bg:#463d32;--brc-message-ink:#f3e4cb;border-color:#846746;border-inline-start:3px solid #d2a359}
+#bafia-room .brc-bubble img{max-width:100%;object-fit:contain;vertical-align:middle}
+#bafia-room .brc-time{display:block;text-align:right;font:10px/1.15 Arial,sans-serif;color:#746966;margin-top:2px;font-variant-numeric:tabular-nums}
+#bafia-room .brc-system{align-self:center;width:fit-content;max-width:100%;box-sizing:border-box;padding:4px 7px;border-radius:7px;background:#fffdf9a8;border:1px solid #d9cbc0;font-size:13px;line-height:1.28;text-align:center;flex:0 0 auto;overflow-wrap:anywhere}
+#bafia-room .brc-system[data-tone="green"]{background:#e5efde;border-color:#b9d0ae}
+#bafia-room .brc-system[data-tone="red"]{background:#f3dfdf;border-color:#dab8b8}
+#bafia-room .brc-system[data-tone="night"]{background:#e0e7f3;border-color:#b3c3da}
+#bafia-room .brc-system[data-tone="day"]{background:#fff1d9;border-color:#e0c29c}
+#bafia-room .brc-system button{display:inline-flex;justify-content:center;align-items:center;min-height:32px;max-width:100%;padding:4px 10px;margin:2px;border:1px solid #ab3b45;border-radius:8px;white-space:normal;background:#c33d47;color:#fff5ef;font-size:13px}
+#bafia-room .brc-system button:enabled:hover,#bafia-room .brc-system button:enabled:active{background:#a82c36;transform:none}
+#bafia-room .brc-system button:disabled{background:#a5a09d;border-color:#928b87;color:#fff}
+#bafia-room .brc-footer{background:#f3ebe5;box-shadow:inset 0 1px #d9c7bd;border-radius:9px 9px 0 0}
+#bafia-room .brc-composer{gap:5px;padding:0 5px;min-width:0}
+#bafia-room .brc-composer input.brc-input{height:40px;min-height:40px;box-sizing:border-box;border:1px solid #cfbdb2;border-radius:12px;outline:none;padding:0 10px;background:#fffdf9;color:#352b30}
+#bafia-room .brc-composer input.brc-input:focus{border-color:#c15360;box-shadow:0 0 0 1px #d4a1a6}
+#bafia-room .brc-input::placeholder{color:#92817c}
+#bafia-room .brc-composer .brc-emoji,#bafia-room .brc-composer .brc-send,#bafia-room .brc-composer button.brc-palette{box-sizing:border-box;border-radius:10px;cursor:pointer;object-fit:contain}
+#bafia-room .brc-composer .brc-emoji{background:#fffaf4;border:1px solid #d6c5ba;padding:3px}
+#bafia-room .brc-composer .brc-send{background:linear-gradient(145deg,#cb414c,#ac2937);border:1px solid #9c2832;padding:8px}
+#bafia-room .brc-composer button.brc-palette{border:1px solid #d6c5ba;background:#fffaf4;box-shadow:none}
+#bafia-room .brc-composer button.brc-palette:enabled:hover,#bafia-room .brc-composer button.brc-palette:enabled:active{background:#f0dfd3;transform:none}
+#bafia-room .brc-emoji-panel img{background:#fffaf4;border:1px solid #e3d5cb;border-radius:8px;box-sizing:border-box;padding:3px}
+#bafia-room.brc-active{--brc-game-ink:#352b30;--brc-game-mafia:#940000;--brc-game-civil:#186400;--brc-timer-urgent:#940000;--brc-timer-red:#b22c35;--brc-timer-amber:#8e510d}
+#bafia-room.brc-active.brc-night{--brc-game-ink:#eee8e6;--brc-game-mafia:#ffb1b1;--brc-game-civil:#b8e4ac;--brc-timer-urgent:#ff8792;--brc-timer-red:#ffb1b1;--brc-timer-amber:#ffcf89}
+#bafia-room.brc-active :is(.brc-roster-panel,.brc-info-panel) .black{color:var(--brc-game-ink)}
+#bafia-room.brc-active .brc-messages{padding:4px}
+#bafia-room.brc-active .brc-row{gap:6px;margin:5px 0 4px}
+#bafia-room.brc-active .brc-avatar{width:38px;height:38px;flex:0 0 38px}
+#bafia-room.brc-active .brc-composer input.brc-input{height:46px;min-height:46px;font-size:16px}
+#bafia-room.brc-active .brc-composer :is(.brc-emoji,.brc-send){width:46px;height:46px;flex:0 0 46px}
+#bafia-room.brc-active.brc-compact .brc-composer input.brc-input{height:32px;min-height:32px;font-size:15px}
+#bafia-room.brc-active.brc-compact .brc-composer :is(.brc-emoji,.brc-send){width:32px;height:32px;flex:0 0 32px}
+#bafia-room.brc-active.brc-compact .brc-composer .brc-send{padding:5px}
+#bafia-room.brc-active .brc-system{padding:3px 5px;font-size:12px}
+#bafia-room.brc-night{--brc-canvas:#22262d;--brc-outline:#434955;--brc-peer-bg:#303640;--brc-nick-color:#eee8e6;--brc-index-color:#f1a8c0;--brc-emoji-panel-bg:#252934}
+#bafia-room.brc-night .brc-messages{scrollbar-color:#666b74 #242830}
+#bafia-room.brc-night .brc-bubble{--brc-message-ink:#f2eeea;border-color:#474e5a}
+#bafia-room.brc-night .brc-bubble[data-tone="green"]{--brc-message-ink:#b8e4ac}
+#bafia-room.brc-night .brc-bubble[data-tone="red"]{--brc-message-ink:#ffb1b1}
+#bafia-room.brc-night .brc-bubble[data-tone="night"]{--brc-message-ink:#b9d8ff}
+#bafia-room.brc-night .brc-bubble[data-tone="day"]{--brc-message-ink:#ffcf89}
+#bafia-room.brc-night .brc-bubble[data-tone="muted"]{--brc-message-ink:#cbd1d9}
+#bafia-room.brc-night .brc-bubble:not(.brc-bubble-custom){--brc-mention-color:#ffa8ca;box-shadow:none}
+#bafia-room.brc-night .brc-bubble-custom{--brc-message-ink:#111116;--brc-mention-color:#210615;border-color:#967d6e70}
+#bafia-room.brc-night .brc-bubble-custom[data-tone="green"]{--brc-message-ink:#0a1707}
+#bafia-room.brc-night .brc-bubble-custom[data-tone="red"]{--brc-message-ink:#20070a}
+#bafia-room.brc-night .brc-bubble-custom[data-tone="night"]{--brc-message-ink:#061122}
+#bafia-room.brc-night .brc-bubble-custom[data-tone="day"]{--brc-message-ink:#1d1208}
+#bafia-room.brc-night .brc-bubble-custom[data-tone="muted"]{--brc-message-ink:#101117}
+#bafia-room.brc-night .brc-time{color:#bac1cb}
+#bafia-room.brc-night .brc-bubble-custom .brc-time{color:#111116}
+#bafia-room.brc-night .brc-avatar{background:#343942;border-color:#68717c}
+#bafia-room.brc-night .brc-system{--brc-system-ink:#eae5e2;background:#30333b;border-color:#4b4e59}
+#bafia-room.brc-night .brc-system[data-tone="green"]{--brc-system-ink:#b8e4ac;background:#28372d;border-color:#435e45}
+#bafia-room.brc-night .brc-system[data-tone="red"]{--brc-system-ink:#ffb1b1;background:#432e36;border-color:#6e444b}
+#bafia-room.brc-night .brc-system[data-tone="night"]{--brc-system-ink:#b9d8ff;background:#29374b;border-color:#475e7c}
+#bafia-room.brc-night .brc-system[data-tone="day"]{--brc-system-ink:#ffcf89;background:#453724;border-color:#6b5437}
+#bafia-room.brc-night .brc-system[data-tone="muted"]{--brc-system-ink:#cbd1d9}
+#bafia-room.brc-night .brc-system button:disabled{background:#4e5058;border-color:#64656f;color:#d1cdd0}
+#bafia-room.brc-night .brc-footer{background:#252934;box-shadow:inset 0 1px #424752}
+#bafia-room.brc-night .brc-composer input.brc-input{background:#343944;border-color:#515968;color:#f2eeea}
+#bafia-room.brc-night .brc-composer input.brc-input:focus{border-color:#c87080;box-shadow:0 0 0 1px #804b5a}
+#bafia-room.brc-night .brc-input::placeholder{color:#b3b8c1}
+#bafia-room.brc-night .brc-composer .brc-emoji,#bafia-room.brc-night .brc-composer button.brc-palette{background:#343944;border-color:#515968}
+#bafia-room.brc-night .brc-composer button.brc-palette:enabled:hover,#bafia-room.brc-night .brc-composer button.brc-palette:enabled:active{background:#424853}
+#bafia-room.brc-night .brc-emoji-panel{background:#252934;border-color:#515968;box-shadow:0 -2px 9px #171920b0}
+#bafia-room.brc-night .brc-emoji-panel img{background:#343944;border-color:#515968}
+#bafia-room .brc-send:focus-visible,#bafia-room .brc-emoji:focus-visible,#bafia-room .brc-palette:focus-visible{outline:2px solid #e18a8c;outline-offset:2px}
+#bafia-room.brc-compact .brc-composer input.brc-input{height:25px;min-height:25px;font-size:14px}
+#bafia-room.brc-compact .brc-composer .brc-send{padding:3px}
+`;this.element.appendChild(roomChatStyle);
 
     if(options.isMM){
       this.title = 'Соревновательный режим';
@@ -427,6 +691,7 @@ export default class Room extends Screen {
   }
 
   async reconnect() {
+    this.knownMafiaRoles.clear();
     super.reconnect();
 
     if(this.isHistory) return true;
@@ -584,7 +849,7 @@ export default class Room extends Screen {
           self.playerRoles = rs.rls;
         }
       } else {
-        self.infoElem.innerHTML = `Регистрация`;
+        self.updateWaitingStatus();
         self.updatePlayersWaiting(rs[PacketDataKeys.PLAYERS]);
       }
     }
@@ -841,7 +1106,7 @@ export default class Room extends Screen {
       }
 
       if(data[PacketDataKeys.TYPE] == PacketDataKeys.MESSAGE){
-        this.addMessage(data[PacketDataKeys.MESSAGE]);
+        this.addMessage(data[PacketDataKeys.MESSAGE], false, true);
 
       } else if(
         data[PacketDataKeys.TYPE] == PacketDataKeys.USERS &&
@@ -968,21 +1233,15 @@ export default class Room extends Screen {
 
         this.updatePlayersWaiting(this.players);
       } else if(typeof data[PacketDataKeys.TIMER] == 'number' && typeof data[PacketDataKeys.TYPE] == 'undefined' && !this.isGame){
-        if(this.status == 2){
-          this.infoElem.textContent = noXSS(`Подготовка через ${data[PacketDataKeys.TIMER]}`);
-        } else {
-          this.infoElem.textContent = noXSS(`Игра начнётся через ${data[PacketDataKeys.TIMER]}`);
-        }
+        this.updateWaitingStatus(data[PacketDataKeys.TIMER], true);
       } else if(data[PacketDataKeys.TYPE] == PacketDataKeys.PLAYERS_STAT){
         this.playersStat = data;
       } else if(data[PacketDataKeys.TYPE] == PacketDataKeys.GAME_STATUS){
         this.status = data[PacketDataKeys.GAME_STATUS][PacketDataKeys.STATUS];
+        if(this.status!==3)this.knownMafiaRoles.clear();
         this.timer = data[PacketDataKeys.GAME_STATUS][PacketDataKeys.TIMER];
 
-        if(this.status == 0){
-          this.infoElem.textContent = noXSS(`Регистрация`);
-        }
-
+        this.updateWaitingStatus();
         this.syncInviteFriendsButton();
 
         if(
@@ -1001,8 +1260,11 @@ export default class Room extends Screen {
         }
       } else if(data[PacketDataKeys.TYPE] == PacketDataKeys.ROOM_STATISTICS){
         if(data[PacketDataKeys.ROOM_STATISTICS][PacketDataKeys.GAME_STATUS]){
+          const previousStatus = this.status;
           this.status = data[PacketDataKeys.ROOM_STATISTICS][PacketDataKeys.GAME_STATUS][PacketDataKeys.STATUS];
+        if(this.status!==3)this.knownMafiaRoles.clear();
           this.timer = data[PacketDataKeys.ROOM_STATISTICS][PacketDataKeys.GAME_STATUS][PacketDataKeys.TIMER];
+          if(this.status == 2 || this.status != previousStatus) this.updateWaitingStatus();
         }
         if(data[PacketDataKeys.ROOM_STATISTICS][PacketDataKeys.PLAYER_ROLES]){
           this.playerRoles = data[PacketDataKeys.ROOM_STATISTICS].rls;
@@ -1099,6 +1361,7 @@ export default class Room extends Screen {
           state and prevented the final revealed cards from looking correct.
         */
         this.status = 4;
+        if(this.status!==3)this.knownMafiaRoles.clear();
         this.updatePlayersGame();
         this.showEndGameResultIfReady();
 
@@ -1196,7 +1459,7 @@ export default class Room extends Screen {
     this.infoElem.className = 'black';
     this.infoElem.style.textAlign = 'center';
     this.infoElem.style.margin = '5px 0';
-    this.infoElem.innerHTML = `Регистрация`
+    this.updateWaitingStatus();
     this.element.appendChild(this.infoElem);
 
     this.playersListElem = document.createElement('div');
@@ -1206,6 +1469,7 @@ export default class Room extends Screen {
     this.playersListElem.style.outline = '2px solid #c0c0c0';
     this.playersListElem.style.borderRadius = '7px';
     this.playersListElem.style.background = 'rgba(255,255,255,.52)';
+    this.playersListElem.classList.add('brc-roster-panel');
     this.element.appendChild(this.playersListElem);
 
     const miniSettingsPLElem = document.createElement('div');
@@ -1316,6 +1580,7 @@ export default class Room extends Screen {
       '1px solid rgba(112, 18, 26, .88)';
     this.inviteFriendsButton.style.borderRadius =
       '12px';
+    this.inviteFriendsButton.classList.add("bfa-primary");
     this.inviteFriendsButton.style.background =
       'linear-gradient(180deg, #e34b55 0%, #cf313d 100%)';
     this.inviteFriendsButton.style.color =
@@ -1415,6 +1680,7 @@ export default class Room extends Screen {
         display: 'none',
       }
     });
+    this.gameInfoElem.classList.add('brc-info-panel');
     this.element.appendChild(this.gameInfoElem);
 
     this.messagesElem = createElement('div', {
@@ -1425,13 +1691,14 @@ export default class Room extends Screen {
         overflowY: 'overlay',
         margin: '10px 10px 5px 10px',
         outline: '2px solid #c0c0c0',
-        borderRadius: '3px',
-        background: 'rgba(255,255,255,.5)',
+        borderRadius: '9px',
+        background: 'var(--brc-canvas,rgba(242,234,226,.94))',
         display: 'flex',
         flexDirection: 'column',
         justifyContent: 'flex-start',
       }
     });
+    this.messagesElem.className='brc-messages';
     this.element.appendChild(this.messagesElem);
 
     for(const m of this.localFirstMessages) wait(50).then(() => this.addMessage(m, false));
@@ -1446,6 +1713,7 @@ export default class Room extends Screen {
       },
       appendTo: this.element
     });
+    footer.className='brc-footer';
     const footer2 = createElement('div', {
       css: {
         display: 'flex',
@@ -1456,9 +1724,10 @@ export default class Room extends Screen {
       appendTo: footer
     });
 
+    footer2.className='brc-composer';
     let lastValue = '';
     this.input = document.createElement('input');
-    this.input.className = 'input-chat'
+    this.input.className = 'input-chat brc-input';
     this.input.type = `text`;
     this.input.placeholder = `Сообщение`;
 
@@ -1533,7 +1802,7 @@ export default class Room extends Screen {
         padding: '5px 6px',
         boxSizing: 'border-box',
         borderRadius: '8px 8px 0 0',
-        background: 'rgba(225,225,225,.96)',
+        background: 'var(--brc-emoji-panel-bg,rgba(225,225,225,.96))',
         boxShadow: '0 -2px 8px rgba(0,0,0,.18)',
         zIndex: '20',
         overflowX: 'auto',
@@ -1543,6 +1812,7 @@ export default class Room extends Screen {
       appendTo: footer
     });
 
+    this.emojiPanel.className='brc-emoji-panel';
     for(const e of ['sm1','sm2','sm3','sm4','sm5','sm6']) {
       const img = createElement('img', {
         width: 46,
@@ -1589,6 +1859,7 @@ export default class Room extends Screen {
       appendTo: footer2
     });
 
+    emojiBtn.className='brc-emoji';emojiBtn.alt='Эмодзи';
     emojiBtn.draggable = false;
     getTexture('emoji/sm1.png').then(src => emojiBtn.src = src);
 
@@ -1622,7 +1893,9 @@ export default class Room extends Screen {
       appendTo: footer2
     });
 
-    getTexture('ui/6p.png').then(e => sendBtn.src = e);
+    sendBtn.className='brc-send';
+    sendBtn.src='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#fff8f1" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 3 10 14M21 3l-7 18-4-7-7-4 18-7z"/></svg>');
+    sendBtn.alt='Отправить';sendBtn.setAttribute('aria-label','Отправить сообщение');sendBtn.setAttribute('role','button');sendBtn.tabIndex=0;
 
     sendBtn.draggable = false;
     sendBtn.style.flexShrink = '0';
@@ -1690,7 +1963,9 @@ export default class Room extends Screen {
       }
     );
 
+    sendBtn.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){sendFromArrow(event);}});
     const paletteBtn = makeMessageStylePaletteButton();
+    paletteBtn.classList.add('brc-palette');
     footer2.appendChild(paletteBtn);
 
     const openStylePicker = (event: Event) => {
@@ -1874,6 +2149,7 @@ export default class Room extends Screen {
     };
 
     const normalLayout = () => {
+      if((keyboardFocused&&viewport)||!this.element.isConnected)return;
       this.element.style.height =
         App.height + 'px';
 
@@ -1889,6 +2165,7 @@ export default class Room extends Screen {
       this.#changeHeightMessagesElem();
 
       resetDocumentOrigin();
+      this.normalizePrivateViewportHost();
     };
 
     const applyStableKeyboardInset = () => {
@@ -2004,13 +2281,9 @@ export default class Room extends Screen {
             visibleHeight
           );
 
-          const accessoryGap =
-            (
-              isStandaloneMode ||
-              keyboardInset > 90
-            )
-              ? iosAccessoryGapLogical()
-              : 0;
+          const accessoryGap = isStandaloneMode
+            ? iosAccessoryGapLogical()*Math.min(1,keyboardInset/90)
+            : keyboardInset>90?iosAccessoryGapLogical():0;
 
           stableKeyboardInset = Math.max(
             0,
@@ -2177,6 +2450,7 @@ export default class Room extends Screen {
     );
 
     this.keyboardCleanup = () => {
+      this.initialTouchFocusCleanup?.();
       cancelAnimationFrame(viewportRaf);
 
       window.clearTimeout(
@@ -2219,6 +2493,7 @@ export default class Room extends Screen {
       this.keyboardCleanup = undefined;
     };
 
+    this.installInitialTouchFocus();
     normalLayout();
     refreshClosedBaseline();
 
@@ -2260,7 +2535,7 @@ export default class Room extends Screen {
         Math.max(
           120,
           App.height -
-          (isMobile() ? 245 : 225) -
+          (isMobile() ? 251 : 232) -
           keyboardInset
         ) + 'px';
 
@@ -2268,7 +2543,7 @@ export default class Room extends Screen {
         Math.max(
           120,
           App.height -
-          (isMobile() ? 110 : 90) -
+          (isMobile() ? 116 : 97) -
           keyboardInset
         ) + 'px';
 
@@ -2276,7 +2551,7 @@ export default class Room extends Screen {
         Math.max(
           120,
           App.height -
-          (isMobile() ? 110 : 90) -
+          (isMobile() ? 116 : 97) -
           keyboardInset
         ) + 'px';
     } else {
@@ -2310,6 +2585,7 @@ export default class Room extends Screen {
   }
 
   async initGame(){
+    this.element.classList.add('brc-active');
     this.updateComposerAction?.();
     this.closeMessageStylePicker?.();
     this.logger.info('запуск игры..');
@@ -2401,7 +2677,7 @@ export default class Room extends Screen {
       this.gameInfoElem.style.display = 'flex';
       { // me
         const nick = createElement('span', {
-          html: (App.settings.data.game.showIndexPl ? `<span style="color: #ab1457; font-weight: bold">${(this.me()?.index ?? 0) + 1}</span> ` : '') + noXSS(App.user.username),
+          html: (App.settings.data.game.showIndexPl ? `<span style="color: var(--brc-index-color,#ab1457); font-weight: bold">${(this.me()?.index ?? 0) + 1}</span> ` : '') + noXSS(App.user.username),
           className: 'black',
           css: {
             fontSize: 'smaller',
@@ -2503,14 +2779,14 @@ export default class Room extends Screen {
           noXSS(
             `Мафия: ${statValue(PacketDataKeys.MAFIA_ALL)} | ${statValue(PacketDataKeys.MAFIA_ALIVE)}`
           );
-        mafia.style.color = '#940000';
+        mafia.style.color = 'var(--brc-game-mafia,#940000)';
 
         mir = document.createElement('div');
         mir.textContent =
           noXSS(
             `Мирные: ${statValue(PacketDataKeys.CIVILIAN_ALL)} | ${statValue(PacketDataKeys.CIVILIAN_ALIVE)}`
           );
-        mir.style.color = '#186400';
+        mir.style.color = 'var(--brc-game-civil,#186400)';
         this.timerEl = createElement('div', {
           text: noXSS(this.timer + ''),
           className: 'black',
@@ -2610,44 +2886,56 @@ export default class Room extends Screen {
     this.timer = t;
     this.timerEl.textContent = `${t}`;
     if(t <= 5) {
-      this.timerEl.style.color = 'darkred';
+      this.timerEl.style.color = 'var(--brc-timer-urgent,#940000)';
     } else if(t <= 10) {
-      this.timerEl.style.color = 'red';
+      this.timerEl.style.color = 'var(--brc-timer-red,#b22c35)';
     } else if(t <= 15) {
-      this.timerEl.style.color = 'orange';
+      this.timerEl.style.color = 'var(--brc-timer-amber,#8e510d)';
     } else {
-      this.timerEl.style.color = 'black';
+      this.timerEl.style.color = 'var(--brc-game-ink,#352b30)';
     }
   }
 
   async changeDayTime(){
+    this.element.classList.toggle('brc-night',this.gameDayTime<2);
+    for(const panel of [this.playersListElem,this.gameInfoElem,this.messagesElem]){
+      panel.style.outline = '1px solid var(--brc-outline,#c3ad9f)';
+      panel.style.background = 'var(--brc-canvas,rgba(242,234,226,.94))';
+      panel.style.borderRadius = '9px';
+    }
     if(this.gameDayTime < 2) {
       this.element.style.background = `url(${await getBackgroundImg('night3')}) 0% 0% / cover`;
 
-      this.playersListElem.style.outline = '2px solid rgb(128 128 128)';
-      this.playersListElem.style.background = 'rgb(255 255 255 / 30%)';
 
-      this.gameInfoElem.style.outline = '2px solid rgb(128 128 128)';
-      this.gameInfoElem.style.background = 'rgb(255 255 255 / 30%)';
 
-      this.messagesElem.style.outline = '2px solid rgb(128 128 128)';
-      this.messagesElem.style.background = 'rgb(255 255 255 / 30%)'
     } else {
       this.element.style.background = `url(${await getBackgroundImg('day3')}) 0% 0% / cover`;
 
-      this.playersListElem.style.outline = '2px solid #c0c0c0';
-      this.playersListElem.style.background = 'rgba(255,255,255,.5)';
 
-      this.gameInfoElem.style.outline = '2px solid #c0c0c0';
-      this.gameInfoElem.style.background = 'rgba(255,255,255,.5)';
 
-      this.messagesElem.style.outline = '2px solid #c0c0c0';
-      this.messagesElem.style.background = 'rgba(255,255,255,.5)';
     }
 
     for(const uo in this.playersData){
       this.playersData[uo].didAutoClick = false;
     }
+  }
+
+  
+  rememberVisibleMafiaRoles(entries){
+    if(!this.isGame || this.isHistory){this.knownMafiaRoles.clear();return;}
+    const viewerRole=this.me()?.role;
+    if(typeof viewerRole==='number'&&viewerRole>0&&!isMafia(viewerRole)){this.knownMafiaRoles.clear();return;}
+    for(const [key,player] of entries){
+      const id=String(player.playerObjectId??key),role=player.role;
+      if(typeof role==='number'&&role>0&&!isMafia(role))this.knownMafiaRoles.delete(id);
+      if(this.gameDayTime<2&&isMafia(viewerRole??0)&&isMafia(role??0))this.knownMafiaRoles.set(id,role);
+    }
+  }
+
+  roleForCard(key,player){
+    const role=player.role??0;
+    if(role>0 || !this.isGame || this.isHistory)return role;
+    return this.knownMafiaRoles.get(String(player.playerObjectId??key))??role;
   }
 
   updatePlayersGame(){
@@ -2656,7 +2944,9 @@ export default class Room extends Screen {
 
     this.gamePlayersListElem.innerHTML = '';
 
+    this.rememberVisibleMafiaRoles(entries);
     for(const [uo, pl] of entries) {
+      const displayRole=this.roleForCard(uo,pl);
       if(pl.username == App.user.username) {
         /*
           At the end the real role stays revealed, but dead.png must remain
@@ -2753,7 +3043,7 @@ export default class Room extends Screen {
         }
       });
       const nick = document.createElement('div');
-      nick.innerHTML = (App.settings.data.game.showIndexPl ? `<span style="color: #ab1457; font-weight: bold">${(pl.index ?? 0) + 1}</span> ` : '') + noXSS(username);
+      nick.innerHTML = (App.settings.data.game.showIndexPl ? `<span style="color: var(--brc-index-color,#ab1457); font-weight: bold">${(pl.index ?? 0) + 1}</span> ` : '') + noXSS(username);
       nick.className = 'black';
       nick.style.wordBreak = 'break-all';
       nick.style.textAlign = 'center';
@@ -2761,7 +3051,7 @@ export default class Room extends Screen {
       nick.style.marginTop = '-2px';
       const roleImg = document.createElement('img');
       // console.log(pl.playerObjectId == "61092974-8103-41af-954b-7f6bc553b807", pl);
-      getRoleImg(pl.role as number ?? 0).then(e => roleImg.src = e);
+      getRoleImg(displayRole).then(e => roleImg.src = e);
       roleImg.width = isMobile() ? 58 : 50;
       roleImg.height = isMobile() ? 82 : 70;
       roleImg.oncontextmenu = contextMenuCallback
@@ -2784,7 +3074,7 @@ export default class Room extends Screen {
         deadImg.oncontextmenu = contextMenuCallback
         div.appendChild(deadImg);
       }
-      if(!pl.role && typeof pl.preRole == 'number' && pl.preRole > -1){
+      if(!displayRole && typeof pl.preRole == 'number' && pl.preRole > -1){
         const roleImg = document.createElement('img');
         // console.log(pl.preRole);
         getTexture(`roles/a${pl.preRole}.png`).then(e => roleImg.src = e).catch(console.error);
@@ -2875,7 +3165,7 @@ export default class Room extends Screen {
     }
   }
 
-  addMessage(m: any, deleteFirst = false){
+  addMessage(m: any, deleteFirst = false, live = false){
     const childrenBefore =
       this.messagesElem.children.length;
 
@@ -2895,6 +3185,9 @@ export default class Room extends Screen {
     const playerObjectId = user ? user[PacketDataKeys.PLAYER_OBJECT_ID] : '';
 
     this.messages.push(m);
+    const own=!!playerObjectId&&playerObjectId===App.user.playerObjectId;
+    const dead=this.isRoomDeadMessage(m,live);
+    const lastWord=dead&&this.isRoomLastWord(m);
 
     /*
       Final room system messages tell us which team actually won:
@@ -2930,7 +3223,7 @@ export default class Room extends Screen {
       else if(type == 22) { msgText = `ВЗОРВАЛ игрока [${text}], но игрок был под защитой телохранителя и остался жив!`; color = '#940000' }
       if(
         this.lastMessage &&
-        this.lastMessage.divM &&
+        this.lastMessage.divM && this.lastMessage.divM.isConnected &&
         this.lastMessage.username == username
       ){
         const msg =
@@ -2942,7 +3235,7 @@ export default class Room extends Screen {
             : noXSS(msgText);
 
         if(msgText.includes(`[${App.user.username}]`))
-          cleanText = cleanText.replaceAll(`${App.user.username}`, `<span style="${App.settings.data.hideUsername ? 'filter: blur(5px)' : 'color: #ab1457; font-weight: bold'}">${App.user.username}</span>`);
+          cleanText = cleanText.replaceAll(`${App.user.username}`, `<span style="${App.settings.data.hideUsername ? 'filter: blur(5px)' : 'color: var(--brc-mention-color,#ab1457); font-weight: bold'}">${App.user.username}</span>`);
 
         processEmojis(
           msg,
@@ -2965,11 +3258,13 @@ export default class Room extends Screen {
           messageStyle
         );
 
+        this.finishRoomBubble(msg,messageStyle,m,color,dead,lastWord);
         this.lastMessage.divM.appendChild(
           msg
         );
       } else {
         const div = document.createElement('div');
+        div.className='brc-row'+(own?' brc-row-own':'');
         div.style.display = 'flex';
         div.style.textAlign = 'left';
         div.style.width = '100%';
@@ -2977,14 +3272,16 @@ export default class Room extends Screen {
         div.style.alignItems = 'flex-start';
         const avatar = document.createElement('img');
         getAvatarImg(user ?? username).then(e => avatar.src = e);
+        avatar.className='brc-avatar';avatar.alt='';
         avatar.style.borderRadius = '100%';
-        avatar.width = 35;
-        avatar.height = 35;
-        avatar.style.margin = '5px';
+        avatar.width = 38;
+        avatar.height = 38;
+        avatar.style.margin = '0';
         avatar.style.flexShrink = '0';
         avatar.onmousedown = e => e.preventDefault();
         avatar.onclick = () => ProfileInfo(playerObjectId);
         const divM = document.createElement('div');
+        divM.className='brc-column';
         divM.style.display = 'flex';
         divM.style.flexDirection = 'column';
         divM.style.justifyContent = 'center';
@@ -3021,12 +3318,13 @@ export default class Room extends Screen {
         );
 
         const nick = document.createElement('div');
+        nick.className='brc-nick';
         nick.style.display = 'flex';
         nick.style.alignItems = 'center';
         nick.style.gap = '5px';
         nick.style.width = 'fit-content';
         nick.style.maxWidth = '100%';
-        nick.style.minHeight = '27px';
+        nick.style.minHeight = '18px';
         nick.style.position = 'relative';
         nick.style.zIndex = '0';
         nick.style.isolation = 'isolate';
@@ -3035,7 +3333,7 @@ export default class Room extends Screen {
           const e = createElement('span', {
             text: ((this.playersData[objectId]?.index ?? 0) + 1) + ' ',
             css: {
-              color: '#ab1457',
+              color: 'var(--brc-index-color,#ab1457)',
               fontWeight: 'bold',
               flexShrink: '0'
             }
@@ -3044,6 +3342,7 @@ export default class Room extends Screen {
         }
 
         const nickWrap = document.createElement('span');
+        nickWrap.className='brc-nick-wrap';
         nickWrap.style.display = 'inline-flex';
         nickWrap.style.alignItems = 'center';
         nickWrap.style.maxWidth = '100%';
@@ -3051,7 +3350,7 @@ export default class Room extends Screen {
 
         const nickText = document.createElement('span');
         nickText.textContent = username;
-        nickText.style.fontSize = '17px';
+        nickText.className='brc-nick-text';nickText.style.fontSize=this.isGame?'14px':'13px';
         nickText.style.fontWeight = '700';
         nickText.style.lineHeight = '1.1';
         nickText.style.whiteSpace = 'nowrap';
@@ -3094,6 +3393,9 @@ export default class Room extends Screen {
           }
         );
 
+        if(!userDecorations?.['3']?.['1']&&!userDecorations?.['1']?.['1']&&!userDecorations?.['0'])
+          nickText.style.color='var(--brc-nick-color,'+(nickText.style.color||'#111')+')';
+
         const vipVariant =
           String(
             user?.[PacketDataKeys.VIP] ??
@@ -3128,7 +3430,7 @@ export default class Room extends Screen {
         const msg = document.createElement('span');
         let cleanText = ((users as Record<string, string>)[objectId] == 'dev') ? msgText : noXSS(msgText);
         if(msgText.includes(`[${App.user.username}]`))
-          cleanText = cleanText.replaceAll(`${App.user.username}`, `<span style="${App.settings.data.hideUsername ? 'filter: blur(5px)' : 'color: #ab1457; font-weight: bold'}">${App.user.username}</span>`);
+          cleanText = cleanText.replaceAll(`${App.user.username}`, `<span style="${App.settings.data.hideUsername ? 'filter: blur(5px)' : 'color: var(--brc-mention-color,#ab1457); font-weight: bold'}">${App.user.username}</span>`);
         processEmojis(msg, cleanText);
         msg.style.color = color;
         msg.style.fontSize = '16px';
@@ -3142,6 +3444,7 @@ export default class Room extends Screen {
           messageStyle
         );
 
+        this.finishRoomBubble(msg,messageStyle,m,color,dead,lastWord);
         div.appendChild(avatar);
         div.appendChild(divM);
         divM.appendChild(nick);
@@ -3183,7 +3486,10 @@ export default class Room extends Screen {
       }
       else if(type == 25) { msg = `Завершилось голосование. Выгнать игрока?\nРезультат голосования:\nДа: ${text.split('|')[0]} | Нет: ${text.split('|')[1]}`; color = '#113B81' }
       div.innerHTML = (xssAllowed ? msg : noXSS(msg)).replaceAll(`\n`,'<br/>');
-      div.style.color = color;
+      div.className='brc-system';
+      div.dataset.tone=this.roomChatTone(color);
+      div.dataset.event=String(type);
+      div.style.color = 'var(--brc-system-ink,'+color+')';
       div.style.userSelect = 'text';
       div.style.margin = '3px'
       this.messagesElem.appendChild(div);
@@ -3277,7 +3583,6 @@ export default class Room extends Screen {
   }
 
   addNickToInput(username: string){
-    const isFocused = document.activeElement == this.input;
 
     if(this.input.value.includes(`[${username}]`)) {
       const posStart = this.input.value.indexOf(`[${username}]`);
@@ -3292,26 +3597,14 @@ export default class Room extends Screen {
       }
     } else {
       if(['',' '].includes(this.input.value.substring((this.input.selectionStart??1)-1)))
-        insertAtCaret(this.input, `[${username}] `);
+        insertAtCaret(this.input, `[${username}] `, false);
       else
-        insertAtCaret(this.input, ` [${username}] `);
+        insertAtCaret(this.input, ` [${username}] `, false);
     }
 
     this.input.dispatchEvent(
       new Event('input', { bubbles: true })
     );
-
-    /*
-      Mentioning a player from the right-side card or by tapping their
-      nickname must NOT summon the mobile keyboard. If the user was
-      already typing, keep the existing focus; otherwise leave the
-      composer unfocused, like the original Android client.
-    */
-    if(isFocused && document.activeElement !== this.input) {
-      this.input.focus({
-        preventScroll: true
-      });
-    }
   }
 
   sendMessage(message: string, options: { messageStyle?: MessageStyle, messageSticker?: boolean } = {}){
@@ -3375,7 +3668,7 @@ export default class Room extends Screen {
     card.style.overflow = 'hidden';
     card.style.background = '#d8d1cd';
     card.style.border =
-      '2px solid #d93d47';
+      '2px solid var(--bafia-header-border,#d93d47)';
     card.style.borderRadius = '14px';
     card.style.boxShadow =
       '0 16px 45px rgba(0,0,0,.34)';
@@ -3391,6 +3684,7 @@ export default class Room extends Screen {
     header.style.alignItems = 'center';
     header.style.justifyContent = 'center';
     header.style.position = 'relative';
+    header.classList.add("bfa-panel-title");
     header.style.background = '#d93d47';
     header.style.color = 'white';
     header.style.fontSize =
@@ -3898,6 +4192,7 @@ export default class Room extends Screen {
             ? '✓ Отправлено'
             : '👥＋ Пригласить';
 
+        invite.classList.toggle("bfa-primary", !invited);
         invite.style.background =
           invited
             ? '#8d8581'
@@ -4128,6 +4423,21 @@ export default class Room extends Screen {
           ? `💀 ПОРАЖЕНИЕ\n\nМафия победила.`
           : `💀 ПОРАЖЕНИЕ\n\nМирные жители победили.`
       );
+    }
+  }
+
+  updateWaitingStatus(seconds = this.timer, countdown = false){
+    const status = Number(this.status);
+    if(!this.infoElem || status === 4) return;
+    const hasTime = typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0;
+    if(status === 3){
+      this.infoElem.textContent = 'Игра началась';
+    } else if(status === 2){
+      this.infoElem.textContent = hasTime ? `Подготовка · ${seconds} с` : 'Подготовка';
+    } else if(countdown && hasTime){
+      this.infoElem.textContent = `Игра начнётся через ${seconds}`;
+    } else {
+      this.infoElem.textContent = 'Регистрация';
     }
   }
 
@@ -4493,6 +4803,6 @@ export default class Room extends Screen {
       });
     }
 
-    super.destroy();
+    try{this.initialTouchFocusCleanup?.();super.destroy();}finally{this.restorePrivateViewportHost();}
   }
 }

@@ -1,4 +1,6 @@
 import App from "../App";
+import { ensureBafiaAppearance } from "../utils/Appearance";
+import { getBackgroundImg } from "../utils/Resources";
 import Events from "../../../core/src/Events";
 import { wait } from "../../../core/src/utils/utils";
 
@@ -26,6 +28,8 @@ export default class Screen extends Events<ScreenEvents> {
     this.element.tabIndex = 1;
     this.element.style.width = '100%';
     this.element.style.height = '100%';
+    ensureBafiaAppearance(App.element);
+    if(name!=='Room' && name!=='PrivateChat' && name!=='GlobalChat')void this.setBackdrop();
 
     wait(50).then(() => {
       App.on('resize', e => this.emit('resize', e)).key(`screen_${name}`);
@@ -47,6 +51,30 @@ export default class Screen extends Events<ScreenEvents> {
         this.emit('preBack');
       }
     });
+  }
+
+  async setBackdrop(scene: 'menu3' | 'day3' | 'night3' = 'menu3') {
+    const token='--bafia-scene-'+scene;
+    const host=App.element;
+    const shade=scene==='day3'
+      ? 'linear-gradient(140deg,rgba(91,85,81,.14),rgba(71,66,64,.20))'
+      : scene==='night3'
+        ? 'linear-gradient(140deg,rgba(29,31,36,.06),rgba(22,25,30,.12))'
+        : 'linear-gradient(140deg,rgba(61,56,54,.12),rgba(42,39,38,.20))';
+    this.element.style.backgroundColor=scene==='night3'?'#3d3f41':scene==='day3'?'#c5c9c4':'#696969';
+    this.element.style.backgroundImage='var(--bafia-scene-shade,'+shade+'), var(--bafia-global-image,var('+token+',none))';
+    this.element.style.backgroundPosition='var(--bafia-global-position,'+(scene==='menu3'?'left center':'left top')+')';
+    this.element.style.backgroundRepeat='no-repeat';
+    this.element.style.backgroundSize='cover';
+
+    // Keep scene assets separate from the optional app-wide photo token.
+    // The resource is local; existing screens inherit the same cached value.
+    if(!host || host.style.getPropertyValue(token))return;
+    try {
+      const source=await getBackgroundImg(scene);
+      if(source && !host.style.getPropertyValue(token))
+        host.style.setProperty(token,'url('+JSON.stringify(source)+')');
+    } catch {}
   }
 
   reconnect() {

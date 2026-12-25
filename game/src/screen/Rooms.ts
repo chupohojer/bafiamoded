@@ -2,7 +2,7 @@ import fs from "../../../core/src/fs/fs";
 import App from "../App";
 import PromptBox from "../dialog/PromptBox";
 import PacketDataKeys from "../../../core/src/PacketDataKeys";
-import { getBackgroundImg, getRoleImg, getTexture } from "../utils/Resources";
+import { getRoleImg, getTexture } from "../utils/Resources";
 import Dashboard from "./Dashboard";
 import GlobalChat from "./GlobalChat";
 import Room from "./Room";
@@ -28,7 +28,7 @@ const defaultFilterOptions = {
   minPl: 5,
   maxPl: 21,
   minLvl: 1,
-  maxLvl: 11,
+  maxLvl: 14,
   friends: false,
   vip: false,
   withoutVip: false,
@@ -56,27 +56,111 @@ export default class Rooms extends Screen {
     App.title = 'Комнаты';
 
     this.element.style.overflow = 'hidden';
-    (async()=> this.element.style.background = `url(${await getBackgroundImg('menu3')}) 0% 0% / cover`)();
+    this.element.style.display = 'flex';
+    this.element.style.flexDirection = 'column';
+    this.element.style.height = '100%';
+    
 
+    this.element.id='bafia-rooms';
+    const roomListStyle=document.createElement('style');
+    roomListStyle.textContent=`#bafia-rooms{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;color:#352d2d}
+#bafia-rooms .brl-header{background:linear-gradient(115deg,#cb3d48,#a62833);border-bottom:1px solid #9d2932;color:#fff4ed;box-shadow:0 2px 7px #24202142;flex:none}
+#bafia-rooms .brl-head-btn{width:44px;height:44px;flex:0 0 44px;margin:0;padding:9px;border-radius:11px;display:grid;place-items:center;background:#9c263455;border:1px solid #ef9b9c67;box-shadow:none;cursor:pointer;touch-action:manipulation;color:#fff7f0}
+#bafia-rooms .brl-head-btn svg,#bafia-rooms .brl-head-btn img{width:24px;height:24px;object-fit:contain;pointer-events:none}
+#bafia-rooms .brl-head-btn:enabled:hover,#bafia-rooms .brl-head-btn:enabled:active{background:#8d2434c9;transform:none}
+#bafia-rooms .brl-head-btn[aria-pressed="true"],#bafia-rooms .brl-head-btn[aria-expanded="true"]{background:#f1d9cd;color:#922b35;border-color:#f2d6c7}
+#bafia-rooms .brl-head-btn svg{stroke:currentColor}
+#bafia-rooms .brl-head-btn:focus-visible{outline:2px solid #fff3db;outline-offset:1px}
+#bafia-rooms .brl-search input{background:#dfd7d0;color:#352d2d;border:1px solid #baa99f;border-radius:10px}
+#bafia-rooms .brl-search input:focus{border-color:#c75b61;box-shadow:0 0 0 2px #c75b6140}
+#bafia-rooms .brl-list{scrollbar-width:thin;scrollbar-color:#8d827d transparent}
+#bafia-rooms .brl-card{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"name status" "roles players";align-items:center;gap:9px 8px;padding:12px 11px;margin:5px auto 8px;width:100%;min-height:94px;max-width:700px;border:1px solid #a49a92;border-left:3px solid #a39a93;border-radius:12px;box-sizing:border-box;color:#352d2d;box-shadow:0 2px 5px #18141730;cursor:pointer;touch-action:manipulation}
+#bafia-rooms .brl-card[data-mine="0"]{grid-template-areas:"notice notice" "name status" "roles players";border-left-color:#638b65}
+#bafia-rooms .brl-card[data-mine="1"]{grid-template-areas:"notice notice" "name status" "roles players";border-left-color:#ba6169}
+#bafia-rooms .brl-notice{grid-area:notice;font-size:12px;line-height:1.2;font-weight:650;color:#37553d;overflow-wrap:anywhere;padding:3px 6px;background:#eef2dc85;border-radius:5px}
+#bafia-rooms .brl-card[data-mine="1"] .brl-notice{color:#8e303b;background:#f2dede90}
+#bafia-rooms .brl-title{grid-area:name;display:flex;align-items:center;gap:5px;min-width:0;font-weight:730;font-size:17px;line-height:1.18;overflow:hidden;cursor:pointer}
+#bafia-rooms .brl-title .room-lvl{margin:0;width:23px;height:18px;object-fit:contain;flex:0 0 23px}
+#bafia-rooms .brl-name{min-width:0;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere;max-height:2.36em;line-height:1.18;white-space:normal;text-overflow:ellipsis}
+#bafia-rooms .brl-vip{padding:2px 5px;font-size:10px;font-weight:800;line-height:1.1;flex:none;border:1px solid #b49a55;background:#d9c48d;color:#76571d;border-radius:5px;letter-spacing:.04em}
+#bafia-rooms .brl-status{grid-area:status;justify-self:end;font-size:12px;font-weight:700;line-height:1.15;border-radius:6px;padding:5px 7px;white-space:nowrap;background:#ecd6d4;border:1px solid #cba2a0;color:#8b3138}
+#bafia-rooms .brl-status[data-state="0"]{background:#d9e1cf;color:#405d37;border-color:#aab69a}
+#bafia-rooms .brl-status[data-state="1"],#bafia-rooms .brl-status[data-state="2"]{background:#e4d6b6;color:#765723;border-color:#c6b183}
+#bafia-rooms .brl-roles{grid-area:roles;display:flex;align-items:center;flex-wrap:wrap;gap:2px;min-width:0}
+#bafia-rooms .brl-roles img{width:23px;height:27px;object-fit:contain;flex:none}
+#bafia-rooms .brl-players{grid-area:players;justify-self:end;display:flex;align-items:center;justify-content:center;gap:2px;min-height:40px;padding:5px 9px;border-radius:8px;border:1px solid #aa9b91;background:#e7ded6;color:#55463e;font-weight:700;font-size:13px;line-height:1.2;box-sizing:border-box;white-space:nowrap;cursor:pointer}
+#bafia-rooms .brl-players img{width:17px;height:17px;object-fit:contain}
+#bafia-rooms .brl-players:hover{background:#f0e7de}
+
+#bafia-rooms .brl-card{
+  background:linear-gradient(110deg,#a79a92,#968980);
+  color:#2b2220;border:1px solid #c3b4aa;border-left:3px solid #d2c1b7;
+  box-shadow:0 2px 6px #241a1d50;gap:8px 8px;
+}
+#bafia-rooms .brl-card[data-game-state="0"]:not([data-mine="0"]):not([data-mine="1"]){
+  background:linear-gradient(110deg,#b0a39b,#a09389);
+  border-left-color:#e0d0c6;
+}
+#bafia-rooms .brl-card:is([data-game-state="1"],[data-game-state="2"]):not([data-mine="0"]):not([data-mine="1"]){
+  background:linear-gradient(110deg,#b69a70,#a18154);
+  border-color:#c3a478;border-left-color:#e2bf8a;
+}
+#bafia-rooms .brl-card[data-game-state="3"]:not([data-mine="0"]):not([data-mine="1"]){
+  background:linear-gradient(110deg,#804d55,#653c46);
+  border-color:#a9797d;border-left-color:#d29a9b;color:#fff1e9;
+}
+#bafia-rooms .brl-card[data-mine="0"]{
+  background:linear-gradient(110deg,#516d55,#405b46);border-color:#9db198;border-left-color:#b8d0ae;color:#f5f5e8;
+}
+#bafia-rooms .brl-card[data-mine="1"]{
+  background:linear-gradient(110deg,#89535a,#683f46);border-color:#b48283;border-left-color:#e2a09c;color:#fff0e8;
+}
+@media (hover:hover) and (pointer:fine){
+  #bafia-rooms .brl-card:hover{filter:brightness(1.045)}
+}
+#bafia-rooms .brl-title{color:inherit;font-weight:730;text-shadow:none}
+#bafia-rooms .brl-vip{background:transparent;border:0;border-radius:0;color:#4c3417;padding:0 0 0 2px;font-size:10px;letter-spacing:.07em}
+#bafia-rooms .brl-card[data-mine="0"] .brl-vip,#bafia-rooms .brl-card[data-mine="1"] .brl-vip,#bafia-rooms .brl-card[data-game-state="3"] .brl-vip{color:#f5d487}
+#bafia-rooms .brl-status{border:0;border-radius:0;background:none;color:#362229;padding:3px 0;font-size:12px;font-weight:750;letter-spacing:0;display:flex;align-items:center;gap:5px}
+#bafia-rooms .brl-status::before{content:'';width:6px;height:6px;background:currentColor;flex:none;border-radius:50%}
+#bafia-rooms .brl-status[data-state="0"]{background:none;color:#165719;border:0;font-size:13px}
+#bafia-rooms .brl-status[data-state="1"],#bafia-rooms .brl-status[data-state="2"]{background:none;color:#392610;border:0}
+#bafia-rooms .brl-card[data-game-state="3"] .brl-status,#bafia-rooms .brl-card[data-mine="1"] .brl-status{color:#ffe2db}
+#bafia-rooms .brl-card[data-mine="0"] .brl-status{color:#c8f8a7}
+#bafia-rooms .brl-card[data-mine="0"] .brl-status[data-state="1"],#bafia-rooms .brl-card[data-mine="0"] .brl-status[data-state="2"]{color:#ffe1a6}
+#bafia-rooms .brl-notice{background:none;border-radius:0;color:#e0eecf;font-size:12px;font-weight:650;border-bottom:1px solid #b9c9b16a;padding:0 0 6px}
+#bafia-rooms .brl-card[data-mine="1"] .brl-notice{background:none;color:#ffe0d9;border-color:#e1b4b36a}
+#bafia-rooms .brl-players{color:#fff1e8;background:linear-gradient(135deg,#6b5e58,#524844);border:1px solid #67534e;border-radius:8px;box-shadow:inset 0 1px 0 #fff2e01c,0 2px 3px #281d1f3d;padding:6px 9px;font-size:12px;font-weight:680;gap:3px;min-height:40px;text-shadow:none;cursor:pointer}
+#bafia-rooms .brl-players:hover{background:linear-gradient(135deg,#756762,#5f514d);border-color:#735b55}
+#bafia-rooms .brl-players:active{background:#433936;box-shadow:inset 0 1px 3px #241c1c44}
+#bafia-rooms .brl-card:is([data-game-state="1"],[data-game-state="2"]):not([data-mine="0"]):not([data-mine="1"]) .brl-players{background:linear-gradient(135deg,#725936,#5b4328);border-color:#876840}
+#bafia-rooms .brl-card[data-mine="0"] .brl-players{background:linear-gradient(135deg,#3c5740,#304934);border-color:#a2ba99}
+#bafia-rooms .brl-card[data-mine="1"] .brl-players,#bafia-rooms .brl-card[data-game-state="3"]:not([data-mine="0"]) .brl-players{background:linear-gradient(135deg,#60333e,#4e2832);border-color:#c09398}
+#bafia-rooms .brl-roles{gap:3px}
+#bafia-rooms .brl-roles img{width:23px;height:27px;filter:drop-shadow(0 1px 1px #18161745)}
+
+@keyframes brl-enter{from{opacity:0;transform:translateY(-5px)}to{opacity:1;transform:none}}
+@keyframes brl-exit{from{opacity:1}to{opacity:0}}`;
+    this.element.appendChild(roomListStyle);
     const header = document.createElement('div');
-    header.className = 'header';
+    header.className = 'header brl-header';
 
     /*
       Android-like Rooms header:
       back | title + shown count | search / sort / filter
     */
-    header.style.height = '96px';
-    header.style.minHeight = '96px';
+    header.style.height = '64px';
+    header.style.minHeight = '64px';
     header.style.display = 'flex';
     header.style.alignItems = 'center';
-    header.style.padding = '10px 16px 8px';
+    header.style.padding = '6px 9px';
     header.style.boxSizing = 'border-box';
-    header.style.gap = '10px';
+    header.style.gap = '8px';
 
     this.element.appendChild(header);
 
     const back = document.createElement('button');
-    back.className = 'back';
+    back.className = 'brl-head-btn';back.type='button';back.setAttribute('aria-label','Назад');
     back.onclick = () => this.emit('back');
     back.style.flexShrink = '0';
     header.appendChild(back);
@@ -97,22 +181,22 @@ export default class Rooms extends Screen {
 
     this.titleElem = document.createElement('div');
     this.titleElem.textContent = 'Комнаты';
-    this.titleElem.style.fontSize = '25px';
-    this.titleElem.style.fontWeight = '400';
+    this.titleElem.style.fontSize = '22px';
+    this.titleElem.style.fontWeight = '750';
     this.titleElem.style.lineHeight = '1.08';
     titleWrap.appendChild(this.titleElem);
 
     this.subtitleElem = document.createElement('div');
     this.subtitleElem.textContent = 'Показано: 0 из 0';
-    this.subtitleElem.style.marginTop = '3px';
-    this.subtitleElem.style.fontSize = '15px';
+    this.subtitleElem.style.marginTop = '4px';
+    this.subtitleElem.style.fontSize = '12px';
     this.subtitleElem.style.lineHeight = '1';
-    titleWrap.appendChild(this.subtitleElem);
+    this.subtitleElem.style.opacity='.88';titleWrap.appendChild(this.subtitleElem);
 
     this.headerActions = document.createElement('div');
     this.headerActions.style.display = 'flex';
     this.headerActions.style.alignItems = 'center';
-    this.headerActions.style.gap = '9px';
+    this.headerActions.style.gap = '4px';
     this.headerActions.style.flexShrink = '0';
     header.appendChild(this.headerActions);
 
@@ -160,16 +244,16 @@ export default class Rooms extends Screen {
     }
 
     const filterElem = document.createElement('div');
-    filterElem.className = 'rooms-filter';
+    filterElem.className='rooms-filter brl-search';filterElem.style.margin='0';filterElem.style.flexShrink='0';
 
     /*
       Search is hidden until the magnifier is tapped, like the original.
       Filter/sort remain functional through the header icon buttons.
     */
     filterElem.style.display = 'none';
-    filterElem.style.padding = '8px 10px';
+    filterElem.style.padding = '7px 9px';
     filterElem.style.boxSizing = 'border-box';
-    filterElem.style.background = 'rgba(95,95,95,.92)';
+    filterElem.style.background = 'rgba(77,70,69,.82)';
 
     this.element.appendChild(filterElem);
 
@@ -180,10 +264,10 @@ export default class Rooms extends Screen {
       inputSearch.style.width = '100%';
       inputSearch.style.height = '44px';
       inputSearch.style.boxSizing = 'border-box';
-      inputSearch.style.fontSize = '18px';
+      inputSearch.style.fontSize = '16px';
       inputSearch.style.padding = '0 14px';
-      inputSearch.style.borderRadius = '7px';
-      inputSearch.style.border = '1px solid #777';
+      inputSearch.style.borderRadius = '10px';
+      inputSearch.style.border = '1px solid #baa99f';
       inputSearch.onchange = inputSearch.onkeyup = () => {
         this.search = inputSearch.value;
         this.updateRooms();
@@ -193,8 +277,41 @@ export default class Rooms extends Screen {
       const filterBtn = document.createElement('button');
       filterBtn.textContent = `Фильтр`;
       filterBtn.onclick = () => {
-        const box = new Box({ title: 'ФИЛЬТР', width: 300, height: 350, canCloseAnywhere: true });
-        box.content.style.overflowY = 'overlay';
+        const box = new Box({ title: 'ФИЛЬТР', width: 380, height: 620, canCloseAnywhere: true });
+        box.element.classList.add('bafia-rooms-filter-box');box.element.id='bafia-room-filter';
+        Object.assign(box.element.style,{width:'min(380px,calc(100% - 20px))',height:'min(620px,calc(100% - 20px))'});
+        const shell=box.content.parentElement?.parentElement;
+        const contentHost=box.content.parentElement;
+        if(shell && contentHost){
+          Object.assign(shell.style,{height:'100%',display:'flex',flexDirection:'column',background:'var(--bafia-header-gradient,linear-gradient(115deg,#c63b46,#aa2f39))'});
+          Object.assign(contentHost.style,{height:'auto',minHeight:'0',flex:'1',display:'flex'});
+          if(shell.firstElementChild instanceof HTMLElement){shell.firstElementChild.style.flexShrink='0';shell.firstElementChild.style.fontWeight='700';}
+        }
+        box.content.classList.add('brf-content');
+        Object.assign(box.content.style,{height:'auto',minHeight:'0',overflow:'hidden',display:'flex',flexDirection:'column',background:'#c9c0b8'});
+        const filterDesign=document.createElement('style');
+        filterDesign.textContent=`#bafia-room-filter{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
+#bafia-room-filter .brf-content{background:#c9c0b8;color:#392f2d;overflow:hidden;border:1px solid #a99c95;box-sizing:border-box}
+#bafia-room-filter .brf-scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#998a82 transparent;padding:10px;box-sizing:border-box;display:flex;flex-direction:column;gap:7px}
+#bafia-room-filter .brf-heading{font-size:12px;font-weight:740;letter-spacing:.04em;text-transform:uppercase;color:#6c5650;margin:7px 4px 0;line-height:1.2}
+#bafia-room-filter .brf-section{display:flex;flex-direction:column;gap:4px;padding:6px;border:1px solid #b9ada4;border-radius:10px;background:#d9d1c9;box-sizing:border-box}
+#bafia-room-filter .brf-range{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+#bafia-room-filter .brf-row{display:flex;align-items:center;justify-content:space-between;gap:9px;min-height:39px;padding:5px 8px;border-radius:7px;background:#e1d9d1;box-sizing:border-box;color:#4b3c37;font-size:14px;line-height:1.24;cursor:pointer}
+#bafia-room-filter .brf-row span{flex:1;min-width:0;overflow-wrap:anywhere}
+#bafia-room-filter .brf-row.brf-main{min-height:49px;background:#aa3943;color:#fff5ee;font-weight:730;box-shadow:0 2px 5px #62403922;padding:7px 11px}
+#bafia-room-filter .brf-row.brf-main span{color:inherit}
+#bafia-room-filter .brf-row.brf-number{display:flex;flex-direction:column;align-items:stretch;gap:5px;cursor:default}
+#bafia-room-filter .brf-number input{width:100%;min-width:0;min-height:40px;background:#e4dcd5;color:#4c3934;border:1px solid #bba99d;border-radius:7px;font-weight:700;text-align:center;font-size:16px;box-sizing:border-box;padding:5px}
+#bafia-room-filter .brf-number input:focus{border-color:#b8454e;box-shadow:0 0 0 1px #b8454e}
+#bafia-room-filter .brf-row input[type="checkbox"]{appearance:auto;accent-color:#b53541;width:22px;height:22px;margin:0;flex:0 0 22px;padding:0;cursor:pointer}
+#bafia-room-filter .brf-main input[type="checkbox"]{accent-color:#e8afab}
+#bafia-room-filter .brf-role img{width:25px;height:30px;flex:none;object-fit:contain}
+#bafia-room-filter .brf-footer{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:8px;padding:9px;flex:none;border-top:1px solid #b4a59c;background:#d6ccc3;border-radius:0 0 10px 10px}
+#bafia-room-filter .brf-footer button{width:100%;min-height:44px;padding:5px 7px;margin:0;font-size:15px;font-weight:700;border:1px solid #baa69b;border-radius:8px;box-shadow:none;background:#e6dcd3;color:#574540;touch-action:manipulation;cursor:pointer}
+#bafia-room-filter .brf-footer button:enabled:hover,#bafia-room-filter .brf-footer button:enabled:active{background:#d7c7ba;transform:none}
+#bafia-room-filter .brf-footer .brf-done{background:linear-gradient(140deg,#c9434d,#a82e39);border-color:#96303a;color:#fff4ec}
+#bafia-room-filter .brf-footer .brf-done:enabled:hover,#bafia-room-filter .brf-footer .brf-done:enabled:active{background:#9c3039;transform:none}`;
+        box.element.appendChild(filterDesign);
         const e = createElement('div', {
           css: {
             display: 'flex',
@@ -204,12 +321,16 @@ export default class Rooms extends Screen {
           },
           appendTo: box.content
         });
-        let mainEl!: HTMLInputElement
-        function add<T extends string | number | boolean>(name: string, value: T, onChange?: (value: T) => void, main = false){
+
+        e.style.cssText='';e.className='brf-scroll';
+        let section=e;
+        const footer=document.createElement('div');footer.className='brf-footer';box.content.appendChild(footer);
+                let mainEl!: HTMLInputElement
+        function add<T extends string | number | boolean>(name: string, value: T, onChange?: (value: T) => void, main = false, limits?: [number, number]){
           const isBool = typeof value == 'boolean';
           const isNum = typeof value == 'number';
 
-          const el = createElement('div', {
+          const el = createElement('label', {
             css: {
               display: 'flex',
               flexDirection: isBool ? 'row' : 'column',
@@ -218,13 +339,16 @@ export default class Rooms extends Screen {
               marginBottom: '12px',
               gap: '6px'
             },
-            appendTo: e
+            appendTo: section
           });
 
-          createElement('span', {
+
+          el.style.cssText='';
+          el.className='brf-row'+(isNum?' brf-number':'')+(main?' brf-main':'');
+                    createElement('span', {
             css: {
               fontSize: '14px',
-              color: '#333'
+              color: 'inherit'
             },
             text: name,
             appendTo: el
@@ -241,7 +365,11 @@ export default class Rooms extends Screen {
             appendTo: el
           });
           
-          if(main)
+
+          if(isNum && limits){val.min=String(limits[0]);val.max=String(limits[1]);}
+
+          val.style.cssText='';
+                              if(main)
             mainEl = val;
 
           if(isBool) {
@@ -256,7 +384,7 @@ export default class Rooms extends Screen {
             if(isBool) {
               onChange((val as HTMLInputElement).checked as T);
             } else if(isNum) {
-              const parsed = parseInt(val.value, 10);
+              let parsed = parseInt(val.value, 10);if(limits){parsed=Math.max(limits[0],Math.min(limits[1],isNaN(parsed)?limits[0]:parsed));val.value=String(parsed);}
               onChange((isNaN(parsed) ? 0 : parsed) as T);
             } else {
               onChange(val.value as T);
@@ -277,20 +405,16 @@ export default class Rooms extends Screen {
             css: {
               width: '100%'
             },
-            appendTo: e
+            appendTo: footer
           });
-          btn.onclick = () => onClick?.();
+          btn.onclick = () => onClick?.();return btn;
         }
-        function addH(text: string, { fontSize = 16, margin = '10px' } = {}){
-          const h = document.createElement('p');
-          h.style.textAlign = 'center';
-          h.style.fontSize = fontSize + 'px';
-          h.style.margin = margin;
-          h.innerHTML = text;
-          e.appendChild(h);
+        function addH(text: string, { fontSize = 16, margin = '10px' } = {}, range = false){
+          const h=document.createElement('div');h.className='brf-heading';h.textContent=text;e.appendChild(h);
+          section=document.createElement('div');section.className='brf-section'+(range?' brf-range':'');e.appendChild(section);
         }
         function addRole(name: string, key: number, image: Promise<string>){
-          const div = createElement('div', {
+          const div = createElement('label', {
             css: {
               display: 'flex',
               flexDirection: 'row',
@@ -299,9 +423,9 @@ export default class Rooms extends Screen {
               marginBottom: '12px',
               gap: '6px'
             },
-            appendTo: e
+            appendTo: section
           });
-          e.appendChild(div);
+          div.style.cssText='';div.className='brf-row brf-role';
           const img = document.createElement('img');
           img.width = 25;
           image.then(e => img.src = e);
@@ -312,7 +436,7 @@ export default class Rooms extends Screen {
           span.textContent = name;
           div.appendChild(span);
           const cb = document.createElement('input');
-          cb.style.zoom = '1.5';
+          
           cb.type = 'checkbox';
           cb.checked = self.filterOptions.roles.includes(key);
           cb.onchange = () => {
@@ -331,12 +455,18 @@ export default class Rooms extends Screen {
           box.destroy();
           filterBtn.click();
         });
-        add('Включить фильтр', this.filterOptions.enabled, v => this.filterOptions.enabled = v, true);
-        add('Мин. игроков', this.filterOptions.minPl, v => this.filterOptions.minPl = v);
+
+        addBtn('Готово',()=>box.close()).className='brf-done';
+                add('Включить фильтр', this.filterOptions.enabled, v => this.filterOptions.enabled = v, true);
+
+        addH('Игроки и уровень',{},true);
+                add('Мин. игроков', this.filterOptions.minPl, v => this.filterOptions.minPl = v);
         add('Макс. игроков', this.filterOptions.maxPl, v => this.filterOptions.maxPl = v);
-        add('Мин. лвл', this.filterOptions.minLvl, v => this.filterOptions.minLvl = v);
-        add('Макс. лвл', this.filterOptions.maxLvl, v => this.filterOptions.maxLvl = v);
-        add('Есть друзья в комнате', this.filterOptions.friends, v => this.filterOptions.friends = v);
+        add('Мин. лвл', this.filterOptions.minLvl, v => this.filterOptions.minLvl = v, false, [1,14]);
+        add('Макс. лвл', this.filterOptions.maxLvl, v => this.filterOptions.maxLvl = v, false, [1,14]);
+
+        addH('Тип комнаты');
+                add('Есть друзья в комнате', this.filterOptions.friends, v => this.filterOptions.friends = v);
         add('Только VIP комнаты', this.filterOptions.vip, v => this.filterOptions.vip = v);
         add('Без VIP комнат', this.filterOptions.withoutVip, v => this.filterOptions.withoutVip = v);
         add('Комнаты без пароля', this.filterOptions.withoutPassword, v => this.filterOptions.withoutPassword = v);
@@ -382,16 +512,7 @@ export default class Rooms extends Screen {
         );
 
         button.innerHTML = svg;
-        button.style.width = '38px';
-        button.style.height = '42px';
-        button.style.padding = '4px';
-        button.style.border = '0';
-        button.style.background = 'transparent';
-        button.style.display = 'flex';
-        button.style.alignItems = 'center';
-        button.style.justifyContent = 'center';
-        button.style.flexShrink = '0';
-
+        button.className='brl-head-btn';
         this.headerActions.appendChild(
           button
         );
@@ -432,20 +553,7 @@ export default class Rooms extends Screen {
           'Фильтр'
         );
 
-      const syncListHeight = () => {
-        const searchHeight =
-          filterElem.style.display === 'none'
-            ? 0
-            : filterElem.offsetHeight;
-
-        /*
-          96 header + 64 bottom create-room area.
-          Keep the list as the only scrolling region.
-        */
-        this.div.style.height =
-          `calc(100dvh - ${160 + searchHeight}px)`;
-      };
-
+      searchAction.setAttribute('aria-expanded','false');
       searchAction.onclick = () => {
         const opening =
           filterElem.style.display === 'none';
@@ -453,38 +561,36 @@ export default class Rooms extends Screen {
         filterElem.style.display =
           opening ? 'block' : 'none';
 
-        if(opening) {
+
+        searchAction.setAttribute('aria-expanded',String(opening));        if(opening) {
           inputSearch.focus();
         } else {
           inputSearch.blur();
         }
-
-        requestAnimationFrame(
-          syncListHeight
-        );
       };
 
       sortAction.onclick = () =>
         sortBtn.click();
 
-      filterAction.onclick = () =>
-        filterBtn.click();
+      filterAction.setAttribute('aria-pressed',String(this.filterOptions.enabled));filterAction.onclick = () => filterBtn.click();
 
       this.on('keydown', e => {
         if(e.ctrlKey && e.key == 'f'){
-          inputSearch.focus();
+
+          if(filterElem.style.display==='none')searchAction.click();          inputSearch.focus();
           e.preventDefault();
         }
       });
     }
 
     this.div = document.createElement('div');
-    this.div.style.textAlign = 'center';
+    this.div.className='brl-list';this.div.style.textAlign='center';
     this.div.style.overflowY = 'auto';
     this.div.style.overflowX = 'hidden';
-    this.div.style.height = 'calc(100dvh - 160px)';
+    this.div.style.flex = '1';
+    this.div.style.minHeight = '0';
     this.div.style.boxSizing = 'border-box';
-    this.div.style.padding = '5px 0 8px';
+    this.div.style.padding = '7px 9px 8px';
     this.element.appendChild(this.div);
 
     const rooms = this.getRooms(data[PacketDataKeys.ROOMS]);
@@ -497,32 +603,21 @@ export default class Rooms extends Screen {
     divBtns.style.justifyContent = 'center';
     divBtns.style.padding = '7px 9px';
     divBtns.style.boxSizing = 'border-box';
+    divBtns.style.flexShrink = '0';
     this.element.appendChild(divBtns);
 
+    divBtns.id='bafia-rooms-create-actions';
+    const createButtonStyle=document.createElement('style');createButtonStyle.textContent=`#bafia-rooms-create-actions button.bfc-create{width:100%;max-width:560px;height:50px;min-height:50px;box-sizing:border-box;margin:0;padding:0 12px;display:flex;align-items:center;justify-content:center;gap:8px;border:1px solid #a12d37;border-radius:10px;background:linear-gradient(140deg,#d94751,#b92e3b);color:#fff8f2;font-size:17px;font-weight:750;line-height:1.2;box-shadow:0 2px 4px #20151b50;cursor:pointer;touch-action:manipulation}
+#bafia-rooms-create-actions button.bfc-create:enabled:hover,#bafia-rooms-create-actions button.bfc-create:enabled:active{background:#a92b35;transform:none}
+#bafia-rooms-create-actions button.bfc-create:focus-visible{outline:2px solid #d27883;outline-offset:1px}`;divBtns.appendChild(createButtonStyle);
     const btnCreateRoom = document.createElement('button');
+    btnCreateRoom.type='button';btnCreateRoom.className='bfc-create';
     btnCreateRoom.textContent = 'Создать комнату';
-    btnCreateRoom.style.width = '100%';
-    btnCreateRoom.style.height = '50px';
-    btnCreateRoom.style.margin = '0';
-    btnCreateRoom.style.borderRadius = '9px';
-    btnCreateRoom.style.border = '1px solid #333';
-    btnCreateRoom.style.background = '#d93d47';
-    btnCreateRoom.style.color = 'white';
-    btnCreateRoom.style.fontSize = '22px';
-    btnCreateRoom.style.fontWeight = '700';
-    btnCreateRoom.style.boxSizing = 'border-box';
     btnCreateRoom.onclick = () => App.screen = new RoomCreation();
     divBtns.appendChild(btnCreateRoom);
 
     this.on('message', data => {
       if(data[PacketDataKeys.TYPE] == PacketDataKeys.ROOM_IN_LOBBY_STATE){
-        // this.rooms[data[PacketDataKeys.ROOM_IN_LOBBY_STATE][PacketDataKeys.ROOM_OBJECT_ID]].rils(data[PacketDataKeys.ROOM_IN_LOBBY_STATE]);
-        // this.rooms[data[PacketDataKeys.ROOM_IN_LOBBY_STATE][PacketDataKeys.ROOM_OBJECT_ID]].room[PacketDataKeys.PLAYERS_NUM] = data[PacketDataKeys.ROOM_IN_LOBBY_STATE][PacketDataKeys.PLAYERS_IN_ROOM];
-        // this.updateRooms();
-
-        // this.getRoomByObjectId(data[PacketDataKeys.ROOM_IN_LOBBY_STATE][PacketDataKeys.ROOM_OBJECT_ID])!.room[PacketDataKeys.PLAYERS_NUM] = data[PacketDataKeys.ROOM_IN_LOBBY_STATE][PacketDataKeys.PLAYERS_IN_ROOM];
-        // this.updateRooms();
-
         const room = this.getRoomByObjectId(
           data[PacketDataKeys.ROOM_IN_LOBBY_STATE][PacketDataKeys.ROOM_OBJECT_ID]
         );
@@ -532,9 +627,6 @@ export default class Rooms extends Screen {
 
         this.refreshTitle();
       } else if(data[PacketDataKeys.TYPE] == PacketDataKeys.GAME_STATUS_IN_ROOMS_LIST){
-        // this.rooms[data[PacketDataKeys.ROOM_OBJECT_ID]].room.status = data[PacketDataKeys.STATUS];
-        // this.updateRooms();
-
         const room = this.getRoomByObjectId(
           data[PacketDataKeys.ROOM_OBJECT_ID]
         );
@@ -547,7 +639,6 @@ export default class Rooms extends Screen {
         this.updateRooms();
       } else if(data[PacketDataKeys.TYPE] == PacketDataKeys.ADD){
         this.addRoom(data[PacketDataKeys.ROOM], true);
-        // this.updateRooms();
       } else if(data[PacketDataKeys.TYPE] == PacketDataKeys.REMOVE){
         const room = this.getRoomByObjectId(data[PacketDataKeys.ROOM_OBJECT_ID]);
         const id = this.getRoomIdByObjectId(data[PacketDataKeys.ROOM_OBJECT_ID]);
@@ -555,26 +646,14 @@ export default class Rooms extends Screen {
         if(id >= 0)
           this.rooms.splice(id, 1);
 
-        // this.rooms[data[PacketDataKeys.ROOM_OBJECT_ID]].remove();
-        // delete this.rooms[data[PacketDataKeys.ROOM_OBJECT_ID]];
         if(room && room.elem) {
-          room.elem.style.animation = 'deleteRoom 1s ease-out forwards';
+          room.elem.style.animation = 'brl-exit 1s ease-out forwards';
           setTimeout(() => room.remove(), 1250);
           this.refreshTitle();
         } else {
           this.updateRooms();
         }
       }
-    });
-
-    this.on('resize', e => {
-      const searchHeight =
-        filterElem.style.display === 'none'
-          ? 0
-          : filterElem.offsetHeight;
-
-      this.div.style.height =
-        `calc(100dvh - ${160 + searchHeight}px)`;
     });
   }
 
@@ -602,7 +681,9 @@ export default class Rooms extends Screen {
     this.subtitleElem.textContent =
       `Показано: ${shown} из ${total}`;
 
-    App.title = 'Комнаты';
+
+    this.headerActions.querySelector('[aria-label="Фильтр"]')?.setAttribute('aria-pressed',String(this.filterOptions.enabled));
+        App.title = 'Комнаты';
   }
 
   getRooms(data: any){
@@ -625,21 +706,12 @@ export default class Rooms extends Screen {
   updateRooms(){
     this.div.innerHTML = '';
     let roomsData = [];
-    // for(let i in this.rooms){
-    //     const room = this.rooms[i];
-    //     roomsData.unshift(room.room);
-    //     // roomsData.push(room.room);
-    //     // room.remove();
-    //     // delete this.rooms[i];
-    // }
-    // for(let i in this.rooms) delete this.rooms[i];
 
     for(let room of this.rooms)
       roomsData.push(room.room);
 
     const rooms = this.getRooms(roomsData);
 
-    // this.rooms = {};
     this.rooms = [];
     for(const room of rooms) {
       this.addRoom(Object.assign({}, room));
@@ -690,7 +762,7 @@ export default class Rooms extends Screen {
   }
 
   static orderRoles = [2, 7, 10, 11, 9, 5, 6, 8];
-  static getRoomElement(room: any): {
+  static getRoomElement(room: any, listStyle = false): {
     elem: HTMLDivElement
     onJoin: (callback: Function) => void
     onJoinBlocked: (callback: (message: string) => void) => void
@@ -701,14 +773,6 @@ export default class Rooms extends Screen {
     const isProfileInfo = typeof room[PacketDataKeys.SAME_ROOM] == 'boolean';
     const objectId = room[PacketDataKeys.OBJECT_ID];
     const level = room[PacketDataKeys.MIN_LEVEL];
-    /*
-      ROOM_STATUS = this user's relation to the room.
-      STATUS = the room/game state (registration / started / ...).
-
-      The old code preferred room.status, but GAME_STATUS_IN_ROOMS_LIST
-      was writing the GAME status there. A registration status of 0 was
-      therefore misread as "you are playing in this room".
-    */
     const rawMyStatus =
       isProfileInfo
         ? 2
@@ -748,13 +812,6 @@ export default class Rooms extends Screen {
         return;
       }
 
-      /*
-        A room embedded in ProfileInfo already contains its game status.
-        If the game has started/prepared, do not create Room at all.
-        Previously the profile was closed first, Room failed with
-        GAME_STARTED, and the async Room pipeline kept running underneath
-        the newly-created Rooms screen.
-      */
       if(
         isProfileInfo &&
         !isHistory &&
@@ -762,12 +819,6 @@ export default class Rooms extends Screen {
           room[PacketDataKeys.STATUS] ?? 0
         ) !== 0
       ) {
-        /*
-          Do not open another Box/MessageBox above ProfileInfo here.
-          Nested Box overlays on iOS can leave an invisible click-blocking
-          backdrop after the profile is later closed. Let ProfileInfo show
-          the rejection inside its own modal instead.
-        */
         joinBlockedCallback(
           'Игра уже началась'
         );
@@ -805,10 +856,6 @@ export default class Rooms extends Screen {
     div.className = 'room';
 
     div.style.position = 'relative';
-    /*
-      Every room card uses one fixed visual rhythm. This prevents cards with
-      short/long titles or different role counts from looking uneven.
-    */
     div.style.height = '96px';
     div.style.minHeight = '96px';
     div.style.maxHeight = '96px';
@@ -828,10 +875,6 @@ export default class Rooms extends Screen {
     title.style.gap = '7px';
     title.style.padding = '0';
     title.style.margin = '0';
-    /*
-      Keep the room title in its own left column. The right side is reserved
-      for status / players controls, so long room names ellipsize cleanly.
-    */
     title.style.maxWidth = 'calc(100% - 150px)';
     title.style.fontSize = '20px';
     title.style.fontWeight = '700';
@@ -886,20 +929,16 @@ export default class Rooms extends Screen {
         );
       div.appendChild(text);
 
-      /*
-        Leave a small first-line slot for the relation message while keeping
-        the overall card exactly the same height as every other room.
-      */
       title.style.marginTop = '18px';
     }
-    const baseBackground =
+    const baseBackground = listStyle ? (myStatus==0?"rgba(192,213,185,.90)":myStatus==1?"rgba(224,188,184,.90)":"rgba(213,205,197,.86)") :
       myStatus == 0
         ? 'rgb(137 242 165 / 40%)'
         : myStatus == 1
           ? 'rgb(255 138 146 / 40%)'
           : 'rgba(200,200,200,.4)';
 
-    const hoverBackground =
+    const hoverBackground = listStyle ? (myStatus==0?"rgba(203,223,196,.96)":myStatus==1?"rgba(234,197,193,.96)":"rgba(228,217,208,.96)") :
       myStatus == 0
         ? 'rgb(114 202 137 / 40%)'
         : myStatus == 1
@@ -908,10 +947,6 @@ export default class Rooms extends Screen {
 
     div.style.background = baseBackground;
 
-    /*
-      iPhone Safari can keep :hover-like state after a tap.
-      Only enable visual hover on devices with a real mouse/fine pointer.
-    */
     const canHover =
       typeof window !== 'undefined' &&
       typeof window.matchMedia === 'function' &&
@@ -986,7 +1021,7 @@ export default class Rooms extends Screen {
     levelImg.style.flexShrink = '0';
 
     getTexture(`rank/rank${rank}_36.png`).then(e => levelImg.src = e);
-    title.textContent = `${room[PacketDataKeys.PASSWORD] ? '🔒 ' : ''}` + room[PacketDataKeys.TITLE];// + ` (${room[PacketDataKeys.MIN_LEVEL]})`;
+    title.textContent = `${room[PacketDataKeys.PASSWORD] ? '🔒 ' : ''}` + room[PacketDataKeys.TITLE];
     status.textContent = isHistory ? formatDate(room['created']) : room[PacketDataKeys.STATUS] == 0 ? `Регистрация` : room[PacketDataKeys.STATUS] == 3 ? `Игра началась` : 'Подготовка';
     status.style.color = isHistory ? 'black' : room[PacketDataKeys.STATUS] == 0 ? `green` : `red`
     title.prepend(levelImg);
@@ -996,14 +1031,6 @@ export default class Rooms extends Screen {
     const rolesWrap =
       document.createElement('div');
 
-    /*
-      Roles used to be absolutely pinned to the bottom of the card.
-      When the "you are playing here" line was present, the normal-flow
-      title moved down and landed directly on top of those role icons.
-
-      Keep roles in normal document flow under the title instead. The card
-      can grow naturally, so title/roles never overlap even for long names.
-    */
     rolesWrap.style.position = 'relative';
     rolesWrap.style.display = 'flex';
     rolesWrap.style.alignItems = 'center';
@@ -1058,6 +1085,27 @@ export default class Rooms extends Screen {
 
     btnPlayers.onclick = () => clickType = 'btnPlayers';
     div.appendChild(btnPlayers);
+    if(listStyle){
+      const label=document.createElement('span');
+      label.className='brl-name';
+      label.textContent=Array.from(title.childNodes).filter(node=>node.nodeType===3).map(node=>node.textContent||'').join('');
+      title.replaceChildren(levelImg,label);
+      if(room[PacketDataKeys.VIP]){
+        const badge=document.createElement('span');badge.className='brl-vip';badge.textContent='VIP';title.appendChild(badge);
+      }
+      div.classList.add('brl-card');div.dataset.mine=String(myStatus);
+      div.style.cssText='';div.onmouseenter=null;div.onmouseleave=null;
+      title.className='brl-title';title.style.cssText='';
+      status.className='brl-status';status.style.cssText='';status.dataset.state=String(room[PacketDataKeys.STATUS]);div.dataset.gameState=status.dataset.state;
+      div.appendChild(status);
+      rolesWrap.className='brl-roles';rolesWrap.style.cssText='';
+      btnPlayers.className='brl-players';btnPlayers.style.cssText='';
+      if(myStatus<2){
+        const notice=div.firstElementChild;
+        if(notice instanceof HTMLElement){notice.className='brl-notice';notice.style.cssText='';}
+      }
+    }
+    
 
     return {
       elem: div,
@@ -1099,14 +1147,11 @@ export default class Rooms extends Screen {
       this.refreshTitle();
       return;
     }
-    const roomElem = Rooms.getRoomElement(room);
+    const roomElem = Rooms.getRoomElement(room, true);
     if(animation) {
-      roomElem.elem.style.animation = 'newRoom 1s ease-out forwards';
+      roomElem.elem.style.animation = 'brl-enter .28s ease-out both';
     }
     this.div.appendChild(roomElem.elem);
-
-    // if(this.rooms[room[PacketDataKeys.OBJECT_ID]]) delete this.rooms[room[PacketDataKeys.OBJECT_ID]];
-    // this.rooms[room[PacketDataKeys.OBJECT_ID]] = Object.assign({}, {
 
     if(this.getRoomByObjectId(objectId))
       this.rooms.splice(this.getRoomIdByObjectId(objectId), 1);
@@ -1119,7 +1164,6 @@ export default class Rooms extends Screen {
         roomElem.updateLobbyState(data);
       },
       remove(){
-        // if(self.rooms[this.room[PacketDataKeys.OBJECT_ID]].id != this.id) return;
         self.div.removeChild(roomElem.elem);
       }
     }));

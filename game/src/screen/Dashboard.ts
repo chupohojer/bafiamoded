@@ -1,10 +1,11 @@
+import { initBafiaPoolOnline } from "../minigame/BilliardsOnlineUI";
 import fs from "../../../core/src/fs/fs";
 import App from "../App";
 import ConfirmBox from "../dialog/ConfirmBox";
-import ProfileInfo from "../dialog/ProfileInfo";
+import ProfileInfo, { attachLocalBanner } from "../dialog/ProfileInfo";
 import PromptBox from "../dialog/PromptBox";
 import PacketDataKeys from "../../../core/src/PacketDataKeys";
-import { getAvatarImg, getBackgroundImg, getDefaultAvatar, getTexture } from "../utils/Resources";
+import { getAvatarImg, getDefaultAvatar, getTexture } from "../utils/Resources";
 import GlobalChat from "./GlobalChat";
 import Rooms from "./Rooms";
 import Ratings from "./Ratings";
@@ -427,7 +428,7 @@ async function cropAvatarForUpload(
 
       circleBtn.style.background =
         shape === 'circle'
-          ? '#d93d47'
+          ? 'var(--bafia-button-gradient,#d93d47)'
           : '#ece8e5';
 
       circleBtn.style.color =
@@ -437,7 +438,7 @@ async function cropAvatarForUpload(
 
       squareBtn.style.background =
         shape === 'square'
-          ? '#d93d47'
+          ? 'var(--bafia-button-gradient,#d93d47)'
           : '#ece8e5';
 
       squareBtn.style.color =
@@ -794,6 +795,7 @@ async function cropAvatarForUpload(
       '11px';
     useBtn.style.border =
       '1px solid #6d252a';
+    useBtn.classList.add("bfa-primary");
     useBtn.style.background =
       '#d93d47';
     useBtn.style.color =
@@ -994,19 +996,19 @@ export default class Dashboard extends Screen {
 
     App.title = 'Меню';
 
-this.element.style.height = '100dvh';
-this.element.style.maxHeight = '100dvh';
+this.element.style.height = '100%';
+this.element.style.maxHeight = '100%';
 this.element.style.overflow = 'hidden';
 this.element.style.boxSizing = 'border-box';
 
-    (async()=> this.element.style.background = `url(${await getBackgroundImg('menu3')}) 0% 0% / cover`)();
+    
 
     const header = document.createElement('div');
-    header.className = 'header';
+    this.element.id='bfd-dashboard';this.element.classList.add('bfd-screen');header.className='bfd-header';
     this.element.appendChild(header);
     const logo = document.createElement('label');
     logo.textContent = 'Мафия онлайн';
-    header.appendChild(logo);
+    logo.className='bfd-logo';header.appendChild(logo);const wordmark=document.createElement('span');wordmark.className='bfd-wordmark';wordmark.textContent='BAFIA / ONLINE';header.appendChild(wordmark);
 
     this.on('back', () => App.destroy())
 
@@ -1140,7 +1142,7 @@ function updateInfo() {
       .catch(() => {});
   }
 
-  rankLvl.textContent = `${App.user.level}`;
+  rankLvl.textContent = `Уровень ${App.user.level}`;
 
   const experience = Number(App.user.experience) || 0;
   const nextExperience = Number(App.user.nextLevelExperience) || 1;
@@ -1994,6 +1996,8 @@ btnProfile.onclick = () =>
       btnUpload.style.borderRadius =
         '12px';
 
+      btnUpload.classList.add("bfa-primary");
+
       btnUpload.style.background =
         'linear-gradient(180deg, #df4650 0%, #cf3540 100%)';
 
@@ -2628,7 +2632,7 @@ btnProfile.onclick = () =>
         img.style.border =
           String(App.user.photo ?? '') ===
             String(p)
-            ? '3px solid #d93d47'
+            ? '3px solid var(--bafia-button-border,#d93d47)'
             : '3px solid transparent';
 
         img.style.boxShadow =
@@ -2670,7 +2674,7 @@ btnProfile.onclick = () =>
             });
 
           img.style.border =
-            '3px solid #d93d47';
+            '3px solid var(--bafia-button-border,#d93d47)';
 
           img.style.transform =
             'scale(1)';
@@ -3066,6 +3070,166 @@ btnShop.onclick = () => {
 };
 
 bottomMenu.appendChild(btnShop);
+    const resetDash=(node: HTMLElement, cls: string)=>{node.removeAttribute('style');node.classList.add(cls);return node;};
+    const textDash=(tag: string, cls: string, str: string)=>{const node=document.createElement(tag);node.className=cls;node.textContent=str;return node;};
+    const titleDash=(str: string)=>textDash('h2','bfd-section',str);
+    const arrowDash=()=>textDash('span','bfd-arrow','›');
+    const iconDash=(pathD: string)=>{const node=document.createElement('span');node.className='bfd-menu-icon';node.innerHTML='<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+pathD+'</svg>';return node;};
+    const dashboardCSS=document.createElement('style');dashboardCSS.textContent=`#bfd-dashboard .bfd-header.bfb-has-action{padding-top:12px;padding-bottom:4px}.bfd-player.bfb-custom:before,.bfd-player.bfb-custom:after{display:none}
+#bfd-dashboard{display:flex;flex-direction:column;min-height:0;color:#f7ede5;font:500 16px/1.3 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
+#bfd-dashboard .bfd-header{flex:0 0 auto;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:9px 16px;background:linear-gradient(105deg,#c73b44,#a92a34);border-bottom:1px solid #e56a70;box-sizing:border-box}
+.bfd-logo{display:flex;gap:8px;align-items:center;letter-spacing:.07em;font-size:15px;font-weight:780;color:#fff5f0;text-transform:uppercase}.bfd-logo::before{content:"◆";color:#ffd2cf;font-size:12px}.bfd-wordmark{color:#ffe1dc;font-size:10px;letter-spacing:.18em;font-weight:650}
+.bfd-scroll{container-type:inline-size;flex:1 1 0;min-height:0;width:100%;overflow:auto;box-sizing:border-box;scrollbar-width:thin;scrollbar-color:#795e62 #292327;-webkit-overflow-scrolling:touch}
+.bfd-content{max-width:680px;min-height:100%;box-sizing:border-box;margin:0 auto;padding:12px 15px 18px;display:flex;flex-direction:column;gap:16px;justify-content:flex-start}
+.bfd-player{position:relative;isolation:isolate;display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:15px;border:1px solid #b95a61;border-radius:14px;box-sizing:border-box;background:linear-gradient(120deg,#32282b,#57282e 65%,#78303a);box-shadow:0 10px 22px #100b0e60}
+.bfd-player::before{content:"";position:absolute;z-index:-1;inset:0;border-radius:inherit;pointer-events:none;background:radial-gradient(circle at 88% 16%,#ef888240 0%,transparent 26%),linear-gradient(115deg,transparent 60%,#190e1833 60% 61%,transparent 61%)}
+.bfd-player::after{content:"";position:absolute;z-index:-1;right:0;bottom:0;width:60%;height:70%;border-bottom-right-radius:13px;background:#25191d4c;pointer-events:none;clip-path:polygon(0 100%,0 75%,8% 75%,8% 57%,15% 57%,15% 69%,24% 69%,24% 42%,29% 42%,29% 32%,33% 32%,33% 42%,38% 42%,38% 73%,48% 73%,48% 56%,56% 56%,56% 69%,62% 69%,62% 24%,65% 14%,68% 24%,72% 24%,72% 65%,83% 65%,83% 45%,91% 45%,91% 72%,100% 72%,100% 100%)}
+.bfd-identity{display:grid;grid-template-columns:92px minmax(0,1fr) 62px;grid-template-areas:"portrait nick bag" "portrait tools bag";gap:3px 13px;align-items:center;min-width:0;padding:3px 1px}
+.bfd-avatar{grid-area:portrait;position:relative;width:92px;height:92px;align-self:center;border-radius:50%;outline:1px solid #deb6a2;outline-offset:3px;background:#332b30}
+.bfd-avatar img{display:block;width:100%;height:100%;box-sizing:border-box;object-fit:cover;cursor:pointer;border-radius:50%}
+#bfd-dashboard .bfd-avatar>button.bfd-edit{position:absolute;inset:0;width:100%;height:100%;min-width:0;min-height:0;padding:0;border:0;border-radius:50%;background:transparent;box-shadow:none;z-index:2;overflow:visible}
+#bfd-dashboard .bfd-avatar>button.bfd-edit:enabled:is(:hover,:active){background:transparent;filter:none;transform:none}
+#bfd-dashboard .bfd-avatar>button.bfd-edit:focus-visible{outline:2px solid var(--bafia-button-border,#ffac93);outline-offset:4px}
+#bfd-dashboard .bfd-edit .bfd-edit-mark{position:absolute;right:-4px;bottom:-4px;display:grid;place-items:center;width:28px;height:28px;box-sizing:border-box;border-radius:50%;border:1px solid var(--bfd-border,#c5948761);background:var(--bfd-bg,#513136dd);color:var(--bfd-fg,#fff4e9);box-shadow:0 2px 5px #100b0e5c;pointer-events:auto}
+#bfd-dashboard .bfd-edit .bfd-edit-mark svg{display:block;width:15px;height:15px;flex:none}
+#bfd-dashboard .bfd-avatar>button.bfd-edit:enabled:hover .bfd-edit-mark{filter:brightness(1.15)}
+#bfd-dashboard .bfd-avatar>button.bfd-edit:enabled:active .bfd-edit-mark{filter:brightness(.9)}
+
+.bfd-bio{display:contents}.bfd-identity .bfd-nickrow{grid-area:nick;align-self:end}.bfd-identity .bfd-quick{grid-area:tools;align-self:start}.bfd-identity .bfd-backpack{grid-area:bag;justify-self:end}
+.bfd-nickrow{display:flex;align-items:center;gap:4px;flex-wrap:wrap;min-width:0;position:relative;isolation:isolate;z-index:0}
+.bfd-nickrow>*{max-width:100%}
+.bfd-nick{font-size:25px;font-weight:800;line-height:1.12;letter-spacing:-.03em;white-space:normal;overflow-wrap:anywhere;min-width:0;text-align:left}
+.bfd-rank{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:3px 6px;align-items:center;padding-top:7px;border-top:1px solid #dba8ac35;min-width:0}
+.bfd-rank img{width:20px;height:20px;object-fit:contain}
+.bfd-level{font-size:14px;font-weight:700;color:#ffebd8;white-space:nowrap}
+.bfd-xpnum{font:600 12px/1.2 ui-monospace,monospace;text-align:right;color:#f3d4ce;overflow-wrap:anywhere;min-width:0}
+.bfd-xptrack{grid-column:1/-1;min-width:0;position:relative;height:5px;border-radius:10px;background:#ffffff24;overflow:hidden;isolation:isolate;z-index:0}
+.bfd-xpfill{position:absolute;inset:0 auto 0 0;border-radius:10px;background:linear-gradient(90deg,#d63c45,#f37e7e);transition:width .2s ease}
+.bfd-wallet{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;padding:7px 0;border:1px solid #ecb7ac28;border-radius:9px;background:#281d24a8}
+.bfd-currency{display:grid;grid-template-columns:17px minmax(0,1fr);gap:2px 4px;align-items:center;padding:0 8px;min-width:0;box-sizing:border-box;color:#f5e9e0;font-size:15px;font-weight:730;font-variant-numeric:tabular-nums;text-align:left}
+.bfd-currency+.bfd-currency{border-inline-start:1px solid #efc5b736}.bfd-currency svg{width:17px;height:17px;display:block}.bfd-currency>span{min-width:0;overflow-wrap:anywhere}
+.bfd-currency small{grid-column:1/-1;color:#d4b7b3;font-size:10px;font-weight:550;line-height:1.1}
+.bfd-quick{display:flex;flex-wrap:wrap;align-items:center;gap:3px;min-width:0}
+#bfd-dashboard button.bfd-btn,#bfd-dashboard button.bfd-edit{box-sizing:border-box;font-family:inherit;font-size:16px;font-weight:650;line-height:1.18;letter-spacing:0;display:flex;align-items:center;justify-content:center;gap:8px;padding:9px 10px;min-height:48px;width:100%;min-width:0;text-align:center;border:1px solid var(--bfd-border,#55454a);border-radius:10px;background:var(--bfd-bg,#332c30);color:var(--bfd-fg,#f4e6de);cursor:pointer;white-space:normal;box-shadow:0 3px 7px #160e142e;touch-action:manipulation;transition:filter .12s,transform .12s}
+#bfd-dashboard button.bfd-btn:enabled:hover,#bfd-dashboard button.bfd-edit:enabled:hover{background:var(--bfd-bg,#332c30);filter:brightness(1.12)}
+#bfd-dashboard button.bfd-btn:enabled:active,#bfd-dashboard button.bfd-edit:enabled:active{background:var(--bfd-bg,#332c30);filter:brightness(.9);transform:translateY(1px)}
+#bfd-dashboard button.bfd-btn:focus-visible,#bfd-dashboard button.bfd-edit:focus-visible{outline:2px solid #ffac93;outline-offset:2px}
+#bfd-dashboard button.bfd-btn svg,#bfd-dashboard button.bfd-btn img{display:block;flex:none;width:22px;height:22px;object-fit:contain}
+#bfd-dashboard button.bfd-edit,#bfd-dashboard button.bfd-icon-action{--bfd-bg:#37262bd6;--bfd-fg:#ffede3;--bfd-border:#c594873f;box-shadow:none;position:static;min-height:49px;min-width:49px;width:49px;padding:0;gap:5px;border:1px solid var(--bfd-border);border-radius:9px;display:inline-flex;align-items:center;justify-content:center}
+#bfd-dashboard button.bfd-edit{width:49px;padding:0;font-size:13px;--bfd-bg:#513136dd;--bfd-border:#c5948761}
+#bfd-dashboard button.bfd-edit svg{width:19px;height:19px;flex:none}#bfd-dashboard button.bfd-icon-action svg{width:19px;height:19px}
+#bfd-dashboard button.bfd-backpack{--bfd-bg:linear-gradient(145deg,#91404be8,#652d36eb);--bfd-border:#ce7c756e;--bfd-fg:#ffede2;width:62px;min-height:62px;flex-direction:column;gap:5px;padding:6px 3px;font-size:11px;box-shadow:inset 0 1px 0 #ffffff0d}
+.bfd-section{display:flex;align-items:center;gap:8px;margin:0 0 8px;padding:3px 7px 3px 0;border-radius:4px;background:linear-gradient(90deg,#29272ab8 0 145px,#33303555 205px,transparent 76%);color:#eee4df;text-shadow:0 1px 2px #211c20;font-size:12px;letter-spacing:.095em;text-transform:uppercase;font-weight:750}
+.bfd-section::before{content:"";width:3px;height:14px;border-radius:1px;background:#dc737a}.bfd-section::after{content:"";height:1px;flex:1;background:#b8a2a32d}
+.bfd-play{display:grid;gap:10px;width:100%;margin:0 auto}
+#bfd-dashboard .bfd-play button.bfd-btn{min-height:57px;padding:8px 15px;gap:12px;text-align:start;justify-content:start}.bfd-play .bfd-mode-text{align-items:flex-start;text-align:start}.bfd-play button::after{content:"";display:block;flex:0 0 7px;width:7px;height:7px;margin-inline-start:auto;border-inline-end:2px solid currentColor;border-top:2px solid currentColor;transform:rotate(45deg);opacity:.7}
+.bfd-icon-tile{display:grid;place-items:center;width:35px;height:35px;flex:none;border:1px solid #ffd8c628;border-radius:9px;background:#3a161d32}
+.bfd-room-lines{display:flex;flex-direction:column;justify-content:space-between;width:21px;height:16px}.bfd-room-lines>span{width:100%;height:2px;background:currentColor;border-radius:3px}
+#bfd-dashboard button.bfd-rooms{--bfd-bg:linear-gradient(105deg,#c63c45,#aa2d38);--bfd-border:#e46a70;--bfd-fg:#fff5f0}
+#bfd-dashboard button.bfd-competitive{--bfd-bg:linear-gradient(105deg,#873541,#682e38);--bfd-border:#ad6069;--bfd-fg:#fff0e9}
+#bfd-dashboard button.bfd-competitive svg{stroke:currentColor}
+.bfd-mode-text{display:flex;min-width:0;flex-direction:column;align-items:center;gap:3px;text-align:center;line-height:1.15}
+.bfd-mode-text>span:first-child{font-size:17px;font-weight:740;overflow-wrap:anywhere;letter-spacing:-.02em}
+.bfd-online{color:#e0f3d6;display:flex;align-items:center;gap:5px}.bfd-online::before{content:"";width:6px;height:6px;flex:none;border-radius:50%;background:#a5dca0}
+.bfd-other{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#bfd-dashboard .bfd-other button.bfd-btn{font-size:15px;min-height:53px;padding:8px 10px}
+#bfd-dashboard .bfd-other .bfd-shop{flex-direction:column;gap:8px}#bfd-dashboard .bfd-other .bfd-shop svg{width:24px;height:24px}
+.bfd-other>.bfd-rating,.bfd-other>.bfd-history{grid-column:1}.bfd-other>.bfd-shop{grid-column:2;grid-row:2/4}
+#bfd-dashboard button.bfd-social{--bfd-bg:linear-gradient(105deg,#96333d,#7d2933);--bfd-border:#b75960;--bfd-fg:#fff0eb}
+#bfd-dashboard button.bfd-rating,#bfd-dashboard button.bfd-history{--bfd-bg:linear-gradient(105deg,#783039,#662a32);--bfd-border:#a14b54;--bfd-fg:#ffede8}
+.bfd-menu-icon{color:#f8c5c1;flex:none;display:flex;align-items:center}
+.bfd-notice{display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-start;gap:4px;font-size:12px;color:#ffceb7;background:#622129;padding:3px 5px;border-radius:6px}
+#bfd-dashboard .bfd-notice img{width:14px;height:14px}
+#bfd-dashboard button.bfd-shop{--bfd-bg:linear-gradient(145deg,#65513d,#47392d);--bfd-border:#a0805b;--bfd-fg:#f6e5bd;flex-wrap:wrap;align-content:center}
+.bfd-shop .bfd-mode-text>span:first-child{font-size:17px}
+#bfd-dashboard:has(.bfd-player.bfb-custom) .bfd-player{border-color:#a782857d;box-shadow:0 8px 20px #100b0e45}
+#bfd-dashboard .bfd-player.bfb-custom button.bfd-edit,#bfd-dashboard .bfd-player.bfb-custom button.bfd-icon-action,#bfd-dashboard .bfd-player.bfb-custom button.bfd-backpack{--bfd-bg:#432c34cf;--bfd-border:#d1a4a44d;--bfd-fg:#fff1e8}
+#bfd-dashboard .bfd-player.bfb-custom .bfd-wallet{background:#2b2029b8;border-color:#e3c7c92d}
+#bfd-dashboard .bfd-player.bfb-custom .bfd-currency small{color:#d9d2d5}
+#bfd-dashboard .bfd-player.bfb-custom .bfd-xpfill{background:linear-gradient(90deg,#b86b73,#de9799)}
+#bfd-dashboard:has(.bfd-player.bfb-custom) button.bfd-rooms{--bfd-bg:linear-gradient(110deg,#a74750,#853741);--bfd-border:#c4747b;--bfd-fg:#fff5ef}
+#bfd-dashboard:has(.bfd-player.bfb-custom) button.bfd-competitive{--bfd-bg:linear-gradient(110deg,#783a45,#61303b);--bfd-border:#a26b72;--bfd-fg:#f7eee9}
+#bfd-dashboard:has(.bfd-player.bfb-custom) button.bfd-rooms .bfd-icon-tile{background:#97484f5c;border-color:#d88a8859;color:#f7c0ba}
+#bfd-dashboard:has(.bfd-player.bfb-custom) button.bfd-competitive .bfd-icon-tile{background:#43272ea6;border-color:#b88c9136;color:#e5c9c9}
+#bfd-dashboard:has(.bfd-player.bfb-custom) button.bfd-social{--bfd-bg:linear-gradient(110deg,#82404c,#6c333e);--bfd-border:#a1636c;--bfd-fg:#f5ece8}
+#bfd-dashboard:has(.bfd-player.bfb-custom) button.bfd-rating,#bfd-dashboard:has(.bfd-player.bfb-custom) button.bfd-history{--bfd-bg:linear-gradient(110deg,#703b46,#5d303a);--bfd-border:#94606a;--bfd-fg:#f3eae6}
+#bfd-dashboard:has(.bfd-player.bfb-custom) .bfd-menu-icon{color:#d8c8cc}
+#bfd-dashboard:has(.bfd-player.bfb-custom) button.bfd-shop{--bfd-bg:linear-gradient(145deg,#635140,#4e3e33);--bfd-border:#9a8568;--bfd-fg:#efdfbe}
+
+@media (min-height:700px) and (max-width:650px){
+#bfd-dashboard .bfd-content{gap:23px}
+#bfd-dashboard .bfd-section{margin-bottom:10px}
+#bfd-dashboard .bfd-play,#bfd-dashboard .bfd-other{gap:13px}
+#bfd-dashboard .bfd-play button.bfd-btn{min-height:64px}
+#bfd-dashboard .bfd-other button.bfd-btn{min-height:59px}
+}
+@container (max-width:422px){
+.bfd-identity{grid-template-columns:88px minmax(0,1fr) 59px;grid-template-areas:"portrait nick bag" "portrait tools tools";gap:4px 10px}
+.bfd-avatar{width:88px;height:88px}
+#bfd-dashboard button.bfd-backpack{width:59px;min-height:42px;gap:3px}
+#bfd-dashboard button.bfd-backpack svg{width:17px;height:17px}
+}
+@container (max-width:310px){
+.bfd-identity{grid-template-columns:80px minmax(0,1fr);grid-template-areas:"portrait nick" "portrait bag" "tools tools";row-gap:6px}
+.bfd-avatar{width:80px;height:80px}.bfd-identity .bfd-backpack{justify-self:start}
+#bfd-dashboard .bfd-other{gap:6px}
+}
+@container (min-width:520px){
+.bfd-content{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-content:start;justify-content:normal}
+.bfd-content>.bfd-player{grid-column:1/-1}
+.bfd-content>section{min-width:0}
+}
+`;
+    const scrollDash=document.createElement('div');scrollDash.className='bfd-scroll';
+    resetDash(div,'bfd-content');
+    this.element.appendChild(dashboardCSS);this.element.appendChild(scrollDash);scrollDash.appendChild(div);
+    resetDash(profileArea,'bfd-player');
+    resetDash(centerProfile,'bfd-identity');
+    resetDash(avatarWrap,'bfd-avatar');
+    avatar.style.width='100%';avatar.style.height='100%';
+    resetDash(editAvatar,'bfd-edit');editAvatar.title='Изменить фото';editAvatar.setAttribute('aria-label','Изменить фото');
+    resetDash(nickRow,'bfd-nickrow');nickWrap.style.maxWidth='100%';nick.style.whiteSpace='normal';nick.style.overflowWrap='anywhere';nick.style.fontSize='25px';nick.style.lineHeight='1.12';nick.style.color='#fff4e9';nick.classList.add('bfd-nick');
+    const bioDash=document.createElement('div');bioDash.className='bfd-bio';bioDash.appendChild(nickRow);
+    centerProfile.appendChild(bioDash);
+    resetDash(rankEl,'bfd-rank');resetDash(rankLvl,'bfd-level');resetDash(rankLvl2,'bfd-xpnum');resetDash(xpTrack,'bfd-xptrack');resetDash(xpFill,'bfd-xpfill');xpFill.style.width='0%';
+    rankEl.append(rankImg,rankLvl,rankLvl2,xpTrack);
+    const walletDash=document.createElement('div');walletDash.className='bfd-wallet';
+    for(const [fieldD,iconD,valueD,labelD] of [[trophyBox,trophyIcon,trophyValue,'Рейтинг'],[silverBox,silverIcon,silverCoinsValue,'Серебро'],[goldBox,goldIcon,goldCoinsValue,'Золото']] as const){
+      resetDash(fieldD,'bfd-currency');fieldD.replaceChildren(iconD,valueD,textDash('small','',labelD));walletDash.appendChild(fieldD);
+    }
+    resetDash(profileButtons,'bfd-quick');
+    for(const [bD,labelD] of [[btnProfile,'Профиль'],[btnSettings,'Настройки']] as const){resetDash(bD,'bfd-btn');bD.classList.add('bfd-icon-action');bD.title=labelD;bD.setAttribute('aria-label',labelD);}
+    resetDash(btnBackpackTop,'bfd-btn');btnBackpackTop.classList.add('bfd-backpack');btnBackpackTop.title='Рюкзак';btnBackpackTop.setAttribute('aria-label','Рюкзак');
+    editAvatar.type='button';const editMarkD=document.createElement('span');editMarkD.className='bfd-edit-mark';editMarkD.setAttribute('aria-hidden','true');editMarkD.append(...Array.from(editAvatar.childNodes));const pencilD=editMarkD.querySelector('svg');pencilD?.setAttribute('width','15');pencilD?.setAttribute('height','15');editAvatar.appendChild(editMarkD);avatarWrap.appendChild(editAvatar);profileButtons.replaceChildren(btnProfile,btnSettings);bioDash.appendChild(profileButtons);centerProfile.appendChild(btnBackpackTop);
+    profileArea.replaceChildren(centerProfile,rankEl,walletDash);
+    const bannerHost=this.element.querySelector('.bfd-header');
+    if(bannerHost instanceof HTMLElement)attachLocalBanner(profileArea,bannerHost,App.user.playerObjectId);
+
+    const gameDash=document.createElement('section');const modesDash=document.createElement('div');modesDash.className='bfd-play';
+    resetDash(btnRooms,'bfd-btn');btnRooms.classList.add('bfd-rooms');
+    resetDash(roomsIcon,'bfd-room-lines');for(const lineD of Array.from(roomsIcon.children)){if(lineD instanceof HTMLElement)lineD.removeAttribute('style');}
+    const roomTileD=document.createElement('span');roomTileD.className='bfd-icon-tile';roomTileD.appendChild(roomsIcon);
+    const roomTextD=document.createElement('span');roomTextD.className='bfd-mode-text';roomTextD.appendChild(roomsText);
+    btnRooms.replaceChildren(roomTileD,roomTextD);
+    resetDash(btnMM,'bfd-btn');btnMM.classList.add('bfd-competitive');resetDash(mmTextWrap,'bfd-mode-text');resetDash(mmOnlineText,'bfd-online');
+    mmOnlineText.style.fontSize='13px';mmOnlineText.style.fontWeight='500';
+    const mmTileD=document.createElement('span');mmTileD.className='bfd-icon-tile';mmTileD.appendChild(mmIcon);
+    btnMM.replaceChildren(mmTileD,mmTextWrap);
+    modesDash.append(btnRooms,btnMM);gameDash.append(titleDash('Играть'),modesDash);
+    const linksDash=document.createElement('section');const gridDash=document.createElement('div');gridDash.className='bfd-other';
+    for(const bD of [btnGlobalChat,btnFriends,btnRatings,btnHistory])resetDash(bD,'bfd-btn');btnGlobalChat.classList.add('bfd-social');btnFriends.classList.add('bfd-social');
+    btnFriends.style.flexWrap='wrap';btnFriends.style.gap='7px';
+    btnRatings.prepend(iconDash('<path d="M5 20V11h4v9M10 20V4h4v16m1 0v-6h4v6M3 20h18"/>'));
+    btnHistory.prepend(iconDash('<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5.2l3.6 2.2"/>'));
+    btnRatings.classList.add('bfd-rating');btnHistory.classList.add('bfd-history');gridDash.append(btnGlobalChat,btnFriends,btnRatings,btnHistory);linksDash.append(titleDash('Сообщество'),gridDash);
+    resetDash(btnShop,'bfd-btn');btnShop.classList.add('bfd-shop');
+    const shopCopyD=document.createElement('span');shopCopyD.className='bfd-mode-text';shopCopyD.appendChild(shopText);
+    btnShop.replaceChildren(shopIcon,shopCopyD);gridDash.appendChild(btnShop);
+    initBafiaPoolOnline(App);
+    
+    menu.replaceChildren();
+    div.replaceChildren(profileArea,gameDash,linksDash);
+
 
 
 
@@ -3098,6 +3262,9 @@ bottomMenu.appendChild(btnShop);
     const db = data[PacketDataKeys.DASHBOARD];
     const du = db[PacketDataKeys.DASHBOARD_USER];
     App.user.update(du);
+    initBafiaPoolOnline(App);
+    if(bannerHost instanceof HTMLElement)attachLocalBanner(profileArea,bannerHost,App.user.playerObjectId);
+
 
     competitiveScore =
   Number(du[PacketDataKeys.MATCH_MAKING_SCORE]) || 0;
@@ -3163,6 +3330,8 @@ bottomMenu.appendChild(btnShop);
           borderRadius: "9px"
         }
       );
+    if(nickWrap.style.minWidth)nickWrap.style.minWidth='min(100%, '+nickWrap.style.minWidth+')';nickWrap.style.flexShrink='1';
+    if(!dashboardDecorations?.['3']?.['1'] && !dashboardDecorations?.['1']?.['1'] && !dashboardDecorations?.['0']?.['2']) nick.style.color='#fff4e9';
     } catch(error) {
       console.warn(
         "Dashboard decorations error:",
@@ -3243,13 +3412,9 @@ bottomMenu.appendChild(btnShop);
 
     // пиздец говнокод, похуй
     if(newMessages > 0 || requests > 0){
-      btnFriends.innerHTML = '';
-      const div = document.createElement('div');
-      div.textContent = `Друзья`;
-      btnFriends.appendChild(div);
       {
         const div1 = document.createElement('div');
-        div1.style.display = 'flex';
+        div1.className='bfd-notice';div1.style.display='flex';
         div1.style.alignItems = 'center';
         div1.textContent = newMessages > 0 ? newMessages + '' : '';
         if(newMessages > 0) {

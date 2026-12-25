@@ -13,7 +13,7 @@ export default class Authorization extends Screen {
 
     App.title = 'Авторизация';
 
-    (async() => this.element.style.background = `url(${await getBackgroundImg('menu3')}) 0% 0% / cover`)();
+    
 
     const header = document.createElement('div');
     header.className = 'header';

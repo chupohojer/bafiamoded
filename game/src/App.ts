@@ -102,7 +102,14 @@ class App extends Events<AppEvents> {
     popState: (e: PopStateEvent) => this.emit("popstate", e),
     focusOut: (e: FocusEvent) => {
       if(isMobile() && isIOS()) {
+        const isEditable = (node: EventTarget | null) =>
+          node instanceof HTMLInputElement ||
+          node instanceof HTMLTextAreaElement ||
+          (node instanceof HTMLElement && node.isContentEditable);
+        // Moving focus into a text field is keyboard opening, not dismissal.
+        if(isEditable(e.relatedTarget)) return;
         setTimeout(() => {
+          if(isEditable(document.activeElement)) return;
           window.scrollTo(0, 0);
           document.body.style.transform = "translateZ(0)";
           setTimeout(() => {

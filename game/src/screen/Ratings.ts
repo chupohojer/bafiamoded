@@ -1,5 +1,5 @@
 import App from "../App";
-import { getAvatarImg, getBackgroundImg, getDefaultAvatar, getTexture } from "../utils/Resources";
+import { getAvatarImg, getDefaultAvatar, getTexture } from "../utils/Resources";
 import Dashboard from "./Dashboard";
 import ProfileInfo from "../dialog/ProfileInfo";
 import PacketDataKeys from "../../../core/src/PacketDataKeys";
@@ -38,32 +38,58 @@ const usernameAnimations: Record<string, any> = {
 };
 
 export default class Ratings extends Screen {
+  private ratingCleanup?:()=>void;
+  destroy(){this.ratingCleanup?.();super.destroy();}
   constructor() {
     super('Ratings');
 
     App.title = 'Рейтинги';
 
-    this.element.style.overflow = 'hidden';
-    this.element.style.height = '100dvh';
-    this.element.style.maxHeight = '100dvh';
-    this.element.style.display = 'flex';
-    this.element.style.flexDirection = 'column';
-
-    (async() =>
-      this.element.style.background =
-        `url(${await getBackgroundImg('menu3')}) 0% 0% / cover`
-    )();
+    this.element.id = 'bafia-ratings';
+    Object.assign(this.element.style,{overflow:'hidden',height:'100%',maxHeight:'100%',display:'flex',flexDirection:'column',boxSizing:'border-box'});
+    const style=document.createElement('style');
+    style.textContent=`
+#bafia-ratings{color:#392e2b;font-family:Arial,sans-serif;text-align:left}
+#bafia-ratings .brt-header{position:relative;flex:0 0 auto;min-height:49px;display:flex;align-items:center;justify-content:center;padding:7px 43px;background:linear-gradient(180deg,#e04a54,#c4323e);color:#fff;border-bottom:1px solid #a52c36;box-sizing:border-box}
+#bafia-ratings .brt-header label{font-weight:700;font-size:19px;line-height:1.2;text-align:center;white-space:normal;color:#fff;text-shadow:none}
+#bafia-ratings .brt-header button{position:absolute;left:8px;top:50%;transform:translateY(-50%);height:34px;width:34px;padding:0;display:grid;place-items:center;background:#ffffff16;border:1px solid #ffffff55;border-radius:9px;box-shadow:none}
+#bafia-ratings .brt-controls{flex:none;padding:11px 11px 9px;display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:7px;background:rgba(214,206,198,.88);border-bottom:1px solid #b7aaa0}
+#bafia-ratings .brt-filter{min-width:0;display:flex;flex-direction:column;gap:4px;font-size:11px;font-weight:700;color:#776763;letter-spacing:.5px;text-transform:uppercase}
+#bafia-ratings .brt-filter select{appearance:auto;box-sizing:border-box;width:100%;min-width:0;height:38px;border:1px solid #b6a79b;border-radius:9px;background:#e4dcd5;color:#3c3030;font-family:inherit;font-weight:700;font-size:13px;padding:0 5px;box-shadow:0 1px 2px #392a2010;cursor:pointer;text-transform:none;letter-spacing:normal}
+#bafia-ratings .brt-filter select:focus-visible{outline:2px solid #b43b47;outline-offset:1px}
+#bafia-ratings .brt-list{position:relative;min-height:0;flex:1 1 0%;overflow:auto;scroll-behavior:auto;overscroll-behavior:contain;padding:9px 10px;box-sizing:border-box;scrollbar-width:thin;scrollbar-color:#a48e83 transparent}
+#bafia-ratings .brt-row{width:100%;max-width:780px;margin-left:auto;margin-right:auto;display:grid;grid-template-columns:minmax(29px,auto) 47px minmax(0,1fr);gap:7px;align-items:center;min-height:66px;padding:8px 10px;margin-bottom:6px;border:1px solid #bcafa4;border-radius:10px;background:rgba(224,217,210,.84);box-shadow:0 1px 2px #5436240e;box-sizing:border-box;cursor:pointer;color:#382e2b}
+#bafia-ratings .brt-row:last-child{margin-bottom:0}
+#bafia-ratings .brt-row:hover,#bafia-ratings .brt-row:focus-visible{border-color:#c45b64;outline:none}
+#bafia-ratings .brt-own{background:#e6d0ca;border-color:#bc8586;box-shadow:inset 3px 0 #c74650}
+#bafia-ratings .brt-place{font-size:17px;font-weight:700;line-height:1.1;text-align:center;color:#6d605a;font-variant-numeric:tabular-nums}
+#bafia-ratings .brt-place[data-top="1"]{color:#99701e}
+#bafia-ratings .brt-place[data-top="2"]{color:#666f7a}
+#bafia-ratings .brt-place[data-top="3"]{color:#9c5d40}
+#bafia-ratings .brt-name{font-size:16px;font-weight:700;color:inherit;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#bafia-ratings .brt-value{display:flex;align-items:baseline;gap:5px;min-width:0;font-size:13px;font-weight:600;color:#6d5c54;line-height:1.2}
+#bafia-ratings .brt-value strong{font-size:16px;font-weight:700;font-variant-numeric:tabular-nums;color:#463330;white-space:nowrap}
+#bafia-ratings .brt-value span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#bafia-ratings .brt-footer{flex:0 0 auto;display:flex;align-items:center;gap:9px;box-sizing:border-box;padding:9px 12px;background:rgba(222,210,201,.90);border-top:1px solid #b99d93;color:#463330;box-shadow:0 -2px 7px #3d2c2212}
+#bafia-ratings .brt-footer[hidden]{display:none}
+#bafia-ratings .brt-footer-rank{font-size:18px;font-weight:800;color:#b73945;font-variant-numeric:tabular-nums;min-width:30px;text-align:center}
+#bafia-ratings .brt-footer-text{flex:1;min-width:0;display:flex;flex-direction:column;font-size:12px;color:#6d5c54}
+#bafia-ratings .brt-footer-text strong{font-size:15px;color:#3d2f2c;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#bafia-ratings .brt-footer button{flex:0 0 auto;border:1px solid #ae3440;background:#ca3b47;color:#fff;border-radius:9px;padding:8px 10px;font-size:12px;font-weight:700;cursor:pointer;box-shadow:none}
+#bafia-ratings .brt-state{padding:24px 13px;text-align:center;color:#f4e9df;text-shadow:0 1px 2px #312b29;font-size:14px}
+`;
+    this.element.appendChild(style);
 
     /* ================================
        ВЕРХНЯЯ ПАНЕЛЬ
     ================================ */
 
     const header = document.createElement('div');
-    header.className = 'header';
+    header.className = 'brt-header';
     this.element.appendChild(header);
 
     const back = document.createElement('button');
-    back.className = 'back';
+    back.setAttribute('aria-label','Назад');
     back.onclick = () => this.emit('back');
     header.appendChild(back);
 
@@ -75,7 +101,7 @@ export default class Ratings extends Screen {
     back.appendChild(backImg);
 
     const title = document.createElement('label');
-    title.textContent = 'Опыт за сегодня';
+    title.textContent = 'Опыт';
     header.appendChild(title);
 
     /* Возврат в главное меню */
@@ -246,111 +272,21 @@ if(node.ty === 1 && typeof node.sc === 'string') {
 }
 
     const filters = document.createElement('div');
-    filters.style.display = 'flex';
-    filters.style.gap = '10px';
-    filters.style.padding = '14px';
-    filters.style.boxSizing = 'border-box';
-    filters.style.width = '100%';
-
+    filters.className='brt-controls';
     this.element.appendChild(filters);
-
-    let openedPanel: HTMLDivElement | null = null;
-
     function updateTitle() {
-      let periodText = '';
-
-      if(selectedPeriod === 'Сегодня') periodText = 'за сегодня';
-      if(selectedPeriod === 'Вчера') periodText = 'за вчера';
-      if(selectedPeriod === 'Всё время') periodText = 'за всё время';
-
-      title.textContent = `${selectedMetric} ${periodText}`;
+      title.textContent = selectedMetric === 'Соревновательный' ? 'Соревновательный рейтинг' : selectedMetric;
     }
-
-    function createSelect(
-      values: string[],
-      currentValue: string,
-      onSelect: (value: string) => void
-    ) {
-      const wrap = document.createElement('div');
-      wrap.style.position = 'relative';
-      wrap.style.flex = '1';
-
-      const button = document.createElement('button');
-      button.textContent = `${currentValue} ▼`;
-
-      button.style.width = '100%';
-      button.style.height = '52px';
-      button.style.border = 'none';
-      button.style.borderRadius = '10px';
-      button.style.background = 'rgba(160, 155, 150, 0.85)';
-      button.style.color = 'white';
-      button.style.fontSize = '19px';
-      button.style.fontWeight = 'bold';
-      button.style.textAlign = 'left';
-      button.style.padding = '0 14px';
-      button.style.boxSizing = 'border-box';
-
-      wrap.appendChild(button);
-
-      const panel = document.createElement('div');
-
-      panel.style.display = 'none';
-      panel.style.position = 'absolute';
-      panel.style.left = '0';
-      panel.style.right = '0';
-      panel.style.top = '58px';
-      panel.style.padding = '10px';
-      panel.style.background = '#c8c3c0';
-      panel.style.border = '2px solid #d93d47';
-      panel.style.borderRadius = '10px';
-      panel.style.zIndex = '100';
-
-      wrap.appendChild(panel);
-
-      for(const value of values) {
-        const option = document.createElement('button');
-
-        option.textContent = value;
-
-        option.style.display = 'block';
-        option.style.width = '100%';
-        option.style.height = '48px';
-        option.style.marginBottom = '6px';
-        option.style.padding = '0 10px';
-        option.style.border = 'none';
-        option.style.borderRadius = '8px';
-        option.style.background = '#ded5d0';
-        option.style.color = '#111';
-        option.style.fontSize = '18px';
-        option.style.textAlign = 'left';
-
-        option.onclick = () => {
-          button.textContent = `${value} ▼`;
-
-          onSelect(value);
-          updateTitle();
-
-          panel.style.display = 'none';
-          openedPanel = null;
-        };
-
-        panel.appendChild(option);
-      }
-
-      button.onclick = () => {
-        if(openedPanel && openedPanel !== panel) {
-          openedPanel.style.display = 'none';
-        }
-
-        if(panel.style.display === 'none') {
-          panel.style.display = 'block';
-          openedPanel = panel;
-        } else {
-          panel.style.display = 'none';
-          openedPanel = null;
-        }
-      };
-
+    function createSelect(values:string[],currentValue:string,onSelect:(value:string)=>void) {
+      const wrap=document.createElement('label');
+      wrap.className='brt-filter';
+      wrap.textContent=values.length===5?'Показатель':'Период';
+      const select=document.createElement('select');
+      select.setAttribute('aria-label',wrap.textContent);
+      for(const value of values){const option=document.createElement('option');option.value=value;option.textContent=value;select.appendChild(option);}
+      select.value=currentValue;
+      select.onchange=()=>{onSelect(select.value);updateTitle();};
+      wrap.appendChild(select);
       return wrap;
     }
 
@@ -390,14 +326,23 @@ if(node.ty === 1 && typeof node.sc === 'string') {
 
     const ratingList = document.createElement('div');
 
-    ratingList.style.padding = '0 14px 14px';
-    ratingList.style.boxSizing = 'border-box';
-    ratingList.style.width = '100%';
-    ratingList.style.overflowY = 'auto';
-    ratingList.style.flex = '1';
-
+    ratingList.className='brt-list';
     this.element.appendChild(ratingList);
-
+    const footer=document.createElement('div');footer.className='brt-footer';footer.hidden=true;
+    this.element.appendChild(footer);
+    let ownRow:HTMLElement|null=null;
+    function syncFooter() {
+      if(!ownRow){footer.hidden=true;return;}
+      const row=ownRow.getBoundingClientRect(),list=ratingList.getBoundingClientRect();
+      // Include footer's reserved height when deciding whether the original row would already be visible.
+      const expandedBottom=list.bottom+(footer.hidden?0:footer.getBoundingClientRect().height);
+      footer.hidden=row.top>=list.top&&row.bottom<=expandedBottom+1;
+    }
+    ratingList.addEventListener('scroll',syncFooter,{passive:true});
+    this.on('resize',syncFooter);
+    const animations:any[]=[];
+    let disposed=false,loadingRating=false,pendingRating=false;
+    this.ratingCleanup=()=>{disposed=true;avatarObserver?.disconnect();for(const animation of animations)animation.destroy();animations.length=0;};
 
     /*
       Long leaderboard avatar loading:
@@ -443,30 +388,36 @@ if(node.ty === 1 && typeof node.sc === 'string') {
     ================================ */
 
     async function loadRating() {
+      if(disposed)return;
+      if(loadingRating){pendingRating=true;return;}
+      loadingRating=true;
+      const requestMode=getRatingMode(),requestType=getRatingType(),requestMetric=selectedMetric;
       avatarObserver?.disconnect();
+      for(const animation of animations)animation.destroy();animations.length=0;
+      ownRow=null;footer.hidden=true;footer.replaceChildren();
       ratingList.innerHTML = '';
 
       const loading = document.createElement('div');
       loading.textContent = 'Загрузка рейтинга...';
-      loading.style.padding = '20px';
-      loading.style.textAlign = 'center';
-      loading.style.color = 'white';
+      loading.className='brt-state';
 
       ratingList.appendChild(loading);
 
       try {
   App.server.send(PacketDataKeys.GET_RATING, {
-    [PacketDataKeys.RATING_MODE]: getRatingMode(),
-    [PacketDataKeys.RATING_TYPE]: getRatingType()
+    [PacketDataKeys.RATING_MODE]: requestMode,
+    [PacketDataKeys.RATING_TYPE]: requestType
   });
 
   const data =
     await App.server.awaitPacket(PacketDataKeys.RATING);
 
-  const users =
-    data[PacketDataKeys.RATING_USERS_LIST] as any[];
+  if(disposed||pendingRating)return;
+  const users = data[PacketDataKeys.RATING_USERS_LIST] as any[];
+  if(!Array.isArray(users))throw new Error('Некорректный ответ');
 
-  ratingList.innerHTML = '';
+  ratingList.innerHTML = '';ratingList.scrollTop=0;
+  if(!users.length){const empty=document.createElement('div');empty.className='brt-state';empty.textContent='В этом рейтинге пока нет игроков';ratingList.appendChild(empty);}
 
         users.forEach((user, index) => {
 
@@ -474,24 +425,13 @@ if(node.ty === 1 && typeof node.sc === 'string') {
 
           const playerRow = document.createElement('div');
 
-          playerRow.style.display = 'grid';
-          playerRow.style.gridTemplateColumns = '58px 1fr 45px';
-          playerRow.style.alignItems = 'center';
-          playerRow.style.minHeight = '82px';
-          playerRow.style.padding = '8px 10px';
-          playerRow.style.marginBottom = '8px';
-          playerRow.style.boxSizing = 'border-box';
-          playerRow.style.background =
-            'rgba(210, 198, 190, 0.82)';
-          playerRow.style.borderRadius = '12px';
-          playerRow.style.color = '#111';
-          playerRow.style.cursor = 'pointer';
-
-        playerRow.onclick = () => {
-        ProfileInfo(
-            user[PacketDataKeys.PLAYER_OBJECT_ID]
-        );
-        };
+          const playerId=user[PacketDataKeys.PLAYER_OBJECT_ID];
+          const isOwn=!!App.user?.playerObjectId && playerId===App.user.playerObjectId;
+          playerRow.className='brt-row'+(isOwn?' brt-own':'');
+          playerRow.tabIndex=0;playerRow.setAttribute('role','button');
+          playerRow.onclick=()=>ProfileInfo(playerId);
+          playerRow.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();playerRow.click();}};
+          if(isOwn)ownRow=playerRow;
 
           ratingList.appendChild(playerRow);
 
@@ -501,15 +441,15 @@ if(node.ty === 1 && typeof node.sc === 'string') {
           const avatarWrap = document.createElement('div');
 
           avatarWrap.style.position = 'relative';
-          avatarWrap.style.width = '56px';
-          avatarWrap.style.height = '56px';
+          avatarWrap.style.width = '47px';
+          avatarWrap.style.height = '47px';
 
           playerRow.appendChild(avatarWrap);
 
           const avatar = document.createElement('img');
 
-          avatar.style.width = '56px';
-          avatar.style.height = '56px';
+          avatar.style.width = '47px';
+          avatar.style.height = '47px';
           avatar.style.objectFit = 'cover';
           avatar.style.borderRadius = '50%';
           avatar.style.background = '#777';
@@ -595,8 +535,8 @@ if(photoBorder?.['1']) {
           online.style.position = 'absolute';
           online.style.left = '-2px';
           online.style.top = '-2px';
-          online.style.width = '13px';
-          online.style.height = '13px';
+          online.style.width = '10px';
+          online.style.height = '10px';
 
           online.style.background =
             Number(user[PacketDataKeys.IS_ONLINE]) === 1
@@ -626,7 +566,8 @@ if(photoBorder?.['1']) {
 
 playerNameRow.style.display = 'flex';
 playerNameRow.style.alignItems = 'center';
-playerNameRow.style.gap = '8px';
+playerNameRow.style.gap = '4px';
+playerNameRow.style.minWidth = '0';
 playerNameRow.style.maxWidth = '100%';
 
 playerInfo.appendChild(playerNameRow);
@@ -635,7 +576,7 @@ playerInfo.appendChild(playerNameRow);
           playerName.textContent =
             user[PacketDataKeys.USERNAME];
 
-          playerName.style.fontSize = '19px';
+          playerName.className='brt-name';
           playerName.style.fontWeight = 'bold';
           playerName.style.maxWidth = '100%';
           playerName.style.overflow = 'hidden';
@@ -678,7 +619,9 @@ playerNameWrap.style.position = 'relative';
 playerNameWrap.style.display = 'inline-flex';
 playerNameWrap.style.alignItems = 'center';
 playerNameWrap.style.width = 'fit-content';
-playerNameWrap.style.flexShrink = '0';
+playerNameWrap.style.flexShrink = '1';
+playerNameWrap.style.minWidth='0';
+playerNameWrap.style.maxWidth='100%';
 playerNameWrap.style.overflow = 'hidden';
 playerNameWrap.style.borderRadius = '10px';
 playerNameWrap.style.boxSizing = 'border-box';
@@ -694,7 +637,7 @@ if(usernameBackground?.['1']) {
 }
           const usernameAnimation = user.dcrs?.['0'];
 
-if(usernameAnimation?.['2']) {
+if(usernameAnimation?.['2'] && usernameAnimations[usernameAnimation['2']]) {
 
    
     /*
@@ -757,6 +700,7 @@ const animation = lottie.loadAnimation({
     animationData: JSON.parse(JSON.stringify(animationData))
 });
 
+    animations.push(animation);
     const speed =
         Number(usernameAnimation['3'] ?? 100) / 100;
 
@@ -863,49 +807,86 @@ if(vipVariant) {
   vipVariant === '1'
     ? '👑'
     : vipVariant;
-  vip.style.fontSize = '22px';
+  vip.style.fontSize = '15px';
   vip.style.flexShrink = '0';
 
   playerNameRow.appendChild(vip);
 }
 
-          const playerValue = document.createElement('div');
-
-          const ratingLabel =
-    selectedMetric === 'Соревновательный'
-        ? 'Очки рейтинга'
-        : selectedMetric;
-
-playerValue.textContent =
-    `${ratingLabel}: ${user[PacketDataKeys.RATING_VALUE] ?? 0}`;
-
-          playerValue.style.marginTop = '3px';
-          playerValue.style.fontSize = '18px';
-
-          playerInfo.appendChild(playerValue);
-
-
-          /* Место */
-
-          const playerPlace = document.createElement('div');
-
-          playerPlace.textContent = `${index + 1}`;
-          playerPlace.style.fontSize = '27px';
-          playerPlace.style.fontWeight = 'bold';
-          playerPlace.style.textAlign = 'center';
-
-          playerRow.appendChild(playerPlace);
+          const playerValue=document.createElement('div');playerValue.className='brt-value';
+          const ratingLabel=requestMetric==='Соревновательный'?'Очки рейтинга':requestMetric;
+          const actualValue=user[PacketDataKeys.RATING_VALUE] ?? 0;
+          const value=document.createElement('strong');value.textContent=String(actualValue);
+          const label=document.createElement('span');label.textContent=ratingLabel;
+          playerValue.append(value,label);playerInfo.appendChild(playerValue);
+          const playerPlace=document.createElement('div');playerPlace.className='brt-place';
+          playerPlace.textContent=String(index+1);if(index<3)playerPlace.dataset.top=String(index+1);
+          playerRow.prepend(playerPlace);
+          if(isOwn){
+            const rank=document.createElement('span');rank.className='brt-footer-rank';rank.textContent='#'+(index+1);
+            const details=document.createElement('div');details.className='brt-footer-text';
+            const heading=document.createElement('strong');heading.textContent='Ваше место';
+            const info=document.createElement('span');info.textContent=String(actualValue)+' · '+ratingLabel;
+            details.append(heading,info);
+            const jump=document.createElement('button');jump.textContent='Перейти';let jumpGeneration=0;
+            jump.onclick=()=>{
+              const generation=++jumpGeneration;
+              let scale=0,attempts=0;
+              const valid=()=>generation===jumpGeneration&&!disposed&&ownRow===playerRow&&ratingList.contains(playerRow);
+              const measure=()=>{
+                const row=playerRow.getBoundingClientRect(),list=ratingList.getBoundingClientRect();
+                return {row,list,visible:row.top>=list.top-1&&row.bottom<=list.bottom+1,
+                  delta:(row.top+row.bottom-list.top-list.bottom)/2};
+              };
+              const move=(amount:number)=>{
+                const before=playerRow.getBoundingClientRect().top,start=ratingList.scrollTop;
+                ratingList.scrollTop=Math.max(0,start+amount);
+                const units=ratingList.scrollTop-start;
+                const pixels=before-playerRow.getBoundingClientRect().top;
+                if(Math.abs(units)>.25&&Math.abs(pixels)>.25&&pixels/units>0)
+                  scale=pixels/units;
+              };
+              const correct=()=>{
+                if(!valid())return;
+                const current=measure();
+                if(current.visible){syncFooter();return;}
+                // Calibrate against a small actual movement, in the direction of the row.
+                // Native scroll bounds clamp the probe; try the opposite if at an edge.
+                if(!scale){
+                  const direction=current.delta>=0?1:-1;
+                  move(32*direction);
+                  if(!scale)move(-32*direction);
+                }
+                const next=measure();
+                if(!next.visible){
+                  const fallback=next.list.height/ratingList.clientHeight;
+                  const ratio=scale||(Number.isFinite(fallback)&&fallback>0?fallback:1);
+                  move(next.delta/ratio);
+                }
+                syncFooter();
+                // The footer can collapse as the target becomes visible, and layout/scroll
+                // updates can settle on the next frame. Verify against the final viewport.
+                if(valid()&&!measure().visible&&++attempts<5)requestAnimationFrame(correct);
+              };
+              correct();
+            };
+            footer.replaceChildren(rank,details,jump);
+          }
         });
+        syncFooter();
 
       } catch(error) {
-        ratingList.innerHTML = '';
+        if(disposed||pendingRating)return;
+        ownRow=null;footer.hidden=true;ratingList.innerHTML = '';
 
         const errorText = document.createElement('div');
         errorText.textContent = `Ошибка загрузки рейтинга: ${error}`;
-        errorText.style.padding = '20px';
-        errorText.style.color = 'white';
+        errorText.className='brt-state';
 
         ratingList.appendChild(errorText);
+      } finally {
+        loadingRating=false;
+        if(pendingRating&&!disposed){pendingRating=false;void loadRating();}
       }
     }
 

@@ -7,7 +7,12 @@ function apply(obj: any): void {
     const value = obj[key];
 
     if(typeof value == "string") {
-      if(value == '@main-color') obj[key] = `#d03a41`;
+      if (value == "@main-color") obj[key] = `var(--bafia-button-paint-base,#d03a41)`;
+        else if (value == "#d03a41") obj[key] = `var(--bafia-header-base,#d03a41)`;
+        else if (value == "#A41B1E") obj[key] = `var(--bafia-button-hover,#A41B1E)`;
+        else if (value == "#D1343C") obj[key] = `var(--bafia-button-hover,#D1343C)`;
+        else if (value == "#7a1215") obj[key] = `var(--bafia-button-active,#7a1215)`;
+        else if (value == "#620d10") obj[key] = `var(--bafia-button-disabled,#620d10)`;
       else if(value == '@main-text-color') obj[key] = `#e1dcdc`;
       else if(value == '@black-text-color') obj[key] = `#121212`;
     } else if(typeof value == "object" && value !== null) {

@@ -51,12 +51,34 @@ const loadImage = (url: string) =>
     }, 10000);
   });
 
+type BafiaEdition = 'modern' | 'classic';
+
+function readBafiaEdition(): BafiaEdition {
+  const explicit = new URLSearchParams(location.search).get('edition');
+  if (explicit === 'classic' || explicit === 'modern') {
+    try { sessionStorage.setItem('bafia.edition.v1', explicit); } catch {}
+    const url = new URL(location.href);
+    url.searchParams.delete('edition');
+    history.replaceState(history.state, '', url.href);
+    return explicit;
+  }
+  try { return sessionStorage.getItem('bafia.edition.v1') === 'classic' ? 'classic' : 'modern'; }
+  catch { return 'modern'; }
+}
+
 export default class Launcher {
   win!: Window
 
   isDevMode = false;
 
   openedWindows: Window[] = [];
+
+  edition: BafiaEdition = readBafiaEdition();
+  editionLoaded = false;
+  editionLoading = false;
+  activeEditionWindows = 0;
+  editionButtons: HTMLButtonElement[] = [];
+
 
   options = {
     images: ['assets', 'image'],
@@ -121,7 +143,7 @@ export default class Launcher {
       closeButton: false,
       // width: 700,
       width: 400,
-      height: 300,
+      height: 350,
       center: true,
       fillScreen: this.options.windowsInFS
     });
@@ -570,6 +592,7 @@ export default class Launcher {
       // }));
     }
 
+    this.renderEditionPicker(div);
     const btns = document.createElement('div');
     btns.style.display = 'flex';
     btns.style.margin = '5px';
@@ -621,11 +644,6 @@ export default class Launcher {
     }
     btns.appendChild(this.settingsBtn);
 
-    const info = document.createElement('div');
-    info.style.fontSize = '12px'
-    info.innerHTML = ``.replaceAll('\n', '<br/>');
-    fetch('https://raw.githubusercontent.com/lumik0/bafiaonline/refs/heads/master/core/news.txt').then(r => r.status == 200 ? r.text() : null).then(t => info.innerHTML = t ? t.replaceAll('\n', '<br/>') : '');
-    div.appendChild(info);
 
     const extra = document.createElement('div');
     extra.style.fontSize = '12px'
@@ -634,6 +652,63 @@ Github: <a href="https://github.com/lumik0/bafiaonline">github.com/lumik0/bafiao
 Telegram канал: <a href="https://t.me/bafiaonline">t.me/bafiaonline</a>`.replaceAll('\n', '<br/>');
     div.appendChild(extra);
     // this.updateBtn.click();
+  }
+
+  renderEditionPicker(parent: HTMLElement) {
+    const group = document.createElement('div');
+    group.className = 'bafia-edition-picker';
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', 'Версия игры');
+    Object.assign(group.style, { margin:'7px 5px 4px', padding:'5px', border:'1px solid #68534f', borderRadius:'8px', background:'#211d1e' });
+    const caption = document.createElement('div');
+    caption.textContent = 'ВЕРСИЯ ИГРЫ';
+    Object.assign(caption.style, { color:'#d3c0b8', fontSize:'10px', letterSpacing:'.09em', margin:'0 2px 4px' });
+    group.appendChild(caption);
+    const row = document.createElement('div');
+    Object.assign(row.style, { display:'grid',gridTemplateColumns:'minmax(0,1fr) minmax(0,1fr)',gap:'4px' });
+    group.appendChild(row);
+    this.editionButtons = [];
+    const entries: [BafiaEdition,string][] = [['modern','Экспериментальная'],['classic','Классическая']];
+    for (const [edition,label] of entries) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.dataset.edition = edition;
+      btn.textContent = label;
+      Object.assign(btn.style, { borderRadius:'6px', border:'1px solid transparent', margin:'0', padding:'7px 3px', minHeight:'31px', minWidth:'0', fontSize:edition === 'modern' ? '11px' : '12px', overflowWrap:'anywhere', lineHeight:'1.1', fontWeight:'600', cursor:'pointer' });
+      btn.onclick = () => this.selectEdition(edition);
+      row.appendChild(btn);
+      this.editionButtons.push(btn);
+    }
+    parent.appendChild(group);
+    this.updateEditionPicker();
+  }
+
+  updateEditionPicker() {
+    const locked = this.editionLoading || this.activeEditionWindows > 0;
+    for (const btn of this.editionButtons) {
+      const active = btn.dataset.edition === this.edition;
+      btn.setAttribute('aria-pressed', String(active));
+      btn.disabled = locked;
+      btn.title = locked ? 'Закройте игру, чтобы выбрать другую версию' : '';
+      btn.style.background = active ? 'linear-gradient(125deg,#99404a,#6b2934)' : '#373032';
+      btn.style.color = active ? '#fff4ed' : '#d4c6bf';
+      btn.style.borderColor = active ? '#c7727b' : '#5c4d4e';
+      btn.style.opacity = locked && !active ? '.55' : '1';
+    }
+  }
+
+  selectEdition(edition: BafiaEdition) {
+    if (edition === this.edition || this.editionLoading || this.activeEditionWindows > 0) return;
+    this.edition = edition;
+    try { sessionStorage.setItem('bafia.edition.v1', edition); } catch {}
+    // Restart the page only after a game bundle has executed, never during a match.
+    if (this.editionLoaded) {
+      const url = new URL(location.href);
+      url.searchParams.set('edition', edition);
+      location.replace(url.href);
+      return;
+    }
+    this.updateEditionPicker();
   }
 
   openSettings() {
@@ -929,15 +1004,24 @@ Telegram канал: <a href="https://t.me/bafiaonline">t.me/bafiaonline</a>`.re
   // }
 
   async runGame(profile?: Profile) {
+    if (this.editionLoading) return;
+    this.editionLoading = true;
+    this.updateEditionPicker();
     this.win?.lock();
-    // let mainScript = '';
-    // try {
-    //   mainScript = await fs.readFile(`/game/image.js`);
-    // } catch {
-    await createScript({
-      src: `./bin/image.js?v=${Date.now()}`
-    });
-    // }
+    const editionPath = this.edition === 'classic' ? './classic/image.js' : './bin/image.js';
+    try {
+      delete (window as any)['main'];
+      // A failed script must never fall through to the previous edition's entry point.
+      this.editionLoaded = true;
+      await createScript({ src: this.edition === 'classic' ? editionPath + '?v=classic-1' : editionPath + '?v=' + Date.now() });
+      if (typeof (window as any)['main'] !== 'function') throw new Error('Missing game entry point');
+    } catch {
+      this.win?.unlock();
+      this.editionLoading = false;
+      this.updateEditionPicker();
+      this.statusText.textContent = 'Не удалось загрузить версию. Попробуйте ещё раз.';
+      return;
+    }
 
     if(profile && profile.userId && (this.options.profile != profile.userId)) {
       this.options.profile = profile.userId!;
@@ -977,11 +1061,17 @@ Telegram канал: <a href="https://t.me/bafiaonline">t.me/bafiaonline</a>`.re
     (window as any)['main'](this.config, win, win.content);
 
     this.openedWindows.push(win);
-
+    this.activeEditionWindows++;
+    this.editionLoading = false;
+    this.updateEditionPicker();
     this.win?.unlock();
-    
-    await win.wait('close');
-    if(this.win)
-      this.#initContent();
+    try {
+      await win.wait('close');
+    } finally {
+      this.activeEditionWindows = Math.max(0, this.activeEditionWindows - 1);
+      this.openedWindows = this.openedWindows.filter(item => item !== win);
+      this.updateEditionPicker();
+      if (this.win) this.#initContent();
+    }
   }
 }

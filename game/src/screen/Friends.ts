@@ -7,7 +7,7 @@ import ConfirmBox from '../dialog/ConfirmBox';
 import MessageBox from '../dialog/MessageBox';
 import ProfileInfo from '../dialog/ProfileInfo';
 import RoomPlayers from '../dialog/RoomPlayers';
-import { getAvatarImg, getBackgroundImg, getDefaultAvatar, getTexture } from '../utils/Resources';
+import { getAvatarImg, getDefaultAvatar, getTexture } from '../utils/Resources';
 import { renderUsernameDecorations } from '../utils/Decorations';
 import Dashboard from './Dashboard';
 import PrivateChat from './PrivateChat';
@@ -393,36 +393,84 @@ export default class Friends extends Screen {
     super('Friends');
 
     this.element.style.overflow = 'hidden';
-    this.element.style.height = '100dvh';
-    this.element.style.maxHeight = '100dvh';
+    this.element.style.height = '100%';
+    this.element.style.maxHeight = '100%';
     this.element.style.display = 'flex';
     this.element.style.flexDirection = 'column';
     this.element.style.boxSizing = 'border-box';
 
     App.title = 'Друзья';
 
-    (async()=> {
-      this.element.style.background =
-        `url(${await getBackgroundImg('menu3')}) 0% 0% / cover`;
-    })();
+    this.element.id='bafia-friends';
+    const friendsStyle=document.createElement('style');friendsStyle.textContent=`#bafia-friends{color:#393033;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
+#bafia-friends .bff-header{display:flex;align-items:center;gap:10px;padding:8px 12px;box-sizing:border-box;min-height:68px;height:auto;background:linear-gradient(110deg,#bb414b,#a5323d);border-bottom:1px solid #84313b;color:#f8eae4}
+#bafia-friends .bff-header .back,#bafia-friends .bff-header button.bff-search-btn{display:grid;place-items:center;width:42px;height:42px;min-width:42px;min-height:42px;padding:0;margin:0;flex:none;border-radius:10px;border:1px solid #d88a8f;background:#872b3863;color:#f8eae4;box-shadow:none;cursor:pointer;touch-action:manipulation}
+#bafia-friends .bff-header .back:enabled:hover,#bafia-friends .bff-header .back:enabled:active,#bafia-friends .bff-header button.bff-search-btn:enabled:hover,#bafia-friends .bff-header button.bff-search-btn:enabled:active{background:#862b38;transform:none}
+#bafia-friends .bff-header .bff-search-btn svg{width:25px;height:25px}
+#bafia-friends .bff-caption{min-width:0;margin:0;overflow:hidden}
+#bafia-friends .bff-caption>span:first-child{font-weight:750;letter-spacing:-.025em}
+#bafia-friends .bff-caption>span:last-child{color:#f5d2d0;white-space:normal}
+#bafia-friends .bff-content{width:100%;max-width:780px;align-self:center}
+#bafia-friends .bff-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;width:100%;margin:0 0 8px;flex:none}
+#bafia-friends button.bff-tab{min-width:0;min-height:46px;box-sizing:border-box;height:46px;display:flex;align-items:center;justify-content:center;gap:6px;padding:0 7px;margin:0;border:1px solid #aa9c92;border-radius:9px;background:#beb3ab;color:#514246;font-size:15px;font-weight:650;box-shadow:none;cursor:pointer;touch-action:manipulation}
+#bafia-friends button.bff-tab.bff-tab-active{border-color:#933640;background:#a6404a;color:#fae9e5;font-weight:750}
+#bafia-friends button.bff-tab:enabled:hover,#bafia-friends button.bff-tab:enabled:active{background:#b3a59b;transform:none}
+#bafia-friends button.bff-tab.bff-tab-active:enabled:hover,#bafia-friends button.bff-tab.bff-tab-active:enabled:active{background:#923640;transform:none}
+#bafia-friends .bff-tab>svg{width:20px;height:20px;flex:none}
+#bafia-friends .bff-tab>span:not(.bff-request-badge){min-width:0;white-space:nowrap}
+#bafia-friends .bff-request-badge{flex:none;align-items:center;justify-content:center;gap:3px;min-width:23px;height:24px;box-sizing:border-box;padding:0 5px;background:#82343d;border:1px solid #b65d64;color:#fae8e1;border-radius:7px;font-size:12px;font-weight:800;line-height:1;white-space:nowrap}
+#bafia-friends .bff-tab-active .bff-request-badge{background:#633039;border-color:#d08c8c}
+#bafia-friends .bff-request-badge svg{width:13px;height:13px}
+#bafia-friends .bff-list{scrollbar-width:thin;scrollbar-color:#a89a90 transparent;overscroll-behavior:contain;container-type:inline-size}
+#bafia-friends .bff-row{background:rgba(221,212,205,.84);min-height:72px;padding:7px 9px;margin:5px 0;border:1px solid #b9aaa0;border-radius:10px;display:grid;grid-template-columns:56px minmax(0,1fr) auto;align-items:center;gap:6px 9px;box-sizing:border-box;cursor:pointer}
+#bafia-friends .bff-row:active{background:rgba(211,201,193,.91)}
+#bafia-friends .bff-avatar-wrap{position:relative;width:56px;height:56px;align-self:center}
+#bafia-friends .bff-avatar{width:56px;height:56px;display:block;box-sizing:border-box;border-radius:50%;object-fit:cover;border:1px solid #ae9c90;background:#b7aaa0}
+#bafia-friends .bff-avatar-wrap .bff-presence{border-color:#ddd4cd}
+#bafia-friends .bff-name-row{width:100%;min-width:0;max-width:100%}
+#bafia-friends .bff-nick-wrap{min-width:0;max-width:100%;flex:0 1 auto;box-sizing:border-box}
+#bafia-friends .bff-nick{min-width:0;max-width:100%;flex:0 1 auto}
+#bafia-friends .bff-vip-badge{flex:0 0 auto;min-width:1.35em;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;overflow:visible}
+#bafia-friends .bff-info{min-width:0}
+#bafia-friends .bff-date{font-variant-numeric:tabular-nums}
+#bafia-friends .bff-actions{display:flex;align-items:center;justify-content:flex-end;gap:5px;min-width:0;flex-wrap:wrap}
+#bafia-friends .bff-actions:empty{display:none}
+#bafia-friends .bff-row-room:not(.bff-row-wide) .bff-actions{max-width:156px;flex-wrap:wrap;align-content:center}
+#bafia-friends .bff-row-room:not(.bff-row-wide) .bff-actions .bff-room-open,#bafia-friends .bff-row-room:not(.bff-row-wide) .bff-actions .bff-room-playing{white-space:nowrap;flex:none;order:0}
+#bafia-friends .bff-row-room:not(.bff-row-wide) .bff-actions .bff-remove{order:1}
+#bafia-friends .bff-row-room:not(.bff-row-wide) .bff-actions .bff-unread{order:2;max-width:100%;overflow-wrap:anywhere}
+@container(max-width:279px){#bafia-friends .bff-row-room:not(.bff-row-wide){grid-template-columns:56px minmax(0,1fr)}#bafia-friends .bff-row-room:not(.bff-row-wide) .bff-avatar-wrap{grid-row:1/3}#bafia-friends .bff-row-room:not(.bff-row-wide) .bff-actions{grid-column:2;max-width:100%;justify-content:flex-start}}
+
+#bafia-friends button.bff-action{height:40px;min-height:40px;max-width:100%;box-sizing:border-box;margin:0;display:inline-flex;align-items:center;justify-content:center;gap:4px;border:1px solid #b29f95;border-radius:8px;background:#cfc2b9;color:#665050;padding:0 9px;font-size:13px;font-weight:750;white-space:normal;line-height:1.15;cursor:pointer;touch-action:manipulation}
+#bafia-friends button.bff-action:enabled:hover,#bafia-friends button.bff-action:enabled:active{background:#c4b2a8;transform:none}
+#bafia-friends button.bff-action.bff-room-open,#bafia-friends button.bff-action.bff-accept{background:#cbd4c0;border-color:#a0ae93;color:#35482e}
+#bafia-friends button.bff-action.bff-room-open:enabled:hover,#bafia-friends button.bff-action.bff-room-open:enabled:active,#bafia-friends button.bff-action.bff-accept:enabled:hover,#bafia-friends button.bff-action.bff-accept:enabled:active{background:#b9c6aa;transform:none}
+#bafia-friends button.bff-action.bff-room-playing{background:#a84b54;border-color:#94404b;color:#faebe5}
+#bafia-friends button.bff-action.bff-room-playing:enabled:hover,#bafia-friends button.bff-action.bff-room-playing:enabled:active{background:#953e48;transform:none}
+#bafia-friends button.bff-action.bff-remove{width:40px;padding:0;flex:none}
+#bafia-friends .bff-unread{min-width:30px;min-height:28px;padding:4px 6px;display:inline-flex;align-items:center;justify-content:center;gap:4px;border:1px solid #96404b;border-radius:8px;background:#a74551;color:#f8e8e5;font-size:13px;line-height:1;font-weight:750;box-sizing:border-box}
+#bafia-friends .bff-unread img{width:15px;height:11px;object-fit:contain}
+#bafia-friends .bff-sent{min-height:34px;padding:0 8px;display:inline-flex;align-items:center;justify-content:center;border-radius:8px;background:#cfc3ba;border:1px solid #b6a69c;color:#61524e;font-size:12px;font-weight:700;white-space:nowrap;box-sizing:border-box}
+#bafia-friends .bff-search{display:flex;align-items:center;gap:8px;margin:2px 0 8px;padding:0 12px;height:46px;border-radius:10px;background:#ded6d0;border:1px solid #ad9f96;box-sizing:border-box}
+#bafia-friends .bff-search:focus-within{border-color:#a6505a;box-shadow:0 0 0 1px #c19b9c}
+#bafia-friends .bff-search input::placeholder{color:#897b72}
+#bafia-friends .bff-empty{padding:17px 12px;margin:7px 0;border:1px dashed #b09e93;border-radius:10px;background:rgba(221,212,205,.84);color:#51443f;text-align:center;font-size:14px;line-height:1.4}
+#bafia-friends button:focus-visible,#bafia-friends .bff-search input:focus-visible{outline:2px solid #a64b57;outline-offset:1px}
+@media(max-width:430px){#bafia-friends .bff-row.bff-row-wide{grid-template-columns:56px minmax(0,1fr);row-gap:5px}#bafia-friends .bff-row-wide .bff-avatar-wrap{grid-row:1/3}#bafia-friends .bff-row-wide .bff-actions{grid-column:2;justify-content:flex-start}}
+@container(max-width:405px){#bafia-friends .bff-row.bff-row-wide{grid-template-columns:56px minmax(0,1fr);row-gap:5px}#bafia-friends .bff-row-wide .bff-avatar-wrap{grid-row:1/3}#bafia-friends .bff-row-wide .bff-actions{grid-column:2;justify-content:flex-start}}
+@media(max-width:340px){#bafia-friends .bff-tab{gap:4px}#bafia-friends .bff-tab>svg{width:17px;height:17px}#bafia-friends .bff-request-badge svg{display:none}#bafia-friends .bff-row{padding:7px 7px;column-gap:7px}}
+`;this.element.appendChild(friendsStyle);
 
     const header =
       document.createElement('div');
 
-    header.className = 'header';
-    header.style.minHeight = '78px';
-    header.style.flexShrink = '0';
-    header.style.display = 'flex';
-    header.style.alignItems = 'center';
-    header.style.boxSizing = 'border-box';
-    header.style.paddingRight = '12px';
-
+    header.className='header bff-header';header.style.flexShrink='0';
     this.element.appendChild(header);
 
     const back =
       document.createElement('button');
 
-    back.className = 'back';
+    back.className='back';back.setAttribute('aria-label','Назад');
     back.onclick = () => this.emit('back');
     header.appendChild(back);
 
@@ -454,7 +502,7 @@ export default class Friends extends Screen {
       ">Загрузка…</span>
     `;
 
-    this.title.style.display = 'block';
+    this.title.className='bff-caption';this.title.style.display='block';
     this.title.style.textAlign = 'left';
     this.title.style.flex = '1';
     this.title.style.minWidth = '0';
@@ -464,20 +512,7 @@ export default class Friends extends Screen {
     this.headerSearch =
       document.createElement('button');
 
-    this.headerSearch.type = 'button';
-    this.headerSearch.title = 'Поиск друзей';
-    this.headerSearch.style.width = '44px';
-    this.headerSearch.style.height = '44px';
-    this.headerSearch.style.padding = '0';
-    this.headerSearch.style.marginLeft = '8px';
-    this.headerSearch.style.display = 'flex';
-    this.headerSearch.style.alignItems = 'center';
-    this.headerSearch.style.justifyContent = 'center';
-    this.headerSearch.style.background = 'transparent';
-    this.headerSearch.style.color = 'white';
-    this.headerSearch.style.border = 'none';
-    this.headerSearch.style.borderRadius = '10px';
-
+    this.headerSearch.type='button';this.headerSearch.className='bff-search-btn';this.headerSearch.title='Поиск друзей';this.headerSearch.setAttribute('aria-label','Поиск друзей');
     this.headerSearch.innerHTML = `
       <svg width="29" height="29"
            viewBox="0 0 24 24"
@@ -516,7 +551,7 @@ export default class Friends extends Screen {
     this.div =
       document.createElement('div');
 
-    this.div.style.display = 'flex';
+    this.div.className='bff-content';this.div.style.display='flex';
     this.div.style.flexDirection = 'column';
     this.div.style.flex = '1';
     this.div.style.minHeight = '0';
@@ -528,53 +563,12 @@ export default class Friends extends Screen {
     const tabs =
       document.createElement('div');
 
-    tabs.style.display = 'grid';
-    tabs.style.gridTemplateColumns = '1fr 1fr';
-    tabs.style.gap = '8px';
-    tabs.style.width = '100%';
-    tabs.style.marginBottom = '8px';
-    tabs.style.flexShrink = '0';
-
+    tabs.className='bff-tabs';
     this.div.appendChild(tabs);
 
-    const styleTab = (
-      button: HTMLButtonElement,
-      active: boolean
-    ) => {
-      button.className = '';
-      button.style.height = '54px';
-      button.style.margin = '0';
-      button.style.padding = '0 12px';
-      button.style.borderRadius = '10px';
-      button.style.border =
-        active
-          ? '1px solid rgba(255,255,255,.45)'
-          : '1px solid rgba(70,60,55,.18)';
-
-      button.style.background =
-        active
-          ? 'rgba(225,216,210,.94)'
-          : 'rgba(170,161,156,.55)';
-
-      button.style.color = '#2b2928';
-      button.style.fontSize = '18px';
-      button.style.fontWeight =
-        active ? '750' : '600';
-
-      button.style.display = 'flex';
-      button.style.alignItems = 'center';
-      button.style.justifyContent = 'center';
-      button.style.gap = '8px';
-
-      button.style.boxShadow =
-        active
-          ? '0 2px 7px rgba(45,35,30,.12)'
-          : 'none';
-
-      button.style.opacity =
-        active ? '1' : '.78';
+    const styleTab = (button: HTMLButtonElement, active: boolean) => {
+      button.className='bff-tab'+(active?' bff-tab-active':'');button.type='button';button.setAttribute('aria-pressed',String(active));
     };
-
     const friends =
       document.createElement('button');
 
@@ -615,36 +609,7 @@ export default class Friends extends Screen {
     this.requestBadge =
       document.createElement('span');
 
-    this.requestBadge.style.position =
-      'absolute';
-    this.requestBadge.style.right = '8px';
-    this.requestBadge.style.top = '50%';
-    this.requestBadge.style.transform =
-      'translateY(-50%)';
-    this.requestBadge.style.minWidth = '32px';
-    this.requestBadge.style.height = '30px';
-    this.requestBadge.style.padding =
-      '0 7px';
-    this.requestBadge.style.display =
-      'none';
-    this.requestBadge.style.alignItems =
-      'center';
-    this.requestBadge.style.justifyContent =
-      'center';
-    this.requestBadge.style.gap = '3px';
-    this.requestBadge.style.borderRadius =
-      '9px';
-    this.requestBadge.style.background =
-      '#d93d47';
-    this.requestBadge.style.color = 'white';
-    this.requestBadge.style.fontSize = '13px';
-    this.requestBadge.style.fontWeight =
-      '800';
-    this.requestBadge.style.boxSizing =
-      'border-box';
-    this.requestBadge.style.boxShadow =
-      '0 2px 5px rgba(80,20,25,.16)';
-
+    this.requestBadge.className='bff-request-badge';this.requestBadge.style.display='none';
     requests.appendChild(
       this.requestBadge
     );
@@ -739,7 +704,7 @@ export default class Friends extends Screen {
     this.list =
       document.createElement('div');
 
-    this.list.style.overflowY = 'auto';
+    this.list.className='bff-list';this.list.style.overflowY='auto';
     this.list.style.overflowX = 'hidden';
     this.list.style.flex = '1';
     this.list.style.minHeight = '0';
@@ -966,19 +931,7 @@ export default class Friends extends Screen {
       const searchWrap =
         document.createElement('div');
 
-      searchWrap.style.display = 'flex';
-      searchWrap.style.alignItems = 'center';
-      searchWrap.style.gap = '8px';
-      searchWrap.style.margin = '2px 0 8px';
-      searchWrap.style.padding = '0 12px';
-      searchWrap.style.height = '48px';
-      searchWrap.style.borderRadius = '11px';
-      searchWrap.style.background =
-        'rgba(230,221,216,.92)';
-      searchWrap.style.border =
-        '1px solid rgba(75,65,60,.2)';
-      searchWrap.style.boxSizing = 'border-box';
-
+      searchWrap.className='bff-search';
       searchWrap.innerHTML = `
         <svg width="21" height="21"
              viewBox="0 0 24 24"
@@ -1219,24 +1172,7 @@ export default class Friends extends Screen {
       const row =
         document.createElement('div');
 
-      row.style.background =
-        'rgba(205,195,188,.86)';
-      row.style.minHeight = '76px';
-      row.style.padding = '8px 10px';
-      row.style.margin = '5px 0';
-      row.style.borderRadius = '11px';
-      row.style.display = 'grid';
-      row.style.gridTemplateColumns =
-        '56px minmax(0, 1fr) auto';
-      row.style.alignItems = 'center';
-      row.style.columnGap = '10px';
-      row.style.boxSizing = 'border-box';
-      row.style.border =
-        '1px solid rgba(255,255,255,.16)';
-      row.style.boxShadow =
-        '0 2px 7px rgba(45,35,30,.08)';
-      row.style.cursor = 'pointer';
-
+      row.className='bff-row'+(this.isRequests?' bff-row-wide':'')+(f[PacketDataKeys.ROOM]?' bff-row-room':'');
       row.onclick = () => {
         wait(5).then(() => {
           if(this.isSearch) {
@@ -1258,11 +1194,7 @@ export default class Friends extends Screen {
       const avatarWrap =
         document.createElement('div');
 
-      avatarWrap.style.position =
-        'relative';
-      avatarWrap.style.width = '56px';
-      avatarWrap.style.height = '56px';
-
+      avatarWrap.className='bff-avatar-wrap';
       const avatar =
         document.createElement('img');
 
@@ -1270,12 +1202,7 @@ export default class Friends extends Screen {
         avatar.height =
           56;
 
-      avatar.style.width = '56px';
-      avatar.style.height = '56px';
-      avatar.style.borderRadius = '100%';
-      avatar.style.objectFit = 'cover';
-      avatar.style.display = 'block';
-
+      avatar.className='bff-avatar';avatar.alt='';
       avatar.dataset.bafiaAvatarId =
         String(
           userObjectId ?? ''
@@ -1370,7 +1297,7 @@ export default class Friends extends Screen {
       const badge =
         document.createElement('div');
 
-      badge.style.width = '15px';
+      badge.className='bff-presence';badge.style.width = '15px';
       badge.style.height = '15px';
       badge.style.boxSizing =
         'border-box';
@@ -1385,11 +1312,11 @@ export default class Friends extends Screen {
                 PacketDataKeys.IS_ONLINE
               ]
         )
-          ? '#64d92f'
-          : '#7d817f';
+          ? '#67994f'
+          : '#85817e';
 
       badge.style.border =
-        '2px solid white';
+        '2px solid #ddd4cd';
       badge.style.borderRadius =
         '100%';
       badge.style.position =
@@ -1409,7 +1336,7 @@ export default class Friends extends Screen {
       const info =
         document.createElement('div');
 
-      info.style.display = 'flex';
+      info.className='bff-info';info.style.display = 'flex';
       info.style.flexDirection =
         'column';
       info.style.justifyContent =
@@ -1479,8 +1406,8 @@ export default class Friends extends Screen {
       nick.textContent =
         username;
 
-      nick.style.color = '#171717';
-      nick.style.fontSize = '18px';
+      nick.className='bff-nick';nick.style.color = '#171717';
+      nick.style.fontSize='17px';
       nick.style.fontWeight = '750';
       nick.style.lineHeight = '1.15';
       nick.style.whiteSpace = 'nowrap';
@@ -1513,6 +1440,7 @@ export default class Friends extends Screen {
         VIP/smiley must stay OUTSIDE the Lottie wrapper so it does not
         stretch the animation itself.
       */
+      nickWrap.className='bff-nick-wrap';nameRow.className='bff-name-row';const preferredNickWidth=nickWrap.style.minWidth;if(preferredNickWidth)nickWrap.style.flexBasis=preferredNickWidth;nickWrap.style.minWidth='0';nickWrap.style.flexShrink='1';
       const vipVariant =
         String(
           user?.[
@@ -1529,7 +1457,7 @@ export default class Friends extends Screen {
             'span'
           );
 
-        vipBadge.textContent =
+        vipBadge.className='bff-vip-badge';vipBadge.textContent =
           vipVariant === '1'
             ? '👑'
             : vipVariant;
@@ -1538,8 +1466,7 @@ export default class Friends extends Screen {
           '0';
         vipBadge.style.fontSize =
           '18px';
-        vipBadge.style.lineHeight =
-          '1';
+        vipBadge.style.lineHeight='1.2';
 
         nameRow.appendChild(
           vipBadge
@@ -1568,10 +1495,10 @@ export default class Friends extends Screen {
               ]
             );
 
-      date.style.marginTop = '5px';
+      date.className='bff-date';date.style.marginTop='4px';
       date.style.fontSize = '13px';
       date.style.lineHeight = '1.1';
-      date.style.color = '#383432';
+      date.style.color='#675952';
       date.style.opacity = '.9';
 
       info.appendChild(date);
@@ -1579,13 +1506,7 @@ export default class Friends extends Screen {
       const actions =
         document.createElement('div');
 
-      actions.style.display = 'flex';
-      actions.style.alignItems = 'center';
-      actions.style.justifyContent =
-        'flex-end';
-      actions.style.gap = '6px';
-      actions.style.minWidth = '0';
-
+      actions.className='bff-actions';
       row.appendChild(actions);
 
       if(
@@ -1616,33 +1537,7 @@ export default class Friends extends Screen {
         btnRoom.textContent =
           'В комнате';
 
-        btnRoom.style.minHeight =
-          '40px';
-        btnRoom.style.padding =
-          '0 10px';
-        btnRoom.style.border =
-          roomIsRegistration
-            ? '1px solid #567b2f'
-            : '1px solid #8f2a31';
-        btnRoom.style.borderRadius =
-          '9px';
-        btnRoom.style.background =
-          roomIsRegistration
-            ? 'linear-gradient(180deg, #95c761 0%, #78aa45 100%)'
-            : 'linear-gradient(180deg, #e34b55 0%, #d63843 100%)';
-        btnRoom.style.color =
-          roomIsRegistration
-            ? '#14200d'
-            : 'white';
-        btnRoom.style.fontSize =
-          '14px';
-        btnRoom.style.fontWeight =
-          '750';
-        btnRoom.style.whiteSpace =
-          'nowrap';
-        btnRoom.style.boxShadow =
-          '0 2px 6px rgba(70,20,24,.14)';
-
+        btnRoom.className='bff-action '+(roomIsRegistration?'bff-room-open':'bff-room-playing');btnRoom.type='button';
         btnRoom.onclick = async event => {
           event.stopPropagation();
           isClicked = true;
@@ -1680,27 +1575,7 @@ export default class Friends extends Screen {
         const unread =
           document.createElement('div');
 
-        unread.style.minWidth = '34px';
-        unread.style.height = '30px';
-        unread.style.padding = '0 8px';
-        unread.style.display =
-          'inline-flex';
-        unread.style.alignItems =
-          'center';
-        unread.style.justifyContent =
-          'center';
-        unread.style.gap = '5px';
-        unread.style.borderRadius =
-          '9px';
-        unread.style.background =
-          '#d93d47';
-        unread.style.color = 'white';
-        unread.style.fontSize = '13px';
-        unread.style.fontWeight =
-          '750';
-        unread.style.boxSizing =
-          'border-box';
-
+        unread.className='bff-unread';
         const count =
           document.createElement('span');
 
@@ -1733,54 +1608,15 @@ export default class Friends extends Screen {
         sentLabel.textContent =
           'Отправлено';
 
-        sentLabel.style.minHeight =
-          '34px';
-        sentLabel.style.padding =
-          '0 9px';
-        sentLabel.style.display =
-          'inline-flex';
-        sentLabel.style.alignItems =
-          'center';
-        sentLabel.style.justifyContent =
-          'center';
-        sentLabel.style.borderRadius =
-          '9px';
-        sentLabel.style.background =
-          'rgba(235,228,224,.72)';
-        sentLabel.style.border =
-          '1px solid rgba(90,75,70,.18)';
-        sentLabel.style.color =
-          '#514a46';
-        sentLabel.style.fontSize =
-          '12px';
-        sentLabel.style.fontWeight =
-          '700';
-        sentLabel.style.whiteSpace =
-          'nowrap';
-
+        sentLabel.className='bff-sent';
         actions.appendChild(
           sentLabel
         );
       }
 
       if(isIncomingRequest) {
-        const btnAcceptFriend =
-          createElement('button', {
-            text: 'Принять',
-            css: {
-              minHeight: '40px',
-              padding: '0 11px',
-              border:
-                '1px solid #557a2c',
-              borderRadius: '9px',
-              background: '#91b95f',
-              color: '#16200e',
-              fontSize: '14px',
-              fontWeight: '750'
-            },
-            appendTo: actions
-          });
-
+        const btnAcceptFriend=createElement('button',{text:'Принять',className:'bff-action bff-accept',appendTo:actions});
+        btnAcceptFriend.type='button';
         btnAcceptFriend.onclick =
           async() => {
             isClicked = true;
@@ -1849,25 +1685,8 @@ export default class Friends extends Screen {
       }
 
       if(!this.isSearch) {
-        const btnRemoveFriend =
-          createElement('button', {
-            css: {
-              width: '40px',
-              height: '40px',
-              padding: '0',
-              border:
-                '1px solid rgba(90,75,70,.28)',
-              borderRadius: '9px',
-              background:
-                'rgba(232,224,219,.72)',
-              color: '#423b38',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center'
-            },
-            appendTo: actions
-          });
-
+        const btnRemoveFriend=createElement('button',{className:'bff-action bff-remove',appendTo:actions});
+        btnRemoveFriend.type='button';
         btnRemoveFriend.title =
           isOutgoingRequest
             ? 'Отменить заявку'
@@ -1875,6 +1694,7 @@ export default class Friends extends Screen {
               ? 'Отклонить заявку'
               : 'Удалить из друзей';
 
+        btnRemoveFriend.setAttribute('aria-label',btnRemoveFriend.title);
         btnRemoveFriend.innerHTML = `
           <svg width="20" height="20"
                viewBox="0 0 24 24"
@@ -1976,6 +1796,11 @@ export default class Friends extends Screen {
       );
     }
 
+    if(displayData.length===0){
+      const empty=document.createElement('div');empty.className='bff-empty';
+      empty.textContent=this.isSearch?(this.searchValue.trim()?'Ничего не найдено':'Введите никнейм для поиска'):this.isRequests?'Пока нет заявок':'Список друзей пока пуст';
+      this.list.appendChild(empty);
+    }
     inputSearch?.focus();
   }
 }

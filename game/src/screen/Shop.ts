@@ -149,23 +149,25 @@ function openShopModal(
   const cleanup: Array<() => void> = [];
 
   const overlay = document.createElement("div");
-  overlay.style.position = "fixed";
+    overlay.className = "bsh-overlay";
+  overlay.style.position = "absolute";
   overlay.style.inset = "0";
-  overlay.style.background = "rgba(0,0,0,0.72)";
+  overlay.style.background = "rgba(25,19,17,0.64)";
   overlay.style.zIndex = "1000";
   overlay.style.display = "flex";
   overlay.style.alignItems = "center";
   overlay.style.justifyContent = "center";
-  overlay.style.padding = "18px";
+  overlay.style.padding = "13px";
   overlay.style.boxSizing = "border-box";
 
   const panel = document.createElement("div");
+    panel.className = "bsh-modal";
   panel.style.width = "100%";
   panel.style.maxWidth = "390px";
-  panel.style.maxHeight = "calc(100dvh - 90px)";
+  panel.style.maxHeight = "100%";
   panel.style.display = "flex";
   panel.style.flexDirection = "column";
-  panel.style.border = "2px solid #d93d47";
+  panel.style.border = "1px solid #b83b45";
   panel.style.borderRadius = "12px";
   panel.style.overflow = "hidden";
   panel.style.boxSizing = "border-box";
@@ -174,13 +176,14 @@ function openShopModal(
   overlay.appendChild(panel);
 
   const modalHeader = document.createElement("div");
-  modalHeader.style.minHeight = "58px";
-  modalHeader.style.background = "#d93d47";
+  modalHeader.style.minHeight = "48px";
+  modalHeader.classList.add("bfa-shop-modal-title");
+    modalHeader.style.background = "#c63b46";
   modalHeader.style.display = "grid";
-  modalHeader.style.gridTemplateColumns = "1fr 46px";
+  modalHeader.style.gridTemplateColumns = "minmax(0,1fr) 35px";
   modalHeader.style.alignItems = "center";
   modalHeader.style.gap = "8px";
-  modalHeader.style.padding = "0 8px 0 16px";
+  modalHeader.style.padding = "6px 7px 6px 10px";
   modalHeader.style.boxSizing = "border-box";
 
   panel.appendChild(modalHeader);
@@ -188,31 +191,32 @@ function openShopModal(
   const modalTitle = document.createElement("div");
   modalTitle.textContent = title;
   modalTitle.style.color = "white";
-  modalTitle.style.fontSize = "21px";
-  modalTitle.style.fontWeight = "400";
+  modalTitle.style.fontSize = "17px";
+  modalTitle.style.fontWeight = "700";
   modalTitle.style.textAlign = "center";
-  modalTitle.style.whiteSpace = "nowrap";
+  modalTitle.style.whiteSpace = "normal";
 
   modalHeader.appendChild(modalTitle);
 
   const closeButton = document.createElement("button");
   closeButton.textContent = "×";
-  closeButton.style.width = "40px";
-  closeButton.style.height = "40px";
+  closeButton.style.width = "33px";
+  closeButton.style.height = "33px";
   closeButton.style.padding = "0";
   closeButton.style.background = "transparent";
   closeButton.style.color = "white";
   closeButton.style.border = "1px solid rgba(80,0,0,0.65)";
   closeButton.style.borderRadius = "9px";
-  closeButton.style.fontSize = "34px";
+  closeButton.style.fontSize = "27px";
   closeButton.style.fontWeight = "300";
-  closeButton.style.lineHeight = "34px";
+  closeButton.style.lineHeight = "27px";
 
   modalHeader.appendChild(closeButton);
 
   const body = document.createElement("div");
-  body.style.background = "#c9c3c0";
-  body.style.padding = "18px";
+    body.className = "bsh-modal-body";
+  body.style.background = "#d6cec6";
+  body.style.padding = "12px";
   body.style.boxSizing = "border-box";
   body.style.overflowY = "auto";
   body.style.setProperty("-webkit-overflow-scrolling", "touch");
@@ -248,27 +252,26 @@ export default class Shop extends Screen {
 
     App.title = "Магазин";
 
-    this.element.style.height = "100dvh";
-    this.element.style.maxHeight = "100dvh";
+    this.element.style.height = "100%";
+    this.element.style.maxHeight = "100%";
     this.element.style.overflow = "hidden";
     this.element.style.display = "flex";
     this.element.style.flexDirection = "column";
 
-    (async () => {
-      this.element.style.background =
-        `url(${await getBackgroundImg("menu3")}) 0% 0% / cover`;
-    })();
+    this.element.id = 'bafia-shop';
+    
+    const shopStyle = document.createElement('style');shopStyle.textContent = '#bafia-shop{position:relative;box-sizing:border-box;color:#3c302c;text-align:left;font-family:Arial,sans-serif}\n#bafia-shop .bsh-header{position:relative;flex:0 0 auto;min-height:49px;display:flex;align-items:center;justify-content:center;padding:7px 43px;background:linear-gradient(180deg,#e04a54,#c4323e);color:#fff;border-bottom:1px solid #a52c36;box-sizing:border-box}\n#bafia-shop .bsh-header label{font-size:19px;font-weight:700;line-height:1.2;text-align:center;color:#fff;text-shadow:none}\n#bafia-shop .bsh-back{position:absolute;left:8px;top:50%;transform:translateY(-50%);height:34px;width:34px;padding:0;display:grid;place-items:center;background:#ffffff16;border:1px solid #ffffff55;border-radius:9px;box-shadow:none}\n#bafia-shop .bsh-content{min-height:0;scrollbar-width:thin;scrollbar-color:#a48e83 transparent;overscroll-behavior:contain}\n#bafia-shop .bsh-wallet{flex-wrap:wrap;gap:8px;border-bottom:1px solid #b7aaa0}\n#bafia-shop .bsh-balances{min-width:0;flex-wrap:wrap;justify-content:flex-end}\n#bafia-shop .bsh-balance{border:1px solid #b9a99b;box-sizing:border-box;font-variant-numeric:tabular-nums;white-space:nowrap}\n#bafia-shop .bsh-balance svg{display:block}\n#bafia-shop .bsh-list{width:100%;max-width:820px;margin:0 auto}\n#bafia-shop .bsh-card{min-width:0;border:1px solid #bcafa4;box-sizing:border-box;box-shadow:0 1px 2px #5436240e;overflow:hidden}\n#bafia-shop .bsh-vip{border-left:3px solid #aa8647}\n#bafia-shop .bsh-vip-top{flex-wrap:wrap}\n#bafia-shop .bsh-vip-title{color:#584330}\n#bafia-shop .bsh-coins{min-width:0}\n#bafia-shop .bsh-coin-card{display:flex;flex-direction:column;align-items:stretch}\n#bafia-shop .bsh-coin-description{flex:1;line-height:1.3;color:#65534b}\n#bafia-shop .bsh-decoration>div{min-width:0}\n#bafia-shop .bsh-decoration-title{line-height:1.2;overflow-wrap:anywhere}\n#bafia-shop .bsh-description{color:#65534b;overflow-wrap:anywhere}\n#bafia-shop .bsh-preview-area{max-width:100%;min-width:0}\n#bafia-shop .bsh-picker,#bafia-shop select{min-width:0;max-width:100%;box-sizing:border-box;text-align:left;font-family:inherit}\n#bafia-shop .bsh-picker>span:not(:last-child){min-width:0;overflow:hidden;text-overflow:ellipsis}\n#bafia-shop .bsh-buy,#bafia-shop .bsh-secondary{min-width:0;max-width:100%;box-sizing:border-box;box-shadow:none;cursor:pointer;font-family:inherit}\n#bafia-shop .bsh-buy svg{flex:none}\n#bafia-shop .bsh-buy:focus-visible,#bafia-shop .bsh-picker:focus-visible,#bafia-shop .bsh-secondary:focus-visible,#bafia-shop select:focus-visible{outline:2px solid #a63740;outline-offset:1px}\n#bafia-shop .bsh-modal{min-width:0;min-height:0}\n#bafia-shop .bsh-modal-body{min-height:0;scrollbar-width:thin;scrollbar-color:#a48e83 transparent;overscroll-behavior:contain}\n#bafia-shop .bsh-modal-body button{min-width:0;box-sizing:border-box;box-shadow:none}\n';this.element.appendChild(shopStyle);
 
     /* ================================
        ШАПКА
     ================================ */
 
     const header = document.createElement("div");
-    header.className = "header";
+    header.className = "bsh-header";
     this.element.appendChild(header);
 
     const back = document.createElement("button");
-    back.className = "back";
+    back.className = "bsh-back";back.setAttribute("aria-label","Назад");
     back.onclick = () => this.emit("back");
     header.appendChild(back);
 
@@ -288,18 +291,19 @@ export default class Shop extends Screen {
     ================================ */
 
     const content = document.createElement("div");
+    content.className = "bsh-content";
 
     content.style.flex = "1";
     content.style.overflowY = "auto";
     content.style.padding = "14px";
     content.style.boxSizing = "border-box";
-    content.style.color = "white";
+    content.style.color = "#65534b";
 
     this.element.appendChild(content);
 
     const loading = document.createElement("div");
     loading.textContent = "Загрузка магазина...";
-    loading.style.fontSize = "18px";
+    loading.style.fontSize = "18px";loading.style.color="#f0e5dc";
 
     content.appendChild(loading);
 
@@ -357,9 +361,10 @@ const goldItems =
 ================================ */
 
 const moneyHeader = document.createElement("div");
+    moneyHeader.className = "bsh-wallet";
 
-moneyHeader.style.background = "#d93d47";
-moneyHeader.style.padding = "14px 18px 16px";
+moneyHeader.style.background = "rgba(214,206,198,.88)";
+moneyHeader.style.padding = "9px 12px";
 moneyHeader.style.display = "flex";
 moneyHeader.style.alignItems = "center";
 moneyHeader.style.justifyContent = "space-between";
@@ -370,14 +375,15 @@ content.appendChild(moneyHeader);
 const moneyTitle = document.createElement("div");
 
 moneyTitle.textContent = "Ваши монеты";
-moneyTitle.style.color = "white";
-moneyTitle.style.fontSize = "22px";
+moneyTitle.style.color = "#65534b";
+moneyTitle.style.fontSize = "15px";
 moneyTitle.style.fontWeight = "bold";
 
 moneyHeader.appendChild(moneyTitle);
 
 
 const balances = document.createElement("div");
+    balances.className = "bsh-balances";
 
 balances.style.display = "flex";
 balances.style.gap = "8px";
@@ -388,15 +394,16 @@ moneyHeader.appendChild(balances);
 /* Золото */
 
 const goldBalance = document.createElement("div");
+    goldBalance.className = "bsh-balance";
 
 goldBalance.style.display = "flex";
 goldBalance.style.alignItems = "center";
 goldBalance.style.gap = "5px";
-goldBalance.style.background = "rgba(255,255,255,0.12)";
+goldBalance.style.background = "#e0d7cf";
 goldBalance.style.borderRadius = "9px";
-goldBalance.style.padding = "7px 9px";
-goldBalance.style.color = "white";
-goldBalance.style.fontSize = "18px";
+goldBalance.style.padding = "5px 8px";
+goldBalance.style.color = "#44352e";
+goldBalance.style.fontSize = "16px";
 goldBalance.style.fontWeight = "bold";
 
 balances.appendChild(goldBalance);
@@ -408,7 +415,7 @@ goldBalance.appendChild(goldText);
 const goldCoin = document.createElement("span");
 
 goldCoin.innerHTML = `
-<svg width="25" height="25" viewBox="0 0 32 32">
+<svg width="21" height="21" viewBox="0 0 32 32">
   <circle cx="16" cy="16" r="14"
           fill="#ffd438"
           stroke="#c99500"
@@ -426,15 +433,16 @@ goldBalance.appendChild(goldCoin);
 /* Серебро */
 
 const silverBalance = document.createElement("div");
+    silverBalance.className = "bsh-balance";
 
 silverBalance.style.display = "flex";
 silverBalance.style.alignItems = "center";
 silverBalance.style.gap = "5px";
-silverBalance.style.background = "rgba(255,255,255,0.12)";
+silverBalance.style.background = "#e0d7cf";
 silverBalance.style.borderRadius = "9px";
-silverBalance.style.padding = "7px 9px";
-silverBalance.style.color = "white";
-silverBalance.style.fontSize = "18px";
+silverBalance.style.padding = "5px 8px";
+silverBalance.style.color = "#44352e";
+silverBalance.style.fontSize = "16px";
 silverBalance.style.fontWeight = "bold";
 
 balances.appendChild(silverBalance);
@@ -446,7 +454,7 @@ silverBalance.appendChild(silverText);
 const silverCoin = document.createElement("span");
 
 silverCoin.innerHTML = `
-<svg width="25" height="25" viewBox="0 0 32 32">
+<svg width="21" height="21" viewBox="0 0 32 32">
   <circle cx="16" cy="16" r="14"
           fill="#dce4ee"
           stroke="#76879d"
@@ -466,11 +474,12 @@ silverBalance.appendChild(silverCoin);
 ================================ */
 
 const shopList = document.createElement("div");
+    shopList.className = "bsh-list";
 
 shopList.style.padding = "10px";
 shopList.style.display = "flex";
 shopList.style.flexDirection = "column";
-shopList.style.gap = "10px";
+shopList.style.gap = "8px";
 shopList.style.boxSizing = "border-box";
 
 content.appendChild(shopList);
@@ -739,7 +748,7 @@ const buyDecoration = (
       cancel.style.border =
         "1px solid #777";
       cancel.style.borderRadius = "9px";
-      cancel.style.background = "#ddd5d0";
+      cancel.style.background = "#cec5bd";
       cancel.style.fontSize = "17px";
 
       cancel.onclick = close;
@@ -752,10 +761,10 @@ const buyDecoration = (
 
       buy.textContent = "КУПИТЬ";
       buy.style.height = "46px";
-      buy.style.border =
-        "1px solid #555";
+      buy.style.border = "1px solid #a83a43";
       buy.style.borderRadius = "9px";
-      buy.style.background = "#d93d47";
+      buy.classList.add("bfa-primary");
+      buy.style.background = "#c63b46";
       buy.style.color = "white";
       buy.style.fontSize = "17px";
       buy.style.fontWeight = "bold";
@@ -852,16 +861,18 @@ const buyDecoration = (
 ================================ */
 
 const vipBlock = document.createElement("div");
+    vipBlock.className = "bsh-card bsh-vip";
 
-vipBlock.style.background = "rgba(210,198,190,0.90)";
+vipBlock.style.background = "rgba(224,217,210,.84)";
 vipBlock.style.borderRadius = "10px";
-vipBlock.style.padding = "14px";
+vipBlock.style.padding = "12px";
 vipBlock.style.boxSizing = "border-box";
 
 shopList.appendChild(vipBlock);
 
 
 const vipTop = document.createElement("div");
+    vipTop.className = "bsh-vip-top";
 
 vipTop.style.display = "flex";
 vipTop.style.alignItems = "center";
@@ -872,20 +883,21 @@ vipBlock.appendChild(vipTop);
 
 
 const vipTitle = document.createElement("div");
+    vipTitle.className = "bsh-vip-title";
 
 vipTitle.innerHTML = `👑 <b>VIP аккаунт</b>`;
-vipTitle.style.fontSize = "22px";
+vipTitle.style.fontSize = "20px";
 
 vipTop.appendChild(vipTitle);
 
 
 const vipSelect = document.createElement("select");
 
-vipSelect.style.height = "48px";
-vipSelect.style.border = "none";
+vipSelect.style.height = "42px";
+vipSelect.style.border = "1px solid #b5a79b";
 vipSelect.style.borderRadius = "9px";
-vipSelect.style.background = "rgba(230,220,215,0.8)";
-vipSelect.style.fontSize = "18px";
+vipSelect.style.background = "#cec5bd";
+vipSelect.style.fontSize = "15px";
 vipSelect.style.padding = "0 10px";
 
 vipTop.appendChild(vipSelect);
@@ -920,32 +932,35 @@ const vipBottom = document.createElement("div");
 vipBottom.style.display = "grid";
 vipBottom.style.gridTemplateColumns = "1fr 1fr";
 vipBottom.style.gap = "10px";
-vipBottom.style.marginTop = "14px";
+vipBottom.style.marginTop = "9px";
 
 vipBlock.appendChild(vipBottom);
 
 
 const vipInfo = document.createElement("button");
+    vipInfo.className = "bsh-secondary";
 
 vipInfo.textContent = "Подробнее";
-vipInfo.style.height = "48px";
-vipInfo.style.background = "#a6ba70";
-vipInfo.style.border = "1px solid #777";
+vipInfo.style.height = "42px";
+vipInfo.style.background = "#c9b68a";vipInfo.style.color = "#584330";
+vipInfo.style.border = "1px solid #a78d59";
 vipInfo.style.borderRadius = "9px";
-vipInfo.style.fontSize = "19px";
+vipInfo.style.fontSize = "16px";
 vipInfo.style.fontWeight = "bold";
 
 vipBottom.appendChild(vipInfo);
 
 
 const vipBuy = document.createElement("button");
+    vipBuy.className = "bsh-buy";
 
-vipBuy.style.height = "48px";
-vipBuy.style.background = "#d93d47";
+vipBuy.style.height = "42px";
+vipBuy.classList.add("bfa-primary");
+vipBuy.style.background = "#c63b46";
 vipBuy.style.color = "white";
-vipBuy.style.border = "1px solid #555";
+vipBuy.style.border = "1px solid #a83a43";
 vipBuy.style.borderRadius = "9px";
-vipBuy.style.fontSize = "19px";
+vipBuy.style.fontSize = "16px";
 vipBuy.style.fontWeight = "bold";
 
 vipBottom.appendChild(vipBuy);
@@ -978,9 +993,10 @@ updateVipPrice();
 ================================ */
 
 const coinsRow = document.createElement("div");
+    coinsRow.className = "bsh-coins";
 
 coinsRow.style.display = "grid";
-coinsRow.style.gridTemplateColumns = "1fr 1fr";
+coinsRow.style.gridTemplateColumns = "minmax(0,1fr) minmax(0,1fr)";
 coinsRow.style.gap = "10px";
 
 shopList.appendChild(coinsRow);
@@ -989,10 +1005,11 @@ shopList.appendChild(coinsRow);
 /* -------- Серебро -------- */
 
 const silverCard = document.createElement("div");
+    silverCard.className = "bsh-card bsh-coin-card";
 
-silverCard.style.background = "rgba(210,198,190,0.90)";
+silverCard.style.background = "rgba(224,217,210,.84)";
 silverCard.style.borderRadius = "10px";
-silverCard.style.padding = "12px 10px";
+silverCard.style.padding = "10px 8px";
 silverCard.style.textAlign = "center";
 
 coinsRow.appendChild(silverCard);
@@ -1003,7 +1020,7 @@ const silverCardTitle =
 silverCardTitle.textContent =
   "Серебряные монеты";
 
-silverCardTitle.style.fontSize = "19px";
+silverCardTitle.style.fontSize = "17px";
 silverCardTitle.style.fontWeight = "bold";
 
 silverCard.appendChild(silverCardTitle);
@@ -1013,7 +1030,7 @@ const silverBigIcon =
   document.createElement("div");
 
 silverBigIcon.innerHTML = `
-<svg width="70" height="70" viewBox="0 0 100 100">
+<svg width="57" height="57" viewBox="0 0 100 100">
   <circle cx="50" cy="50" r="43"
           fill="#dce4ee"
           stroke="#677a92"
@@ -1025,16 +1042,17 @@ silverBigIcon.innerHTML = `
 </svg>
 `;
 
-silverBigIcon.style.margin = "12px 0";
+silverBigIcon.style.margin = "7px 0";
 
 silverCard.appendChild(silverBigIcon);
 
 
 const silverDescription =
   document.createElement("div");
+    silverDescription.className = "bsh-coin-description";
 
-silverDescription.style.minHeight = "55px";
-silverDescription.style.fontSize = "16px";
+silverDescription.style.minHeight = "42px";
+silverDescription.style.fontSize = "14px";
 
 silverCard.appendChild(silverDescription);
 
@@ -1043,13 +1061,12 @@ const silverSelect =
   document.createElement("select");
 
 silverSelect.style.width = "100%";
-silverSelect.style.height = "45px";
-silverSelect.style.marginTop = "10px";
-silverSelect.style.border = "none";
+silverSelect.style.height = "42px";
+silverSelect.style.marginTop = "7px";
+silverSelect.style.border = "1px solid #b5a79b";
 silverSelect.style.borderRadius = "9px";
-silverSelect.style.background =
-  "rgba(230,220,215,0.8)";
-silverSelect.style.fontSize = "16px";
+silverSelect.style.background = "#cec5bd";
+silverSelect.style.fontSize = "15px";
 silverSelect.style.padding = "0 8px";
 
 silverCard.appendChild(silverSelect);
@@ -1071,15 +1088,17 @@ silverItems.forEach((item: any) => {
 
 const silverBuy =
   document.createElement("button");
+    silverBuy.className = "bsh-buy";
 
 silverBuy.style.width = "100%";
-silverBuy.style.height = "48px";
-silverBuy.style.marginTop = "10px";
-silverBuy.style.background = "#d93d47";
+silverBuy.style.height = "42px";
+silverBuy.style.marginTop = "7px";
+silverBuy.classList.add("bfa-primary");
+silverBuy.style.background = "#c63b46";
 silverBuy.style.color = "white";
-silverBuy.style.border = "1px solid #555";
+silverBuy.style.border = "1px solid #a83a43";
 silverBuy.style.borderRadius = "9px";
-silverBuy.style.fontSize = "18px";
+silverBuy.style.fontSize = "16px";
 silverBuy.style.fontWeight = "bold";
 
 silverCard.appendChild(silverBuy);
@@ -1111,10 +1130,11 @@ updateSilverItem();
 /* -------- Золото -------- */
 
 const goldCard = document.createElement("div");
+    goldCard.className = "bsh-card bsh-coin-card";
 
-goldCard.style.background = "rgba(210,198,190,0.90)";
+goldCard.style.background = "rgba(224,217,210,.84)";
 goldCard.style.borderRadius = "10px";
-goldCard.style.padding = "12px 10px";
+goldCard.style.padding = "10px 8px";
 goldCard.style.textAlign = "center";
 
 coinsRow.appendChild(goldCard);
@@ -1126,7 +1146,7 @@ const goldCardTitle =
 goldCardTitle.textContent =
   "Золотые монеты";
 
-goldCardTitle.style.fontSize = "19px";
+goldCardTitle.style.fontSize = "17px";
 goldCardTitle.style.fontWeight = "bold";
 
 goldCard.appendChild(goldCardTitle);
@@ -1136,7 +1156,7 @@ const goldBigIcon =
   document.createElement("div");
 
 goldBigIcon.innerHTML = `
-<svg width="70" height="70" viewBox="0 0 100 100">
+<svg width="57" height="57" viewBox="0 0 100 100">
   <circle cx="50" cy="50" r="43"
           fill="#ffd438"
           stroke="#c99500"
@@ -1148,16 +1168,17 @@ goldBigIcon.innerHTML = `
 </svg>
 `;
 
-goldBigIcon.style.margin = "12px 0";
+goldBigIcon.style.margin = "7px 0";
 
 goldCard.appendChild(goldBigIcon);
 
 
 const goldDescription =
   document.createElement("div");
+    goldDescription.className = "bsh-coin-description";
 
-goldDescription.style.minHeight = "55px";
-goldDescription.style.fontSize = "16px";
+goldDescription.style.minHeight = "42px";
+goldDescription.style.fontSize = "14px";
 
 goldCard.appendChild(goldDescription);
 
@@ -1166,13 +1187,12 @@ const goldSelect =
   document.createElement("select");
 
 goldSelect.style.width = "100%";
-goldSelect.style.height = "45px";
-goldSelect.style.marginTop = "10px";
-goldSelect.style.border = "none";
+goldSelect.style.height = "42px";
+goldSelect.style.marginTop = "7px";
+goldSelect.style.border = "1px solid #b5a79b";
 goldSelect.style.borderRadius = "9px";
-goldSelect.style.background =
-  "rgba(230,220,215,0.8)";
-goldSelect.style.fontSize = "16px";
+goldSelect.style.background = "#cec5bd";
+goldSelect.style.fontSize = "15px";
 goldSelect.style.padding = "0 8px";
 
 goldCard.appendChild(goldSelect);
@@ -1194,15 +1214,17 @@ goldItems.forEach((item: any) => {
 
 const goldBuy =
   document.createElement("button");
+    goldBuy.className = "bsh-buy";
 
 goldBuy.style.width = "100%";
-goldBuy.style.height = "48px";
-goldBuy.style.marginTop = "10px";
-goldBuy.style.background = "#d93d47";
+goldBuy.style.height = "42px";
+goldBuy.style.marginTop = "7px";
+goldBuy.classList.add("bfa-primary");
+goldBuy.style.background = "#c63b46";
 goldBuy.style.color = "white";
-goldBuy.style.border = "1px solid #555";
+goldBuy.style.border = "1px solid #a83a43";
 goldBuy.style.borderRadius = "9px";
-goldBuy.style.fontSize = "18px";
+goldBuy.style.fontSize = "16px";
 goldBuy.style.fontWeight = "bold";
 
 goldCard.appendChild(goldBuy);
@@ -1290,17 +1312,16 @@ if(usernameAnimationMarketItem) {
 
   const animationCard =
     document.createElement("div");
+    animationCard.className = "bsh-card bsh-decoration";
 
-  animationCard.style.background =
-    "rgba(210,198,190,0.90)";
+  animationCard.style.background = "rgba(224,217,210,.84)";
 
   animationCard.style.borderRadius = "10px";
-  animationCard.style.padding = "14px";
+  animationCard.style.padding = "11px";
   animationCard.style.boxSizing = "border-box";
   animationCard.style.display = "grid";
-  animationCard.style.gridTemplateColumns =
-    "1.05fr 1fr";
-  animationCard.style.gap = "14px";
+  animationCard.style.gridTemplateColumns = "minmax(0,1.05fr) minmax(0,1fr)";
+  animationCard.style.gap = "10px";
 
   shopList.appendChild(animationCard);
 
@@ -1319,11 +1340,12 @@ if(usernameAnimationMarketItem) {
 
   const animationTitle =
     document.createElement("div");
+    animationTitle.className = "bsh-decoration-title";
 
   animationTitle.textContent =
     "Анимация никнейма";
 
-  animationTitle.style.fontSize = "20px";
+  animationTitle.style.fontSize = "18px";
   animationTitle.style.fontWeight = "bold";
   animationTitle.style.textAlign = "center";
 
@@ -1332,14 +1354,15 @@ if(usernameAnimationMarketItem) {
 
   const animationDescription =
     document.createElement("div");
+    animationDescription.className = "bsh-description";
 
   animationDescription.textContent =
     "Добавляет анимацию к вашему никнейму";
 
-  animationDescription.style.fontSize = "17px";
+  animationDescription.style.fontSize = "14px";
   animationDescription.style.textAlign = "center";
-  animationDescription.style.marginTop = "22px";
-  animationDescription.style.lineHeight = "1.2";
+  animationDescription.style.marginTop = "8px";
+  animationDescription.style.lineHeight = "1.3";
 
   animationLeft.appendChild(animationDescription);
 
@@ -1349,10 +1372,8 @@ if(usernameAnimationMarketItem) {
 
   animationDivider.style.width = "100%";
   animationDivider.style.height = "1px";
-  animationDivider.style.background =
-    "rgba(255,255,255,0.35)";
-  animationDivider.style.margin =
-    "28px 0 16px";
+  animationDivider.style.background = "#c2b5ab";
+  animationDivider.style.margin = "12px 0 10px";
 
   animationLeft.appendChild(animationDivider);
 
@@ -1361,6 +1382,7 @@ if(usernameAnimationMarketItem) {
 
   const previewWrap =
     document.createElement("div");
+    previewWrap.className = "bsh-preview-area";
 
   /*
     Main preview must reproduce the real nickname-decoration geometry.
@@ -1396,7 +1418,7 @@ if(usernameAnimationMarketItem) {
 
   animationRight.style.display = "flex";
   animationRight.style.flexDirection = "column";
-  animationRight.style.gap = "10px";
+  animationRight.style.gap = "7px";
 
   animationCard.appendChild(animationRight);
 
@@ -1405,16 +1427,15 @@ if(usernameAnimationMarketItem) {
 
   function stylePickerButton(button: HTMLButtonElement) {
     button.style.width = "100%";
-    button.style.height = "45px";
-    button.style.border = "none";
+    button.style.height = "41px";
+    button.style.border = "1px solid #b5a79b";
     button.style.borderRadius = "9px";
-    button.style.background =
-      "rgba(230,220,215,0.8)";
+    button.style.background = "#cec5bd";
     button.style.color = "#111";
     button.style.padding = "4px 10px";
     button.style.boxSizing = "border-box";
     button.style.display = "grid";
-    button.style.gridTemplateColumns = "1fr 18px";
+    button.style.gridTemplateColumns = "minmax(0,1fr) 18px";
     button.style.alignItems = "center";
     button.style.gap = "6px";
     button.style.cursor = "pointer";
@@ -1425,6 +1446,7 @@ if(usernameAnimationMarketItem) {
 
   const animationPicker =
     document.createElement("button");
+    animationPicker.className = "bsh-picker";
 
   stylePickerButton(animationPicker);
   animationRight.appendChild(animationPicker);
@@ -1436,8 +1458,7 @@ if(usernameAnimationMarketItem) {
   animationPickerPreview.style.height = "35px";
   animationPickerPreview.style.overflow = "hidden";
   animationPickerPreview.style.borderRadius = "7px";
-  animationPickerPreview.style.background =
-    "rgba(255,255,255,0.28)";
+  animationPickerPreview.style.background = "#bdb1a6";
 
   animationPicker.appendChild(animationPickerPreview);
 
@@ -1455,6 +1476,7 @@ if(usernameAnimationMarketItem) {
 
   const colorPicker =
     document.createElement("button");
+    colorPicker.className = "bsh-picker";
 
   stylePickerButton(colorPicker);
   animationRight.appendChild(colorPicker);
@@ -1484,9 +1506,10 @@ if(usernameAnimationMarketItem) {
 
   const tariffPicker =
     document.createElement("button");
+    tariffPicker.className = "bsh-picker";
 
   stylePickerButton(tariffPicker);
-  tariffPicker.style.fontSize = "17px";
+  tariffPicker.style.fontSize = "15px";
 
   animationRight.appendChild(tariffPicker);
 
@@ -1512,15 +1535,17 @@ if(usernameAnimationMarketItem) {
 
   const animationBuy =
     document.createElement("button");
+    animationBuy.className = "bsh-buy";
 
   animationBuy.style.width = "100%";
-  animationBuy.style.height = "48px";
-  animationBuy.style.marginTop = "8px";
-  animationBuy.style.background = "#d93d47";
+  animationBuy.style.height = "42px";
+  animationBuy.style.marginTop = "4px";
+  animationBuy.classList.add("bfa-primary");
+  animationBuy.style.background = "#c63b46";
   animationBuy.style.color = "white";
-  animationBuy.style.border = "1px solid #555";
+  animationBuy.style.border = "1px solid #a83a43";
   animationBuy.style.borderRadius = "9px";
-  animationBuy.style.fontSize = "19px";
+  animationBuy.style.fontSize = "17px";
   animationBuy.style.fontWeight = "bold";
   animationBuy.style.display = "flex";
   animationBuy.style.alignItems = "center";
@@ -1698,11 +1723,11 @@ if(usernameAnimationMarketItem) {
             cell.style.overflow = "hidden";
             cell.style.borderRadius = "8px";
             cell.style.background =
-              "rgba(255,255,255,0.35)";
+              "#c1b6ac";
             cell.style.boxSizing = "border-box";
             cell.style.border =
               parameterId === selectedFileId
-                ? "2px solid #d93d47"
+                ? "2px solid var(--bafia-button-border,#d93d47)"
                 : "2px solid transparent";
 
             body.appendChild(cell);
@@ -1776,7 +1801,7 @@ if(usernameAnimationMarketItem) {
             cell.style.boxSizing = "border-box";
             cell.style.border =
               parameterId === selectedColorId
-                ? "2px solid #d93d47"
+                ? "2px solid var(--bafia-button-border,#d93d47)"
                 : "2px solid transparent";
 
             body.appendChild(cell);
@@ -1829,14 +1854,14 @@ if(usernameAnimationMarketItem) {
             row.style.gap = "10px";
             row.style.padding = "8px 12px";
             row.style.background =
-              "rgba(245,238,234,0.78)";
+              "#e0d9d2";
             row.style.color = "#111";
             row.style.borderRadius = "8px";
             row.style.boxSizing = "border-box";
             row.style.border =
               `${offer.moid}` ===
               selectedOfferId
-                ? "2px solid #d93d47"
+                ? "2px solid var(--bafia-button-border,#d93d47)"
                 : "2px solid transparent";
 
             body.appendChild(row);
@@ -1953,16 +1978,15 @@ if(usernameBackgroundMarketItem) {
 
   const backgroundCard =
     document.createElement("div");
+    backgroundCard.className = "bsh-card bsh-decoration";
 
-  backgroundCard.style.background =
-    "rgba(210,198,190,0.90)";
+  backgroundCard.style.background = "rgba(224,217,210,.84)";
   backgroundCard.style.borderRadius = "10px";
-  backgroundCard.style.padding = "14px";
+  backgroundCard.style.padding = "11px";
   backgroundCard.style.boxSizing = "border-box";
   backgroundCard.style.display = "grid";
-  backgroundCard.style.gridTemplateColumns =
-    "1.05fr 1fr";
-  backgroundCard.style.gap = "14px";
+  backgroundCard.style.gridTemplateColumns = "minmax(0,1.05fr) minmax(0,1fr)";
+  backgroundCard.style.gap = "10px";
 
   shopList.appendChild(backgroundCard);
 
@@ -1981,10 +2005,11 @@ if(usernameBackgroundMarketItem) {
 
   const backgroundTitle =
     document.createElement("div");
+    backgroundTitle.className = "bsh-decoration-title";
 
   backgroundTitle.textContent =
     "Фон никнейма";
-  backgroundTitle.style.fontSize = "20px";
+  backgroundTitle.style.fontSize = "18px";
   backgroundTitle.style.fontWeight = "bold";
   backgroundTitle.style.textAlign = "center";
 
@@ -1993,13 +2018,14 @@ if(usernameBackgroundMarketItem) {
 
   const backgroundDescription =
     document.createElement("div");
+    backgroundDescription.className = "bsh-description";
 
   backgroundDescription.textContent =
     "Добавляет фон к вашему никнейму";
-  backgroundDescription.style.fontSize = "17px";
+  backgroundDescription.style.fontSize = "14px";
   backgroundDescription.style.textAlign = "center";
-  backgroundDescription.style.marginTop = "22px";
-  backgroundDescription.style.lineHeight = "1.2";
+  backgroundDescription.style.marginTop = "8px";
+  backgroundDescription.style.lineHeight = "1.3";
 
   backgroundLeft.appendChild(backgroundDescription);
 
@@ -2009,16 +2035,15 @@ if(usernameBackgroundMarketItem) {
 
   backgroundDivider.style.width = "100%";
   backgroundDivider.style.height = "1px";
-  backgroundDivider.style.background =
-    "rgba(255,255,255,0.35)";
-  backgroundDivider.style.margin =
-    "28px 0 16px";
+  backgroundDivider.style.background = "#c2b5ab";
+  backgroundDivider.style.margin = "12px 0 10px";
 
   backgroundLeft.appendChild(backgroundDivider);
 
 
   const backgroundPreview =
     document.createElement("div");
+    backgroundPreview.className = "bsh-preview-area";
 
   backgroundPreview.textContent =
     App.user.username || "Никнейм";
@@ -2046,24 +2071,22 @@ if(usernameBackgroundMarketItem) {
 
   backgroundRight.style.display = "flex";
   backgroundRight.style.flexDirection = "column";
-  backgroundRight.style.gap = "10px";
+  backgroundRight.style.gap = "7px";
 
   backgroundCard.appendChild(backgroundRight);
 
 
   function styleBackgroundPickerButton(button: HTMLButtonElement) {
     button.style.width = "100%";
-    button.style.height = "45px";
-    button.style.border = "none";
+    button.style.height = "41px";
+    button.style.border = "1px solid #b5a79b";
     button.style.borderRadius = "9px";
-    button.style.background =
-      "rgba(230,220,215,0.8)";
+    button.style.background = "#cec5bd";
     button.style.color = "#111";
     button.style.padding = "4px 10px";
     button.style.boxSizing = "border-box";
     button.style.display = "grid";
-    button.style.gridTemplateColumns =
-      "1fr 18px";
+    button.style.gridTemplateColumns = "minmax(0,1fr) 18px";
     button.style.alignItems = "center";
     button.style.gap = "6px";
     button.style.cursor = "pointer";
@@ -2074,6 +2097,7 @@ if(usernameBackgroundMarketItem) {
 
   const backgroundColorPicker =
     document.createElement("button");
+    backgroundColorPicker.className = "bsh-picker";
 
   styleBackgroundPickerButton(
     backgroundColorPicker
@@ -2114,11 +2138,12 @@ if(usernameBackgroundMarketItem) {
 
   const backgroundTariffPicker =
     document.createElement("button");
+    backgroundTariffPicker.className = "bsh-picker";
 
   styleBackgroundPickerButton(
     backgroundTariffPicker
   );
-  backgroundTariffPicker.style.fontSize = "17px";
+  backgroundTariffPicker.style.fontSize = "15px";
 
   backgroundRight.appendChild(
     backgroundTariffPicker
@@ -2152,15 +2177,17 @@ if(usernameBackgroundMarketItem) {
 
   const backgroundBuy =
     document.createElement("button");
+    backgroundBuy.className = "bsh-buy";
 
   backgroundBuy.style.width = "100%";
-  backgroundBuy.style.height = "48px";
-  backgroundBuy.style.marginTop = "8px";
-  backgroundBuy.style.background = "#d93d47";
+  backgroundBuy.style.height = "42px";
+  backgroundBuy.style.marginTop = "4px";
+  backgroundBuy.classList.add("bfa-primary");
+  backgroundBuy.style.background = "#c63b46";
   backgroundBuy.style.color = "white";
-  backgroundBuy.style.border = "1px solid #555";
+  backgroundBuy.style.border = "1px solid #a83a43";
   backgroundBuy.style.borderRadius = "9px";
-  backgroundBuy.style.fontSize = "19px";
+  backgroundBuy.style.fontSize = "17px";
   backgroundBuy.style.fontWeight = "bold";
   backgroundBuy.style.display = "flex";
   backgroundBuy.style.alignItems = "center";
@@ -2266,7 +2293,7 @@ if(usernameBackgroundMarketItem) {
             cell.style.boxSizing = "border-box";
             cell.style.border =
               parameterId === selectedColorId
-                ? "2px solid #d93d47"
+                ? "2px solid var(--bafia-button-border,#d93d47)"
                 : "2px solid transparent";
 
             body.appendChild(cell);
@@ -2317,13 +2344,13 @@ if(usernameBackgroundMarketItem) {
             row.style.gap = "10px";
             row.style.padding = "8px 12px";
             row.style.background =
-              "rgba(245,238,234,0.78)";
+              "#e0d9d2";
             row.style.color = "#111";
             row.style.borderRadius = "8px";
             row.style.boxSizing = "border-box";
             row.style.border =
               `${offer.moid}` === selectedOfferId
-                ? "2px solid #d93d47"
+                ? "2px solid var(--bafia-button-border,#d93d47)"
                 : "2px solid transparent";
 
             body.appendChild(row);
@@ -2433,16 +2460,15 @@ if(usernameShadowMarketItem) {
 
   const shadowCard =
     document.createElement("div");
+    shadowCard.className = "bsh-card bsh-decoration";
 
-  shadowCard.style.background =
-    "rgba(210,198,190,0.90)";
+  shadowCard.style.background = "rgba(224,217,210,.84)";
   shadowCard.style.borderRadius = "10px";
-  shadowCard.style.padding = "14px";
+  shadowCard.style.padding = "11px";
   shadowCard.style.boxSizing = "border-box";
   shadowCard.style.display = "grid";
-  shadowCard.style.gridTemplateColumns =
-    "1.05fr 1fr";
-  shadowCard.style.gap = "14px";
+  shadowCard.style.gridTemplateColumns = "minmax(0,1.05fr) minmax(0,1fr)";
+  shadowCard.style.gap = "10px";
 
   shopList.appendChild(shadowCard);
 
@@ -2461,10 +2487,11 @@ if(usernameShadowMarketItem) {
 
   const shadowTitle =
     document.createElement("div");
+    shadowTitle.className = "bsh-decoration-title";
 
   shadowTitle.textContent =
     "Тень никнейма";
-  shadowTitle.style.fontSize = "20px";
+  shadowTitle.style.fontSize = "18px";
   shadowTitle.style.fontWeight = "bold";
   shadowTitle.style.textAlign = "center";
 
@@ -2473,13 +2500,14 @@ if(usernameShadowMarketItem) {
 
   const shadowDescription =
     document.createElement("div");
+    shadowDescription.className = "bsh-description";
 
   shadowDescription.textContent =
     "Добавляет тень вокруг вашего никнейма";
-  shadowDescription.style.fontSize = "17px";
+  shadowDescription.style.fontSize = "14px";
   shadowDescription.style.textAlign = "center";
-  shadowDescription.style.marginTop = "22px";
-  shadowDescription.style.lineHeight = "1.2";
+  shadowDescription.style.marginTop = "8px";
+  shadowDescription.style.lineHeight = "1.3";
 
   shadowLeft.appendChild(shadowDescription);
 
@@ -2489,10 +2517,8 @@ if(usernameShadowMarketItem) {
 
   shadowDivider.style.width = "100%";
   shadowDivider.style.height = "1px";
-  shadowDivider.style.background =
-    "rgba(255,255,255,0.35)";
-  shadowDivider.style.margin =
-    "28px 0 16px";
+  shadowDivider.style.background = "#c2b5ab";
+  shadowDivider.style.margin = "12px 0 10px";
 
   shadowLeft.appendChild(shadowDivider);
 
@@ -2501,6 +2527,7 @@ if(usernameShadowMarketItem) {
 
   const shadowPreview =
     document.createElement("div");
+    shadowPreview.className = "bsh-preview-area";
 
   shadowPreview.textContent =
     App.user.username || "Никнейм";
@@ -2527,7 +2554,7 @@ if(usernameShadowMarketItem) {
 
   shadowRight.style.display = "flex";
   shadowRight.style.flexDirection = "column";
-  shadowRight.style.gap = "10px";
+  shadowRight.style.gap = "7px";
 
   shadowCard.appendChild(shadowRight);
 
@@ -2536,17 +2563,18 @@ if(usernameShadowMarketItem) {
 
   const shadowColorPicker =
     document.createElement("button");
+    shadowColorPicker.className = "bsh-picker";
 
   shadowColorPicker.style.width = "100%";
-  shadowColorPicker.style.height = "45px";
-  shadowColorPicker.style.border = "none";
+  shadowColorPicker.style.height = "41px";
+  shadowColorPicker.style.border = "1px solid #b5a79b";
   shadowColorPicker.style.borderRadius = "9px";
-  shadowColorPicker.style.background = "rgba(230,220,215,0.8)";
+  shadowColorPicker.style.background = "#cec5bd";
   shadowColorPicker.style.color = "#111";
   shadowColorPicker.style.padding = "4px 10px";
   shadowColorPicker.style.boxSizing = "border-box";
   shadowColorPicker.style.display = "grid";
-  shadowColorPicker.style.gridTemplateColumns = "1fr 18px";
+  shadowColorPicker.style.gridTemplateColumns = "minmax(0,1fr) 18px";
   shadowColorPicker.style.alignItems = "center";
   shadowColorPicker.style.gap = "6px";
   shadowColorPicker.style.cursor = "pointer";
@@ -2580,21 +2608,22 @@ if(usernameShadowMarketItem) {
 
   const shadowTariffPicker =
     document.createElement("button");
+    shadowTariffPicker.className = "bsh-picker";
 
   shadowTariffPicker.style.width = "100%";
-  shadowTariffPicker.style.height = "45px";
-  shadowTariffPicker.style.border = "none";
+  shadowTariffPicker.style.height = "41px";
+  shadowTariffPicker.style.border = "1px solid #b5a79b";
   shadowTariffPicker.style.borderRadius = "9px";
-  shadowTariffPicker.style.background = "rgba(230,220,215,0.8)";
+  shadowTariffPicker.style.background = "#cec5bd";
   shadowTariffPicker.style.color = "#111";
   shadowTariffPicker.style.padding = "4px 10px";
   shadowTariffPicker.style.boxSizing = "border-box";
   shadowTariffPicker.style.display = "grid";
-  shadowTariffPicker.style.gridTemplateColumns = "1fr 18px";
+  shadowTariffPicker.style.gridTemplateColumns = "minmax(0,1fr) 18px";
   shadowTariffPicker.style.alignItems = "center";
   shadowTariffPicker.style.gap = "6px";
   shadowTariffPicker.style.cursor = "pointer";
-  shadowTariffPicker.style.fontSize = "17px";
+  shadowTariffPicker.style.fontSize = "15px";
 
   shadowRight.appendChild(shadowTariffPicker);
 
@@ -2622,15 +2651,17 @@ if(usernameShadowMarketItem) {
 
   const shadowBuy =
     document.createElement("button");
+    shadowBuy.className = "bsh-buy";
 
   shadowBuy.style.width = "100%";
-  shadowBuy.style.height = "48px";
-  shadowBuy.style.marginTop = "8px";
-  shadowBuy.style.background = "#d93d47";
+  shadowBuy.style.height = "42px";
+  shadowBuy.style.marginTop = "4px";
+  shadowBuy.classList.add("bfa-primary");
+  shadowBuy.style.background = "#c63b46";
   shadowBuy.style.color = "white";
-  shadowBuy.style.border = "1px solid #555";
+  shadowBuy.style.border = "1px solid #a83a43";
   shadowBuy.style.borderRadius = "9px";
-  shadowBuy.style.fontSize = "19px";
+  shadowBuy.style.fontSize = "17px";
   shadowBuy.style.fontWeight = "bold";
   shadowBuy.style.display = "flex";
   shadowBuy.style.alignItems = "center";
@@ -2747,7 +2778,7 @@ if(usernameShadowMarketItem) {
             cell.style.border =
               parameterId ===
               shadowSelectedColorId
-                ? "2px solid #d93d47"
+                ? "2px solid var(--bafia-button-border,#d93d47)"
                 : "2px solid transparent";
 
             body.appendChild(cell);
@@ -2799,14 +2830,14 @@ if(usernameShadowMarketItem) {
             row.style.gap = "10px";
             row.style.padding = "8px 12px";
             row.style.background =
-              "rgba(245,238,234,0.78)";
+              "#e0d9d2";
             row.style.color = "#111";
             row.style.borderRadius = "8px";
             row.style.boxSizing = "border-box";
             row.style.border =
               `${offer.moid}` ===
               shadowSelectedOfferId
-                ? "2px solid #d93d47"
+                ? "2px solid var(--bafia-button-border,#d93d47)"
                 : "2px solid transparent";
 
             body.appendChild(row);
@@ -2920,16 +2951,15 @@ if(photoBorderMarketItem) {
 
   const photoBorderCard =
     document.createElement("div");
+    photoBorderCard.className = "bsh-card bsh-decoration";
 
-  photoBorderCard.style.background =
-    "rgba(210,198,190,0.90)";
+  photoBorderCard.style.background = "rgba(224,217,210,.84)";
   photoBorderCard.style.borderRadius = "10px";
-  photoBorderCard.style.padding = "14px";
+  photoBorderCard.style.padding = "11px";
   photoBorderCard.style.boxSizing = "border-box";
   photoBorderCard.style.display = "grid";
-  photoBorderCard.style.gridTemplateColumns =
-    "1.05fr 1fr";
-  photoBorderCard.style.gap = "14px";
+  photoBorderCard.style.gridTemplateColumns = "minmax(0,1.05fr) minmax(0,1fr)";
+  photoBorderCard.style.gap = "10px";
 
   shopList.appendChild(photoBorderCard);
 
@@ -2948,10 +2978,11 @@ if(photoBorderMarketItem) {
 
   const photoBorderTitle =
     document.createElement("div");
+    photoBorderTitle.className = "bsh-decoration-title";
 
   photoBorderTitle.textContent =
     "Рамка фотографии";
-  photoBorderTitle.style.fontSize = "20px";
+  photoBorderTitle.style.fontSize = "18px";
   photoBorderTitle.style.fontWeight = "bold";
   photoBorderTitle.style.textAlign = "center";
 
@@ -2960,13 +2991,14 @@ if(photoBorderMarketItem) {
 
   const photoBorderDescription =
     document.createElement("div");
+    photoBorderDescription.className = "bsh-description";
 
   photoBorderDescription.textContent =
     "Добавляет цвет к рамке фотографии";
-  photoBorderDescription.style.fontSize = "17px";
+  photoBorderDescription.style.fontSize = "14px";
   photoBorderDescription.style.textAlign = "center";
-  photoBorderDescription.style.marginTop = "10px";
-  photoBorderDescription.style.lineHeight = "1.2";
+  photoBorderDescription.style.marginTop = "8px";
+  photoBorderDescription.style.lineHeight = "1.3";
 
   photoBorderLeft.appendChild(photoBorderDescription);
 
@@ -2976,10 +3008,8 @@ if(photoBorderMarketItem) {
 
   photoBorderDivider.style.width = "100%";
   photoBorderDivider.style.height = "1px";
-  photoBorderDivider.style.background =
-    "rgba(255,255,255,0.35)";
-  photoBorderDivider.style.margin =
-    "14px 0 12px";
+  photoBorderDivider.style.background = "#c2b5ab";
+  photoBorderDivider.style.margin = "12px 0 10px";
 
   photoBorderLeft.appendChild(photoBorderDivider);
 
@@ -2988,6 +3018,7 @@ if(photoBorderMarketItem) {
 
   const photoBorderPreviewWrap =
     document.createElement("div");
+    photoBorderPreviewWrap.className = "bsh-preview-area";
 
   photoBorderPreviewWrap.style.width = "76px";
   photoBorderPreviewWrap.style.height = "76px";
@@ -3035,7 +3066,7 @@ if(photoBorderMarketItem) {
 
   photoBorderRight.style.display = "flex";
   photoBorderRight.style.flexDirection = "column";
-  photoBorderRight.style.gap = "10px";
+  photoBorderRight.style.gap = "7px";
 
   photoBorderCard.appendChild(photoBorderRight);
 
@@ -3044,19 +3075,18 @@ if(photoBorderMarketItem) {
 
   const photoBorderColorPicker =
     document.createElement("button");
+    photoBorderColorPicker.className = "bsh-picker";
 
   photoBorderColorPicker.style.width = "100%";
-  photoBorderColorPicker.style.height = "45px";
-  photoBorderColorPicker.style.border = "none";
+  photoBorderColorPicker.style.height = "41px";
+  photoBorderColorPicker.style.border = "1px solid #b5a79b";
   photoBorderColorPicker.style.borderRadius = "9px";
-  photoBorderColorPicker.style.background =
-    "rgba(230,220,215,0.8)";
+  photoBorderColorPicker.style.background = "#cec5bd";
   photoBorderColorPicker.style.color = "#111";
   photoBorderColorPicker.style.padding = "4px 10px";
   photoBorderColorPicker.style.boxSizing = "border-box";
   photoBorderColorPicker.style.display = "grid";
-  photoBorderColorPicker.style.gridTemplateColumns =
-    "1fr 18px";
+  photoBorderColorPicker.style.gridTemplateColumns = "minmax(0,1fr) 18px";
   photoBorderColorPicker.style.alignItems = "center";
   photoBorderColorPicker.style.gap = "6px";
   photoBorderColorPicker.style.cursor = "pointer";
@@ -3090,23 +3120,22 @@ if(photoBorderMarketItem) {
 
   const photoBorderTariffPicker =
     document.createElement("button");
+    photoBorderTariffPicker.className = "bsh-picker";
 
   photoBorderTariffPicker.style.width = "100%";
-  photoBorderTariffPicker.style.height = "45px";
-  photoBorderTariffPicker.style.border = "none";
+  photoBorderTariffPicker.style.height = "41px";
+  photoBorderTariffPicker.style.border = "1px solid #b5a79b";
   photoBorderTariffPicker.style.borderRadius = "9px";
-  photoBorderTariffPicker.style.background =
-    "rgba(230,220,215,0.8)";
+  photoBorderTariffPicker.style.background = "#cec5bd";
   photoBorderTariffPicker.style.color = "#111";
   photoBorderTariffPicker.style.padding = "4px 10px";
   photoBorderTariffPicker.style.boxSizing = "border-box";
   photoBorderTariffPicker.style.display = "grid";
-  photoBorderTariffPicker.style.gridTemplateColumns =
-    "1fr 18px";
+  photoBorderTariffPicker.style.gridTemplateColumns = "minmax(0,1fr) 18px";
   photoBorderTariffPicker.style.alignItems = "center";
   photoBorderTariffPicker.style.gap = "6px";
   photoBorderTariffPicker.style.cursor = "pointer";
-  photoBorderTariffPicker.style.fontSize = "17px";
+  photoBorderTariffPicker.style.fontSize = "15px";
 
   photoBorderRight.appendChild(photoBorderTariffPicker);
 
@@ -3134,15 +3163,17 @@ if(photoBorderMarketItem) {
 
   const photoBorderBuy =
     document.createElement("button");
+    photoBorderBuy.className = "bsh-buy";
 
   photoBorderBuy.style.width = "100%";
-  photoBorderBuy.style.height = "48px";
-  photoBorderBuy.style.marginTop = "8px";
-  photoBorderBuy.style.background = "#d93d47";
+  photoBorderBuy.style.height = "42px";
+  photoBorderBuy.style.marginTop = "4px";
+  photoBorderBuy.classList.add("bfa-primary");
+  photoBorderBuy.style.background = "#c63b46";
   photoBorderBuy.style.color = "white";
-  photoBorderBuy.style.border = "1px solid #555";
+  photoBorderBuy.style.border = "1px solid #a83a43";
   photoBorderBuy.style.borderRadius = "9px";
-  photoBorderBuy.style.fontSize = "19px";
+  photoBorderBuy.style.fontSize = "17px";
   photoBorderBuy.style.fontWeight = "bold";
   photoBorderBuy.style.display = "flex";
   photoBorderBuy.style.alignItems = "center";
@@ -3254,7 +3285,7 @@ if(photoBorderMarketItem) {
             cell.style.border =
               parameterId ===
               photoBorderSelectedColorId
-                ? "2px solid #d93d47"
+                ? "2px solid var(--bafia-button-border,#d93d47)"
                 : "2px solid transparent";
 
             body.appendChild(cell);
@@ -3305,14 +3336,14 @@ if(photoBorderMarketItem) {
             row.style.gap = "10px";
             row.style.padding = "8px 12px";
             row.style.background =
-              "rgba(245,238,234,0.78)";
+              "#e0d9d2";
             row.style.color = "#111";
             row.style.borderRadius = "8px";
             row.style.boxSizing = "border-box";
             row.style.border =
               `${offer.moid}` ===
               photoBorderSelectedOfferId
-                ? "2px solid #d93d47"
+                ? "2px solid var(--bafia-button-border,#d93d47)"
                 : "2px solid transparent";
 
             body.appendChild(row);

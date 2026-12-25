@@ -5,7 +5,7 @@ import { isIOS, isMobile } from "../../../core/src/utils/mobile";
 import { getZoom } from "../../../core/src/utils/utils";
 import App from "../App";
 import { Role } from "../enums";
-import { getBackgroundImg, getRoleImg, getTexture } from "../utils/Resources";
+import { getRoleImg, getTexture } from "../utils/Resources";
 import Room from "./Room";
 import Rooms from "./Rooms";
 import Screen from "./Screen";
@@ -42,12 +42,54 @@ export default class RoomCreation extends Screen {
     this.element.style.overflow = 'hidden';
     this.element.style.boxSizing = 'border-box';
     this.element.style.transformOrigin = 'top left';
+    this.element.id='bafia-room-create';
+    const visualStyle=document.createElement('style');visualStyle.textContent=`#bafia-room-create{color:#32292a;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
+#bafia-room-create .bfc-header{display:flex;align-items:center;gap:10px;min-height:48px;height:auto;padding:5px 12px;box-sizing:border-box;background:linear-gradient(105deg,#c73b44,#a92a34);border-bottom:1px solid #973039;color:#fff5ef}
+#bafia-room-create .bfc-header .back{display:grid;place-items:center;width:40px;height:40px;min-height:40px;padding:0;margin:0;flex:0 0 40px;border:1px solid #ec8d8e75;border-radius:10px;background:#9c26346b;box-shadow:none;cursor:pointer;touch-action:manipulation}
+#bafia-room-create .bfc-header .back:enabled:hover,#bafia-room-create .bfc-header .back:enabled:active{background:#90232ec9;transform:none}
+#bafia-room-create .bfc-header label{min-width:0;flex:1;font-size:18px;line-height:1.15;font-weight:750;color:#fff5ef;margin:0}
+#bafia-room-create .bfc-form{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:8px;padding:9px 10px;flex:1 1 auto;min-height:0;overflow-x:hidden;overflow-y:auto;box-sizing:border-box;background:transparent;scrollbar-width:thin;scrollbar-color:#ac9c96 #3b3939;overscroll-behavior:contain}
+#bafia-room-create .bfc-card{width:min(100%,560px);box-sizing:border-box;border:1px solid #d3bfb6;border-radius:11px;background:rgba(224,215,208,.86);padding:10px;flex:none;display:flex;flex-direction:column;gap:7px}
+#bafia-room-create .bfc-heading{margin:0;font-size:15px;color:#513238;font-weight:750;line-height:1.2;display:flex;align-items:center;gap:6px}
+#bafia-room-create .bfc-heading:before{content:'';display:block;width:3px;height:14px;border-radius:2px;background:#c23b47}
+#bafia-room-create .bfc-label{display:block;font-size:12px;font-weight:650;color:#685254;line-height:1.25}
+#bafia-room-create .bfc-card input.bfc-field{display:block;width:100%;box-sizing:border-box;height:40px;min-height:40px;margin:0;padding:0 11px;font-size:16px;color:#342a2b;border:1px solid #d1bdb3;border-radius:9px;background:#e5ded7;outline:none}
+#bafia-room-create .bfc-card input.bfc-field:focus{border-color:#c15360;box-shadow:0 0 0 1px #d4a1a6}
+#bafia-room-create .bfc-card input.bfc-field::placeholder{color:#93827b}
+#bafia-room-create .bfc-fields{display:grid;gap:6px}
+#bafia-room-create .bfc-metric-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+#bafia-room-create .bfc-step{display:flex;flex-direction:column;min-width:0;gap:4px}
+#bafia-room-create .bfc-stepper{display:grid;grid-template-columns:32px minmax(0,1fr) 32px;gap:2px;min-width:0;box-sizing:border-box;padding:3px;border:1px solid #d1bdb3;border-radius:9px;background:#dfd7d0;align-items:center}
+#bafia-room-create button.bfc-step-btn{display:grid;place-items:center;width:32px;height:34px;padding:0;margin:0;border:1px solid #dfc9bf;background:#ecdcd4;color:#812e3b;border-radius:7px;box-shadow:none;font-size:22px;font-weight:650;line-height:1;cursor:pointer;touch-action:manipulation}
+#bafia-room-create button.bfc-step-btn:enabled:hover,#bafia-room-create button.bfc-step-btn:enabled:active{background:#dfc1bc;transform:none}
+#bafia-room-create button.bfc-step-btn:disabled{background:#f4efea;color:#b6a8a2;border-color:#eaded4;cursor:default}
+#bafia-room-create select.bfc-value{width:100%;min-width:0;height:34px;box-sizing:border-box;border:0;border-radius:5px;background:#dfd7d0;color:#533039;font:700 16px/1 Arial,sans-serif;text-align:center;text-align-last:center;padding:0 2px;appearance:none;-webkit-appearance:none;cursor:pointer}
+#bafia-room-create .bfc-single{max-width:190px;min-width:140px}
+#bafia-room-create .bfc-level-row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding-top:1px}
+#bafia-room-create .bfc-level-row .bfc-stepper{min-width:125px}
+#bafia-room-create .bfc-role-title{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:1px 0 0;color:#6b4b50;font-size:12px;font-weight:750}
+#bafia-room-create .bfc-role-title.bfc-mafia{color:#a32e3d}
+#bafia-room-create .bfc-role-title.bfc-civilian{color:#526449}
+#bafia-room-create .bfc-count{font-size:11px;font-weight:650;color:#78645e}
+#bafia-room-create .bfc-role-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+#bafia-room-create .bfc-role,#bafia-room-create .bfc-vip{display:flex;align-items:center;gap:6px;padding:4px 6px;box-sizing:border-box;min-width:0;min-height:43px;border:1px solid #ddcfc4;border-radius:8px;background:#e3dad3;cursor:pointer;touch-action:manipulation}
+#bafia-room-create .bfc-role.bfc-selected,#bafia-room-create .bfc-vip.bfc-selected{border-color:#c56b73;background:#f4dfe0}
+#bafia-room-create .bfc-role img{width:25px;height:34px;object-fit:contain;flex:0 0 25px}
+#bafia-room-create .bfc-vip img{width:26px;height:26px;object-fit:contain;flex:0 0 26px}
+#bafia-room-create .bfc-role-name{font-size:13px;line-height:1.12;font-weight:650;color:#45363a;min-width:0;overflow-wrap:anywhere;flex:1}
+#bafia-room-create .bfc-card input.bfc-check{flex:0 0 19px;width:19px;height:19px;margin:0;padding:0;accent-color:#b33444;cursor:pointer;zoom:1}
+#bafia-room-create .bfc-actions{height:64px;flex:0 0 64px;padding:7px 9px;display:flex;align-items:center;justify-content:center;box-sizing:border-box;background:#353133;box-shadow:inset 0 1px #564349}
+#bafia-room-create button.bfc-create{width:100%;max-width:560px;height:50px;min-height:50px;box-sizing:border-box;margin:0;padding:0 12px;display:flex;align-items:center;justify-content:center;gap:8px;border:1px solid #a12d37;border-radius:10px;background:linear-gradient(140deg,#d94751,#b92e3b);color:#fff8f2;font-size:17px;font-weight:750;line-height:1.2;box-shadow:0 2px 4px #20151b50;cursor:pointer;touch-action:manipulation}
+#bafia-room-create button.bfc-create:enabled:hover,#bafia-room-create button.bfc-create:enabled:active{background:#a92b35;transform:none}
+#bafia-room-create button:focus-visible,#bafia-room-create select:focus-visible,#bafia-room-create input.bfc-check:focus-visible{outline:2px solid #d27883;outline-offset:1px}
+@media(max-width:340px){#bafia-room-create .bfc-card{padding:8px}#bafia-room-create .bfc-role{gap:4px;padding:4px}#bafia-room-create .bfc-role-name{font-size:12px}#bafia-room-create .bfc-stepper{grid-template-columns:28px minmax(0,1fr) 28px}#bafia-room-create button.bfc-step-btn{width:28px}}
+`;this.element.appendChild(visualStyle);
 
     
-    (async()=> this.element.style.background = `url(${await getBackgroundImg('menu3')}) 0% 0% / cover`)();
+    
     
     const header = document.createElement('div');
-    header.className = 'header';
+    header.className = 'header bfc-header';
     header.style.flexShrink = '0';
     this.element.appendChild(header);
     const back = document.createElement('button');
@@ -703,238 +745,93 @@ export default class RoomCreation extends Screen {
   }
 
   init(){
-    const self = this;
-    const e = document.createElement('div');
-    e.style.display = 'flex';
-    e.style.padding = '10px';
-    e.style.justifyContent = 'flex-start';
-    e.style.flexDirection = 'column';
-    e.style.flex = '1 1 auto';
-    e.style.minHeight = '0';
-    e.style.overflowX = 'hidden';
-    e.style.overflowY = 'auto';
-    e.style.boxSizing = 'border-box';
-    e.style.setProperty(
-      '-webkit-overflow-scrolling',
-      'touch'
-    );
-    e.style.overscrollBehavior = 'contain';
-    this.element.appendChild(e);
+    const data = this.data;
+    const form = document.createElement('div');
+    form.className = 'bfc-form';
+    form.style.setProperty('-webkit-overflow-scrolling','touch');
+    this.element.appendChild(form);
 
-    function addH(text: string, { fontSize = 16, margin = '10px' } = {}){
-      const h = document.createElement('p');
-      h.style.textAlign = 'center';
-      h.style.fontSize = fontSize + 'px';
-      h.style.margin = margin;
-      h.innerHTML = text;
-      e.appendChild(h);
+    function makeCard(title:string) {
+      const el = document.createElement('section');
+      el.className = 'bfc-card';
+      const heading = document.createElement('h3');
+      heading.className = 'bfc-heading';
+      heading.textContent = title;el.appendChild(heading);
+      form.appendChild(el);return el;
     }
-    function addCheckbox(text: string, key: string|number, image: Promise<string>){
-      const div = document.createElement('div');
-      div.style.display = 'flex';
-      div.style.alignItems = 'center';
-      div.style.padding = '3px';
-      e.appendChild(div);
-      const img = document.createElement('img');
-      img.width = 25;
-      image.then(e => img.src = e);
-      div.appendChild(img);
-      const cb = document.createElement('input');
-      cb.style.zoom = '1.5';
-      cb.type = 'checkbox';
-      // @ts-ignore
-      cb.checked = typeof key == 'string' ? !!self.data[key] : self.data.selectedRoles.includes(key);
-      cb.onchange = () => {
-        if(typeof key == 'string') {
-          // @ts-ignore тупой тайпскрипт
-          self.data[key] = cb.checked
-        } else {
-          self.data.selectedRoles =
-            self.data.selectedRoles.includes(key)
-              ? self.data.selectedRoles.filter(v => v !== key)
-              : [...self.data.selectedRoles, key];
-        }
-        // console.log(self.data);
-      }
-      div.appendChild(cb);
-      const span = document.createElement('span');
-      span.textContent = text;
-      div.appendChild(span);
+    function field(parent:HTMLElement, label:string, password:boolean, value:string, update:(value:string)=>void) {
+      const row = document.createElement('label');row.className='bfc-fields';
+      const caption=document.createElement('span');caption.className='bfc-label';caption.textContent=label;
+      const input=document.createElement('input');input.className='input-chat bfc-field';
+      input.type=password?'password':'text';input.placeholder=password?'Без пароля':'Введите название';input.value=value;
+      input.autocomplete=password?'new-password':'off';input.enterKeyHint='done';
+      if(password){input.autocapitalize='none';input.spellcheck=false;}
+      input.oninput=()=>update(input.value);row.append(caption,input);parent.appendChild(row);return input;
     }
-    function addSlider(type: 'players' | 'lvl') {
-      function attachTooltip(wrapper: HTMLElement, input: HTMLInputElement, getText: () => string) {
-        const tip = document.createElement('div');
-        tip.className = 'range-tooltip';
-        wrapper.appendChild(tip);
+    const clamp=(value:number,min:number,max:number)=>Math.max(min,Math.min(max,Math.round(Number(value)||min)));
+    function stepper(label:string,min:number,max:number,value:number,onChange:(value:number)=>void) {
+      const root=document.createElement('div');root.className='bfc-step';
+      const caption=document.createElement('span');caption.className='bfc-label';caption.textContent=label;
+      const row=document.createElement('div');row.className='bfc-stepper';
+      const minus=document.createElement('button');minus.type='button';minus.className='bfc-step-btn';minus.textContent='−';minus.setAttribute('aria-label',label+': уменьшить');
+      const plus=document.createElement('button');plus.type='button';plus.className='bfc-step-btn';plus.textContent='+';plus.setAttribute('aria-label',label+': увеличить');
+      const select=document.createElement('select');select.className='bfc-value';select.setAttribute('aria-label',label);
+      for(let n=min;n<=max;n++){const option=document.createElement('option');option.value=String(n);option.textContent=String(n);select.appendChild(option);}
+      function set(n:number){const v=clamp(n,min,max);select.value=String(v);minus.disabled=v<=min;plus.disabled=v>=max;}
+      function change(n:number){set(n);onChange(Number(select.value));}
+      minus.onclick=()=>change(Number(select.value)-1);plus.onclick=()=>change(Number(select.value)+1);
+      select.onchange=()=>change(Number(select.value));set(value);
+      row.append(minus,select,plus);root.append(caption,row);return {root,row,set};
+    }
+    function makeToggle(parent:HTMLElement,label:string,checked:boolean,image:Promise<string>,kind:string,changed:(checked:boolean)=>void) {
+      const tile=document.createElement('label');tile.className=kind;
+      const img=document.createElement('img');img.alt='';image.then(src=>img.src=src);
+      const name=document.createElement('span');name.className='bfc-role-name';name.textContent=label;
+      const cb=document.createElement('input');cb.className='bfc-check';cb.type='checkbox';cb.checked=checked;
+      function paint(){tile.classList.toggle('bfc-selected',cb.checked);}
+      cb.onchange=()=>{paint();changed(cb.checked);};paint();tile.append(img,name,cb);parent.appendChild(tile);return cb;
+    }
 
-        function update() {
-          const minVal = Number(input.min);
-          const maxVal = Number(input.max);
-          const val = Number(input.value);
+    const basics=makeCard('Настройки комнаты');
+    const roomName=field(basics,'Название комнаты',false,data.title,value=>data.title=value);
+    const metrics=document.createElement('div');metrics.className='bfc-metric-row';
+    let a=clamp(data.minPlayers,5,21), b=clamp(data.maxPlayers,5,21);if(a>b)a=b;
+    data.minPlayers=a;data.maxPlayers=b;
+    const min=stepper('Игроков от',5,21,a,value=>{data.minPlayers=value;if(value>data.maxPlayers){data.maxPlayers=value;max.set(value);}});
+    const max=stepper('Игроков до',5,21,b,value=>{data.maxPlayers=value;if(value<data.minPlayers){data.minPlayers=value;min.set(value);}});
+    metrics.append(min.root,max.root);basics.appendChild(metrics);
+    data.minLevel=clamp(data.minLevel,1,14);
+    const level=stepper('Минимальный уровень',1,14,data.minLevel,value=>data.minLevel=value);
+    const levelRow=document.createElement('div');levelRow.className='bfc-level-row';
+    const levelCaption=document.createElement('span');levelCaption.className='bfc-label';levelCaption.textContent='Минимальный уровень';
+    level.row.classList.add('bfc-single');levelRow.append(levelCaption,level.row);basics.appendChild(levelRow);
 
-          const width = wrapper.clientWidth;
-          const px = ((val - minVal) / (maxVal - minVal) * width) / App.zoom / getZoom();
+    const access=makeCard('Доступ');
+    const roomPass=field(access,'Пароль · необязательно',true,data.password,value=>data.password=value);
+    makeToggle(access,'VIP-комната',!!data.vip,getTexture('vip/_u.png'),'bfc-vip',value=>data.vip=value);
 
-          tip.style.left = px + 'px';
-          tip.textContent = getText();
-        }
-
-        input.addEventListener('pointerdown', () => {
-          update();
-          tip.style.opacity = '1';
+    const roles=makeCard('Дополнительные роли');
+    const selectedCount=document.createElement('span');selectedCount.className='bfc-count';
+    function updateCount(){selectedCount.textContent='Выбрано: '+[6,9,11,2,5,7,8,10].filter(role=>data.selectedRoles.includes(role)).length;}
+    function group(title:string,kind:string,entries:[Role,string][],showCount=false){
+      const heading=document.createElement('div');heading.className='bfc-role-title '+kind;heading.textContent=title;
+      if(showCount)heading.appendChild(selectedCount);
+      const grid=document.createElement('div');grid.className='bfc-role-grid';roles.append(heading,grid);
+      for(const [id,name] of entries){
+        makeToggle(grid,name,data.selectedRoles.includes(id),getRoleImg(id),'bfc-role',()=>{
+          data.selectedRoles=data.selectedRoles.includes(id)?data.selectedRoles.filter(v=>v!==id):[...data.selectedRoles,id];
+          updateCount();
         });
-
-        input.addEventListener('input', update);
-
-        function hide() {
-          tip.style.opacity = '0';
-        }
-
-        input.addEventListener('pointerup', hide);
-        input.addEventListener('pointercancel', hide);
-        input.addEventListener('pointerleave', hide);
       }
-
-      if(type == 'lvl'){
-        const wrapper = document.createElement('div');
-        wrapper.style.position = 'relative';
-        e.appendChild(wrapper);
-
-        const el = document.createElement('input');
-        el.style.width = '100%';
-        el.type = 'range';
-        el.min = '1';
-        el.max = '13';
-        el.value = String(self.data.minLevel);
-        wrapper.appendChild(el);
-
-        attachTooltip(wrapper, el, () => `${el.value}`);
-
-        el.oninput = () => {
-          self.data.minLevel = Number(el.value);
-        };
-        return;
-      }
-
-      const wrapper = document.createElement('div');
-      wrapper.className = 'range-wrapper';
-      e.appendChild(wrapper);
-
-      const track = document.createElement('div');
-      track.className = 'range-track';
-      wrapper.appendChild(track);
-
-      const active = document.createElement('div');
-      active.className = 'range-active';
-      wrapper.appendChild(active);
-
-      const min = document.createElement('input');
-      const max = document.createElement('input');
-      
-      attachTooltip(wrapper, min, () => String(self.data.minPlayers));
-      attachTooltip(wrapper, max, () => String(self.data.maxPlayers));
-
-      min.type = max.type = 'range';
-      min.min = max.min = '1';
-      min.max = max.max = '21';
-
-      min.value = String(self.data.minPlayers);
-      max.value = String(self.data.maxPlayers);
-
-      function sync(source?: HTMLInputElement) {
-        let a = Number(min.value);
-        let b = Number(max.value);
-
-        if(a > b) {
-          if(source == min) b = a;
-          else a = b;
-        }
-
-        min.value = String(a);
-        max.value = String(b);
-
-        self.data.minPlayers = a;
-        self.data.maxPlayers = b;
-
-        const width = wrapper.clientWidth;
-        const leftPx = ((a - 1) / (21 - 1) * width) / App.zoom / getZoom();
-        const rightPx = ((b - 1) / (21 - 1) * width) / App.zoom / getZoom();
-
-        active.style.left = leftPx + 'px';
-        active.style.width = (rightPx - leftPx) + 'px';
-      }
-
-      min.oninput = () => sync(min);
-      max.oninput = () => sync(max);
-
-      wrapper.appendChild(min);
-      wrapper.appendChild(max);
-
-      sync();
     }
-      
-    const roomName = document.createElement('input');
-    roomName.className = 'input-chat';
-    roomName.type = 'text';
-    roomName.placeholder = `Название комнаты`;
-    roomName.style.width = '100%';
-    roomName.style.boxSizing = 'border-box';
-    roomName.style.fontSize = '16px';
-    roomName.style.minHeight = '40px';
-    roomName.style.margin = '2px 0 4px 0';
-    roomName.autocomplete = 'off';
-    roomName.enterKeyHint = 'done';
-    roomName.value = App.settings.data.roomCreate.title;
-    roomName.oninput = () => this.data.title = roomName.value;
-    e.appendChild(roomName);
-    
-    addH(`Количество игроков`);
-    addSlider(`players`);
-    addH(`Уровень комнаты`);
-    addSlider(`lvl`);
-    addH(`Дополнительные настройки`);
-    addCheckbox('VIP комната', 'vip', getTexture(`vip/_u.png`));
-    addH(`Дополнительные роли`, { margin: '10px 0 5px 0' });
-    addH(`Команда мафии`, { fontSize: 13, margin: '5px' });
-    addCheckbox(`Включить роль - Террорист`, 6, getRoleImg(Role.TERRORIST))
-    addCheckbox(`Включить роль - Бармен`, 9, getRoleImg(Role.BARMAN))
-    addCheckbox(`Включить роль - Информатор`, 11, getRoleImg(Role.INFORMER))
-    addH(`Команда мирных жителей`, { fontSize: 13, margin: '5px' });
-    addCheckbox(`Включить роль - Доктор`, 2, getRoleImg(Role.DOCTOR))
-    addCheckbox(`Включить роль - Любовница`, 5, getRoleImg(Role.LOVER))
-    addCheckbox(`Включить роль - Журналист`, 7, getRoleImg(Role.JOURNALIST))
-    addCheckbox(`Включить роль - Телохранитель`, 8, getRoleImg(Role.BODYGUARD))
-    addCheckbox(`Включить роль - Шпион`, 10, getRoleImg(Role.SPY));
-    
-    const roomPass = document.createElement('input');
-    roomPass.className = 'input-chat';
-    roomPass.type = 'password';
-    roomPass.placeholder = `Пароль (Оставьте пустым для выключения)`;
-    roomPass.style.width = '100%';
-    roomPass.style.boxSizing = 'border-box';
-    roomPass.style.fontSize = '16px';
-    roomPass.style.minHeight = '40px';
-    roomPass.style.margin = '6px 0 4px 0';
-    roomPass.autocomplete = 'new-password';
-    roomPass.autocapitalize = 'none';
-    roomPass.spellcheck = false;
-    roomPass.enterKeyHint = 'done';
-    roomPass.value = App.settings.data.roomCreate.password;
-    roomPass.oninput = () => this.data.password = roomPass.value;
-    e.appendChild(roomPass);
+    group('Команда мафии','bfc-mafia',[[Role.TERRORIST,'Террорист'],[Role.BARMAN,'Бармен'],[Role.INFORMER,'Информатор']],true);
+    group('Мирные жители','bfc-civilian',[[Role.DOCTOR,'Доктор'],[Role.LOVER,'Любовница'],[Role.JOURNALIST,'Журналист'],[Role.BODYGUARD,'Телохранитель'],[Role.SPY,'Шпион']]);
+    updateCount();
 
-    this.setupIOSKeyboard(
-      e,
-      [
-        roomName,
-        roomPass
-      ]
-    );
-
-    const btnCreate = document.createElement('button');
-    btnCreate.textContent = 'Создать';
-    btnCreate.onclick = () => this.createRoom(this.data);
-    e.appendChild(btnCreate);
+    const actions=document.createElement('div');actions.className='bfc-actions';
+    const create=document.createElement('button');create.type='button';create.className='bfc-create';create.textContent='Создать комнату';
+    create.onclick=()=>this.createRoom(this.data);actions.appendChild(create);this.element.appendChild(actions);
+    this.setupIOSKeyboard(form,[roomName,roomPass]);
   }
 
   destroy() {

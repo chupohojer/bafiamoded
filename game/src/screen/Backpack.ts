@@ -1,6 +1,6 @@
 import PacketDataKeys from "../../../core/src/PacketDataKeys";
 import App from "../App";
-import { getAvatarImg, getBackgroundImg, getTexture } from "../utils/Resources";
+import { getAvatarImg, getTexture } from "../utils/Resources";
 import Dashboard from "./Dashboard";
 import Shop from "./Shop";
 import Screen from "./Screen";
@@ -163,7 +163,7 @@ function openBackpackModal(
   const panel = document.createElement("div");
   panel.style.width = "100%";
   panel.style.maxWidth = "390px";
-  panel.style.border = "2px solid #d93d47";
+  panel.style.border = "2px solid var(--bafia-header-border,#d93d47)";
   panel.style.borderRadius = "12px";
   panel.style.overflow = "hidden";
   panel.style.background = "#c9c3c0";
@@ -172,6 +172,7 @@ function openBackpackModal(
 
   const header = document.createElement("div");
   header.style.height = "58px";
+  header.classList.add("bfa-panel-title");
   header.style.background = "#d93d47";
   header.style.display = "grid";
   header.style.gridTemplateColumns = "1fr 46px";
@@ -566,7 +567,7 @@ function openVipPopup(
   panel.style.maxHeight =
     options.maxHeight ?? "calc(100dvh - 44px)";
   panel.style.background = "#c9c3c0";
-  panel.style.border = "2px solid #d34a50";
+  panel.style.border = "2px solid var(--bafia-header-border,#d34a50)";
   panel.style.borderRadius = "10px";
   panel.style.padding =
     options.padding ?? "18px";
@@ -598,16 +599,13 @@ export default class Backpack extends Screen {
 
     App.title = "Рюкзак";
 
-    this.element.style.height = "100dvh";
-    this.element.style.maxHeight = "100dvh";
+    this.element.style.height = "100%";
+    this.element.style.maxHeight = "100%";
     this.element.style.overflow = "hidden";
     this.element.style.display = "flex";
     this.element.style.flexDirection = "column";
 
-    (async() => {
-      this.element.style.background =
-        `url(${await getBackgroundImg("menu3")}) 0% 0% / cover`;
-    })();
+    
 
     const header = document.createElement("div");
     header.className = "header";
@@ -966,6 +964,7 @@ export default class Backpack extends Screen {
                 ok.style.marginTop = "16px";
                 ok.style.border = "1px solid #555";
                 ok.style.borderRadius = "9px";
+                ok.classList.add("bfa-primary");
                 ok.style.background = "#d93d47";
                 ok.style.color = "white";
                 ok.style.fontSize = "17px";
@@ -1033,6 +1032,7 @@ export default class Backpack extends Screen {
               remove.style.height = "48px";
               remove.style.border = "1px solid #555";
               remove.style.borderRadius = "9px";
+              remove.classList.add("bfa-primary");
               remove.style.background = "#d93d47";
               remove.style.color = "white";
               remove.style.fontSize = "18px";
@@ -1136,6 +1136,7 @@ export default class Backpack extends Screen {
                       ok.style.marginTop = "16px";
                       ok.style.border = "1px solid #555";
                       ok.style.borderRadius = "9px";
+                      ok.classList.add("bfa-primary");
                       ok.style.background = "#d93d47";
                       ok.style.color = "white";
                       ok.style.fontSize = "17px";
@@ -1237,6 +1238,7 @@ export default class Backpack extends Screen {
         apply.style.padding = "0 10px";
         apply.style.border = "1px solid #555";
         apply.style.borderRadius = "8px";
+        apply.classList.add("bfa-primary");
         apply.style.background = "#d93d47";
         apply.style.color = "white";
         apply.style.fontSize = "15px";
@@ -1298,6 +1300,7 @@ export default class Backpack extends Screen {
               yes.style.height = "48px";
               yes.style.border = "1px solid #555";
               yes.style.borderRadius = "9px";
+              yes.classList.add("bfa-primary");
               yes.style.background = "#d93d47";
               yes.style.color = "white";
               yes.style.fontSize = "18px";
@@ -1384,6 +1387,7 @@ export default class Backpack extends Screen {
                       ok.style.marginTop = "16px";
                       ok.style.border = "1px solid #555";
                       ok.style.borderRadius = "9px";
+                      ok.classList.add("bfa-primary");
                       ok.style.background = "#d93d47";
                       ok.style.color = "white";
                       ok.style.fontSize = "17px";
@@ -1502,6 +1506,7 @@ export default class Backpack extends Screen {
             ok.style.marginTop = "16px";
             ok.style.border = "1px solid #555";
             ok.style.borderRadius = "9px";
+            ok.classList.add("bfa-primary");
             ok.style.background = "#d93d47";
             ok.style.color = "white";
             ok.style.fontSize = "17px";
@@ -1612,6 +1617,7 @@ export default class Backpack extends Screen {
               remove.style.height = "48px";
               remove.style.border = "1px solid #555";
               remove.style.borderRadius = "9px";
+              remove.classList.add("bfa-primary");
               remove.style.background = "#d93d47";
               remove.style.color = "white";
               remove.style.fontSize = "18px";
@@ -1866,7 +1872,7 @@ export default class Backpack extends Screen {
                     option.style.minWidth = "0";
                     option.style.border =
                       value === selectedValue
-                        ? "2px solid #d34a50"
+                        ? "2px solid var(--bafia-button-border,#d34a50)"
                         : "2px solid transparent";
                     option.style.borderRadius = "8px";
                     option.style.background =
@@ -1931,7 +1937,7 @@ export default class Backpack extends Screen {
                   option.style.minHeight = "58px";
                   option.style.border =
                     selected
-                      ? "2px solid #d34a50"
+                      ? "2px solid var(--bafia-button-border,#d34a50)"
                       : "2px solid transparent";
                   option.style.borderRadius = "9px";
                   option.style.background =
@@ -2113,6 +2119,7 @@ export default class Backpack extends Screen {
         apply.style.padding = "0 10px";
         apply.style.border = "1px solid #555";
         apply.style.borderRadius = "8px";
+        apply.classList.add("bfa-primary");
         apply.style.background = "#d93d47";
         apply.style.color = "white";
         apply.style.fontSize = "15px";
@@ -2177,6 +2184,7 @@ export default class Backpack extends Screen {
               yes.style.height = "48px";
               yes.style.border = "1px solid #555";
               yes.style.borderRadius = "9px";
+              yes.classList.add("bfa-primary");
               yes.style.background = "#d93d47";
               yes.style.color = "white";
               yes.style.fontSize = "18px";
@@ -2423,6 +2431,7 @@ export default class Backpack extends Screen {
         obtain.style.height = "48px";
         obtain.style.border = "1px solid #555";
         obtain.style.borderRadius = "8px";
+        obtain.classList.add("bfa-primary");
         obtain.style.background = "#d93d47";
         obtain.style.color = "white";
         obtain.style.fontSize = "17px";
@@ -2474,6 +2483,7 @@ export default class Backpack extends Screen {
               competitive.style.margin = "10px auto 0";
               competitive.style.border = "1px solid #555";
               competitive.style.borderRadius = "8px";
+              competitive.classList.add("bfa-primary");
               competitive.style.background = "#d93d47";
               competitive.style.color = "white";
               competitive.style.fontSize = "18px";
@@ -2505,6 +2515,7 @@ export default class Backpack extends Screen {
               shop.style.margin = "10px auto 0";
               shop.style.border = "1px solid #777";
               shop.style.borderRadius = "8px";
+              shop.classList.add("bfa-primary");
               shop.style.background = "#a6ba70";
               shop.style.color = "#111";
               shop.style.fontSize = "18px";
@@ -2537,6 +2548,7 @@ export default class Backpack extends Screen {
                     ok.style.width = "100%";
                     ok.style.height = "46px";
                     ok.style.marginTop = "16px";
+                    ok.classList.add("bfa-primary");
                     ok.style.background = "#d93d47";
                     ok.style.color = "white";
                     ok.style.border = "1px solid #555";
@@ -2620,6 +2632,7 @@ export default class Backpack extends Screen {
       vip.style.height = "48px";
       vip.style.border = "1px solid #777";
       vip.style.borderRadius = "8px";
+      vip.classList.add("bfa-primary");
       vip.style.background = "#a6ba70";
       vip.style.color = "#111";
       vip.style.fontSize = "17px";
@@ -2689,6 +2702,7 @@ export default class Backpack extends Screen {
             more.style.height = "46px";
             more.style.border = "1px solid #777";
             more.style.borderRadius = "8px";
+            more.classList.add("bfa-primary");
             more.style.background = "#a6ba70";
             more.style.fontSize = "17px";
             more.style.fontWeight = "bold";
@@ -2703,6 +2717,7 @@ export default class Backpack extends Screen {
             goShop.style.height = "46px";
             goShop.style.border = "1px solid #555";
             goShop.style.borderRadius = "8px";
+            goShop.classList.add("bfa-primary");
             goShop.style.background = "#d93d47";
             goShop.style.color = "white";
             goShop.style.fontSize = "17px";

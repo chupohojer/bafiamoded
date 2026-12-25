@@ -79,13 +79,14 @@ export default class Box extends Events<BoxEvents> {
     this.mainElem.appendChild(this.background);
 
     const div = document.createElement('div');
-    div.style.background = '#d03a41';
+    div.style.background = 'var(--bafia-header-base,#d03a41)';
     div.style.width = '100%'
     // div.style.height = '100%';
     div.style.borderRadius = '10px';
     this.element.appendChild(div);
 
     const titleBar = document.createElement('div');
+    titleBar.classList.add("bfa-box-title");
     titleBar.style.width = '100%'
     titleBar.style.height = '35px';
     titleBar.style.display = 'flex';

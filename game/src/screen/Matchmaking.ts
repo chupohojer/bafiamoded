@@ -2,7 +2,7 @@ import App from "../App";
 import Screen from "./Screen";
 import { wrap } from "../../../core/src/utils/TypeScript";
 import fs from "../../../core/src/fs/fs";
-import { getAvatarImg, getBackgroundImg, getDefaultAvatar, getImage, getRoleImg, getTexture } from "../utils/Resources";
+import { getAvatarImg, getDefaultAvatar, getImage, getRoleImg, getTexture } from "../utils/Resources";
 import { createElement } from "../../../core/src/utils/DOM";
 import Dashboard from "./Dashboard";
 import PacketDataKeys from "../../../core/src/PacketDataKeys";
@@ -23,14 +23,14 @@ export default class Matchmaking extends Screen {
 
     App.title = 'Соревновательный';
 
-    this.element.style.height = '100dvh';
-    this.element.style.maxHeight = '100dvh';
+    this.element.style.height = '100%';
+    this.element.style.maxHeight = '100%';
     this.element.style.display = 'flex';
     this.element.style.flexDirection = 'column';
     this.element.style.overflow = 'hidden';
     this.element.style.boxSizing = 'border-box';
 
-    (async() => this.element.style.background = `url(${await getBackgroundImg('menu3')}) 0% 0% / cover`)();
+    
 
     const header = document.createElement('div');
     header.className = 'header';
@@ -639,6 +639,7 @@ export default class Matchmaking extends Screen {
     btn.style.minHeight = '58px';
     btn.style.border = '1px solid #7c1c22';
     btn.style.borderRadius = '9px';
+    btn.classList.add("bfa-primary");
     btn.style.background = '#d93d47';
     btn.style.color = 'white';
     btn.style.fontSize = '22px';

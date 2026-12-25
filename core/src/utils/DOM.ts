@@ -1,6 +1,15 @@
 import { getTexture } from "../../../game/src/utils/Resources";
 
-export function insertAtCaret(element: HTMLInputElement, text: string) {
+export function insertAtCaret(element: HTMLInputElement, text: string, focus = true) {
+    if (!focus) {
+      const start = element.selectionStart ?? element.value.length;
+      const end = element.selectionEnd ?? start;
+      const scrollTop = element.scrollTop;
+      element.value = element.value.slice(0, start) + text + element.value.slice(end);
+      if (element.selectionStart !== null) element.setSelectionRange(start + text.length, start + text.length);
+      element.scrollTop = scrollTop;
+      return;
+    }
   // @ts-ignore
   if(document.selection) {
     element.focus();

@@ -1,6 +1,7 @@
+import { getBafiaPoolOnline } from "../minigame/BilliardsOnline";
 import Screen from './Screen';
 import App from '../App';
-import { getBackgroundImg, getTexture } from '../utils/Resources';
+import { getTexture } from '../utils/Resources';
 import Dashboard from './Dashboard';
 import MessageBox from '../dialog/MessageBox';
 import { isMobile } from '../../../core/src/utils/mobile';
@@ -19,7 +20,7 @@ export default class Settings extends Screen{
 
     App.title = 'Настройки';
 
-    (async() => this.element.style.background = `url(${await getBackgroundImg('menu3')}) 0% 0% / cover`)();
+    
 
     const header = document.createElement('div');
     header.className = 'header';
@@ -71,7 +72,7 @@ export default class Settings extends Screen{
       cb.checked = value;
       cb.style.zoom = '1.5'
       cb.onchange = () => onChange(cb.checked);
-      d.appendChild(cb);
+      d.appendChild(cb);return cb;
     }
     function addInput(text: string, onChange: (v: string) => void, value = "", placeholder = ""){
       const d = document.createElement('div');
@@ -152,6 +153,15 @@ export default class Settings extends Screen{
       App keeps this preference in localStorage, so no Settings schema
       migration is required.
     */
+    const poolInviteTransport=getBafiaPoolOnline(App);
+    const poolInviteCheck=addCheckbox('Приглашения в мини-игры',v=>poolInviteTransport.setIncomingInvitesEnabled(v),poolInviteTransport.getIncomingInvitesEnabled());
+    poolInviteCheck.id='bafia-pool-incoming-toggle';poolInviteCheck.setAttribute('aria-label','Приглашения в мини-игры');
+    poolInviteCheck.style.flexShrink='0';
+    const poolInviteRow=poolInviteCheck.parentElement;
+    if(poolInviteRow){poolInviteRow.style.height='auto';poolInviteRow.style.minHeight='30px';}
+    const poolInviteOff=poolInviteTransport.subscribe(()=>{poolInviteCheck.checked=poolInviteTransport.getIncomingInvitesEnabled();});
+    const poolInviteCleanup=App.on('screenChange',next=>{if(next!==this){poolInviteOff();poolInviteCleanup.remove();}});
+    
     let notificationButton:
       HTMLButtonElement;
 

@@ -14,9 +14,45 @@ import {
 import Box from "./Box";
 import ProfileInfo from "./ProfileInfo";
 
+let roomPlayersReadQueue = Promise.resolve();
+
+function requestRoomPlayersSnapshot(roomId: string, active: () => boolean): Promise<any | null> {
+  const server = App.server;
+  const run = roomPlayersReadQueue.then(() => {
+    if(!active() || App.server !== server) return null;
+    return new Promise<any | null>(resolve => {
+      let done = false;
+      let timeout = 0;
+      const finish = (value: any | null) => {
+        if(done) return;
+        done = true;
+        window.clearTimeout(timeout);
+        server.off('message', onMessage);
+        resolve(value);
+      };
+      const onMessage = (packet: any) => {
+        if(packet?.[PacketDataKeys.TYPE] !== PacketDataKeys.PLAYERS_IN_ROOM) return;
+        const target = packet?.[PacketDataKeys.ROOM_OBJECT_ID];
+        if(target != null && String(target) !== String(roomId)) return;
+        finish(Array.isArray(packet?.[PacketDataKeys.PLAYERS]) ? packet : null);
+      };
+      server.on('message', onMessage);
+      timeout = window.setTimeout(() => finish(null), 5000);
+      try {
+        server.send(PacketDataKeys.GET_PLAYERS, { [PacketDataKeys.ROOM_OBJECT_ID]: roomId });
+      } catch {
+        finish(null);
+      }
+    });
+  });
+  roomPlayersReadQueue = run.then(() => {}, () => {});
+  return run.catch(() => null);
+}
+
 function getRoomStatusText(
   status?: number
 ) {
+  if(status === 4) return "Игра завершена";
   if(status === 3)
     return "Игра началась";
 
@@ -142,6 +178,7 @@ export default async function(
   closeBtn.style.border =
     "1px solid rgba(90, 25, 30, .8)";
   closeBtn.style.borderRadius = "9px";
+  closeBtn.classList.add("bfa-header-tool");
   closeBtn.style.background =
     "rgba(217, 61, 71, .98)";
   closeBtn.style.color = "white";
@@ -208,6 +245,7 @@ export default async function(
 
           closeBtn.style.visibility =
             "visible";
+          refreshSoon();
         }
       }
     };
@@ -245,27 +283,7 @@ export default async function(
 
   div.appendChild(list);
 
-  App.server.send(
-    PacketDataKeys.GET_PLAYERS,
-    {
-      [PacketDataKeys.ROOM_OBJECT_ID]:
-        roomId
-    }
-  );
-
-  const data =
-    await App.server.awaitPacket(
-      PacketDataKeys.PLAYERS_IN_ROOM
-    );
-
-  const players =
-    Array.isArray(
-      data?.[PacketDataKeys.PLAYERS]
-    )
-      ? data[PacketDataKeys.PLAYERS]
-      : [];
-
-  for(const pl of players) {
+  const makePlayerRow = (pl: any) => {
     const playerObjectId =
       String(
         pl?.[
@@ -511,7 +529,55 @@ export default async function(
       });
 
     row.appendChild(alive);
-    list.appendChild(row);
+    return row;
+  };
+
+const rowCache = new Map<string, { row: HTMLElement; signature: string }>();
+  const placeholder = document.createElement('div');
+  placeholder.style.padding = '12px';
+  placeholder.style.textAlign = 'center';
+  placeholder.style.color = '#5e5552';
+  placeholder.textContent = 'Загрузка списка…';
+  list.appendChild(placeholder);
+  let hasSnapshot = false;
+
+  function renderRoomPlayers(players: any[]) {
+    const previousScroll = list.scrollTop;
+    const nextRows: HTMLElement[] = [];
+    const nextKeys = new Set<string>();
+    players.forEach((pl, index) => {
+      const id = String(pl?.[PacketDataKeys.PLAYER_OBJECT_ID] ?? '');
+      const key = id || 'unknown:' + index + ':' + String(pl?.[PacketDataKeys.USERNAME] ?? '');
+      if(nextKeys.has(key)) return;
+      nextKeys.add(key);
+      const signature = JSON.stringify([
+        pl?.[PacketDataKeys.USERNAME], pl?.[PacketDataKeys.PHOTO],
+        pl?.[PacketDataKeys.VIP], pl?.[PacketDataKeys.ALIVE],
+        pl?.[PacketDataKeys.DECORATIONS] ?? pl?.dcrs
+      ]);
+      let cached = rowCache.get(key);
+      if(!cached || cached.signature !== signature) {
+        cached = { row: makePlayerRow(pl), signature };
+        rowCache.set(key, cached);
+      }
+      nextRows.push(cached.row);
+    });
+    for(const key of rowCache.keys()) {
+      if(!nextKeys.has(key)) rowCache.delete(key);
+    }
+    if(nextRows.length === 0) {
+      placeholder.textContent = 'В комнате нет игроков';
+      nextRows.push(placeholder);
+    }
+    const keep = new Set(nextRows);
+    for(const child of Array.from(list.children)) {
+      if(!keep.has(child as HTMLElement)) child.remove();
+    }
+    nextRows.forEach((row,index) => {
+      if(list.children[index] !== row) list.insertBefore(row, list.children[index] ?? null);
+    });
+    list.scrollTop = previousScroll;
+    hasSnapshot = true;
   }
 
   const status =
@@ -553,6 +619,7 @@ export default async function(
     "1px solid #333";
   btnOk.style.borderRadius =
     "8px";
+  btnOk.classList.add("bfa-primary");
   btnOk.style.background =
     "#d93d47";
   btnOk.style.color = "white";
@@ -582,5 +649,97 @@ export default async function(
 
   div.appendChild(btnOk);
 
+  const server = App.server;
+  let stopped = false;
+  let inFlight = false;
+  let pendingRefresh = false;
+  let nextRefresh = 0;
+  let nextRefreshAt = 0;
+  let lastStart = 0;
+  let delayed = false;
+  const currentRoom = String(roomId);
+  const isWatching = () => !stopped && box.element.isConnected &&
+    !document.hidden && !playerProfileOpen && App.server === server;
+
+  function paintRoomStatus() {
+    status.textContent = getRoomStatusText(roomStatus) + (delayed ? ' · не обновлено' : '');
+    status.style.color = roomStatus === 0 ? '#1d7b16' : roomStatus === 1 || roomStatus === 2 ? '#79541f' : '#8a1d1d';
+  }
+
+  function clearScheduledRefresh() {
+    window.clearTimeout(nextRefresh);
+    nextRefresh = 0;
+    nextRefreshAt = 0;
+  }
+  function scheduleRefresh(delay = 5000) {
+    if(!isWatching()) { clearScheduledRefresh(); return; }
+    const at = Date.now() + delay;
+    if(nextRefresh && nextRefreshAt <= at) return;
+    clearScheduledRefresh();
+    nextRefreshAt = at;
+    nextRefresh = window.setTimeout(() => {
+      nextRefresh = 0;
+      nextRefreshAt = 0;
+      void refreshRoster();
+    }, delay);
+  }
+  function refreshSoon() {
+    if(!isWatching()) return;
+    if(inFlight) { pendingRefresh = true; return; }
+    scheduleRefresh(Math.max(350, 1200 - (Date.now() - lastStart)));
+  }
+
+  async function refreshRoster() {
+    if(!isWatching()) return;
+    if(inFlight) { pendingRefresh = true; return; }
+    inFlight = true;
+    lastStart = Date.now();
+    const packet = await requestRoomPlayersSnapshot(roomId,isWatching);
+    inFlight = false;
+    if(!isWatching()) return;
+    if(packet) {
+      renderRoomPlayers(packet[PacketDataKeys.PLAYERS]);
+      delayed = false;
+    } else {
+      delayed = true;
+      if(!hasSnapshot) placeholder.textContent = 'Не удалось получить список. Повторяем…';
+    }
+    paintRoomStatus();
+    const again = pendingRefresh;
+    pendingRefresh = false;
+    scheduleRefresh(again ? Math.max(350,1200 - (Date.now() - lastStart)) : 5000);
+  }
+
+  const onRoomPacket = (packet: any) => {
+    if(stopped || !packet) return;
+    const type = packet[PacketDataKeys.TYPE];
+    const lobby = packet[PacketDataKeys.ROOM_IN_LOBBY_STATE];
+    if(lobby && String(lobby[PacketDataKeys.ROOM_OBJECT_ID] ?? '') === currentRoom) {
+      refreshSoon();
+    } else if(type === PacketDataKeys.GAME_STATUS_IN_ROOMS_LIST &&
+      String(packet[PacketDataKeys.ROOM_OBJECT_ID] ?? '') === currentRoom) {
+      const nextStatus = Number(packet[PacketDataKeys.STATUS]);
+      if(Number.isInteger(nextStatus) && nextStatus >= 0 && nextStatus <= 4) {
+        roomStatus = nextStatus;
+        paintRoomStatus();
+      }
+      refreshSoon();
+    }
+  };
+  const onVisibility = () => {
+    if(document.hidden) clearScheduledRefresh();
+    else refreshSoon();
+  };
+  const stopRoomPlayersWatch = () => {
+    stopped = true;
+    clearScheduledRefresh();
+    server.off('message', onRoomPacket);
+    document.removeEventListener('visibilitychange', onVisibility);
+  };
+  server.on('message', onRoomPacket);
+  document.addEventListener('visibilitychange', onVisibility);
+  box.on('destroy', stopRoomPlayersWatch);
+  paintRoomStatus();
+  void refreshRoster();
   await box.wait("destroy");
 }

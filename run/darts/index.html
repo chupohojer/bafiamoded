@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2c2322">
+<title>Дартс · Bafia</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<main class="shell" aria-label="Дартс">
+  <header class="masthead">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">◆</span><div><h1>ДАРТС</h1><div class="wordmark">BAFIA <span> / </span> DART CLUB</div></div></div>
+    <div class="mode-switch" role="group" aria-label="Режим игры">
+      <button type="button" id="matchMode" aria-pressed="true">Матч</button>
+      <button type="button" id="practiceMode" aria-pressed="false">Тренировка</button>
+    </div>
+      <div class="embed-actions" id="embedActions" hidden><button type="button" id="minimizeGame" aria-label="Свернуть дартс">−</button><button type="button" id="closeGame" aria-label="Закрыть дартс">×</button></div>
+  </header>
+  <div class="game-layout">
+    <section class="score-panel" aria-label="Счёт матча">
+      <div class="score-heading"><span class="rule-tag">101 <i></i> НА ДВОИХ</span><button type="button" class="quiet" id="newGame" aria-label="Начать заново">↻ Заново</button></div>
+      <div class="score-grid">
+        <article class="score-card active" id="scoreCard0" data-active="true">
+          <div class="player-label"><span class="player-dot"></span><span id="playerLabel0">Игрок 1</span></div>
+          <div class="score-value" id="score0">101</div>
+          <div class="darts-left" id="darts0" aria-label="Три броска"><i></i><i></i><i></i></div>
+        </article>
+        <div class="versus" aria-hidden="true">VS</div>
+        <article class="score-card" id="scoreCard1" data-active="false">
+          <div class="player-label"><span class="player-dot"></span><span id="playerLabel1">Игрок 2</span></div>
+          <div class="score-value" id="score1">101</div>
+          <div class="darts-left" id="darts1" aria-label="Три броска"><i></i><i></i><i></i></div>
+        </article>
+      </div>
+      <div class="status-line">
+        <div id="turnStatus" class="turn-status" role="status" aria-live="polite">Игрок 1 · Бросок 1 из 3</div>
+        <div id="lastHit" class="last-hit"><span>Последний</span><b>—</b></div>
+      </div>
+    </section>
+    <section class="board-panel" aria-label="Мишень">
+      <div class="board-stage">
+        <canvas id="board" width="840" height="840" tabindex="0" aria-label="Мишень. Нажмите для прицела или двигайте стрелками."></canvas>
+        <div id="winTag" class="win-tag" hidden role="status"><span>ПОБЕДА</span><strong id="winnerName">Игрок 1</strong><button type="button" id="rematch">Ещё матч</button></div>
+      </div>
+    </section>
+    <section class="control-panel" aria-label="Управление броском">
+      <div class="target-readout"><span>Прицел</span><b id="targetLabel">50</b><span id="targetPoints">50 очков</span><div id="turnHits" class="turn-hits" aria-label="Броски хода"><i>—</i><i>—</i><i>—</i></div></div>
+      <div class="control-row">
+        <div class="aim-pad" id="aimPad" tabindex="0" role="application" aria-label="Перетаскивайте здесь, чтобы двигать прицел">
+          <span class="pad-title">ДВИГАЙ ПРИЦЕЛ</span><span class="pad-corner tl"></span><span class="pad-corner tr"></span><span class="pad-corner bl"></span><span class="pad-corner br"></span>
+          <div class="pad-cross" id="padCross" aria-hidden="true"><i></i></div>
+          <span class="pad-legend">← ↑ ↓ →</span>
+        </div>
+        <button type="button" class="throw-button" id="throwBtn"><span class="arrow-icon" aria-hidden="true"><svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22 23 5M15 5h8v8M4 17l3 3-1 4 4-1 3 1M6 17l5-2"/></svg></span><strong>БРОСОК</strong><small>ПОЙМАЙ МОМЕНТ</small></button>
+      </div>
+      <p class="hint">Веди пальцем по панели, чтобы прицел не скрывал мишень.</p>
+      <details class="rules"><summary>Правила 101</summary><p>3 дротика за ход. Побеждает тот, кто доведёт счёт ровно до нуля. При переборе очки хода сгорают.</p></details>
+    </section>
+  </div>
+  <footer class="footer"><span>Локальная игра · без сети</span><span>◆</span><span>КЛУБ БАФИИ</span></footer>
+</main>
+<div class="modal" id="resetModal" hidden><div class="modal-card" role="alertdialog" aria-label="Начать заново"><strong id="modalTitle">Начать заново?</strong><p id="modalText">Текущие результаты будут сброшены.</p><div><button type="button" id="cancelReset">Отмена</button><button type="button" id="confirmReset">Начать</button></div></div></div>
+<pre id="qa-result" hidden></pre>
+<script src="./engine.js"></script>
+<script src="./darts.js"></script>
+</body>
+</html>

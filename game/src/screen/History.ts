@@ -1,7 +1,7 @@
 import fs from "../../../core/src/fs/fs";
 import PacketDataKeys from "../../../core/src/PacketDataKeys";
 import App from "../App";
-import { getBackgroundImg, getTexture } from "../utils/Resources";
+import { getTexture } from "../utils/Resources";
 import Dashboard from "./Dashboard";
 import { isMafia } from "./Room";
 import Rooms from "./Rooms";
@@ -14,7 +14,7 @@ export class History extends Screen {
     App.title = 'История игр';
 
     this.element.style.overflow = 'hidden';
-    (async()=> this.element.style.background = `url(${await getBackgroundImg('menu3')}) 0% 0% / cover`)();
+    
 
     const header = document.createElement('div');
     header.className = 'header';
