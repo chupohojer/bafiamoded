@@ -3246,15 +3246,6 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
     }
   });
 
-  // core/users.json
-  var users_default;
-  var init_users = __esm({
-    "core/users.json"() {
-      users_default = {
-        user_62c9b5ac181e3eda808psq: "dev"
-      };
-    }
-  });
 
   // game/src/screen/History.ts
   var History;
@@ -20433,7 +20424,7 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
       init_mobile();
       init_md5();
       init_ContextMenu();
-      init_users();
+
       init_History();
       init_CommandManager();
       init_Dashboard();
@@ -22783,7 +22774,7 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
             }
             if (this.lastMessage && this.lastMessage.divM && this.lastMessage.divM.isConnected && this.lastMessage.username == username) {
               const msg = document.createElement("span");
-              let cleanText = users_default[objectId] == "dev" ? msgText : noXSS(msgText);
+              let cleanText = noXSS(msgText);
               if (msgText.includes(`[${App_default2.user.username}]`))
                 cleanText = cleanText.replaceAll(`${App_default2.user.username}`, `<span style="${App_default2.settings.data.hideUsername ? "filter: blur(5px)" : "color: var(--brc-mention-color,#ab1457); font-weight: bold"}">${App_default2.user.username}</span>`);
               processEmojis(
@@ -22911,7 +22902,7 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
               }
               nick.onclick = () => this.addNickToInput(username);
               const msg = document.createElement("span");
-              let cleanText = users_default[objectId] == "dev" ? msgText : noXSS(msgText);
+              let cleanText = noXSS(msgText);
               if (msgText.includes(`[${App_default2.user.username}]`))
                 cleanText = cleanText.replaceAll(`${App_default2.user.username}`, `<span style="${App_default2.settings.data.hideUsername ? "filter: blur(5px)" : "color: var(--brc-mention-color,#ab1457); font-weight: bold"}">${App_default2.user.username}</span>`);
               processEmojis(msg, cleanText);
@@ -32392,7 +32383,7 @@ box.content.appendChild(div2);
       init_Resources();
       init_utils();
       init_mobile();
-      init_users();
+
       init_CommandManager();
       init_MessageStyleUI();
       GlobalChat = class extends Screen {
@@ -33697,7 +33688,7 @@ box.content.appendChild(div2);
          
       
                 renderGlobalBubble(msg             , text        , type        , objectId        , isMe         , messageStyle        ){
-          let cleanText = ((users_default)[objectId] == 'dev') ? text : noXSS(text);
+          let cleanText = noXSS(text);
           if(text.includes(`[${App_default2.user.username}]`))
             cleanText = cleanText.replaceAll(`${App_default2.user.username}`, `<span style="${App_default2.settings.data.hideUsername ? 'filter: blur(5px)' : 'color: #ab1457; font-weight: bold'}">${App_default2.user.username}</span>`);
           processEmojis(msg, cleanText, 23);
@@ -46259,7 +46250,7 @@ Telegram \u043A\u0430\u043D\u0430\u043B: <a href="https://t.me/bafiaonline">t.me
       delete window['main'];
       // A failed script must never fall through to the previous edition's entry point.
       this.editionLoaded = true;
-      await createScript({ src: this.edition === 'classic' ? editionPath + '?v=classic-1' : editionPath + '?v=' + Date.now() });
+      await createScript({ src: this.edition === 'classic' ? editionPath + '?v=classic-2' : editionPath + '?v=' + Date.now() });
       if (typeof window['main'] !== 'function') throw new Error('Missing game entry point');
     } catch {
       this.win?.unlock();

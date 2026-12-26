@@ -10,7 +10,6 @@ import fs from "../../../core/src/fs/fs";
 import { getAvatarImg, getTexture } from "../utils/Resources";
 import { getZoom, noXSS, wait } from "../../../core/src/utils/utils";
 import { isIOS, isMobile } from "../../../core/src/utils/mobile";
-import users from '../../../core/users.json'
 import CommandManager from "../command/CommandManager";
 import { applyMessageStyleBackground, currentUserHasVip, makeMessageStylePaletteButton, normalizeMessageStyle, openMessageStylePicker, readSelectedMessageStyle, saveSelectedMessageStyle } from "../utils/MessageStyleUI";
 
@@ -1316,7 +1315,7 @@ export default class GlobalChat extends Screen {
   }
 
   private renderGlobalBubble(msg: HTMLElement, text: string, type: number, objectId: string, isMe: boolean, messageStyle: number){
-    let cleanText = ((users as Record<string,string>)[objectId] == 'dev') ? text : noXSS(text);
+    let cleanText = noXSS(text);
     if(text.includes(`[${App.user.username}]`))
       cleanText = cleanText.replaceAll(`${App.user.username}`, `<span style="${App.settings.data.hideUsername ? 'filter: blur(5px)' : 'color: #ab1457; font-weight: bold'}">${App.user.username}</span>`);
     processEmojis(msg, cleanText, 23);

@@ -17,7 +17,6 @@ import LoadingBox from "../dialog/LoadingBox";
 import { isIOS, isMobile } from "../../../core/src/utils/mobile";
 import md5salt from "../../../core/src/utils/md5";
 import ContextMenu from "../component/ContextMenu";
-import users from '../../../core/users.json';
 import { History } from "./History";
 import CommandManager from "../command/CommandManager";
 import Dashboard from "./Dashboard";
@@ -3230,9 +3229,7 @@ export default class Room extends Screen {
           document.createElement('span');
 
         let cleanText =
-          ((users as Record<string, string>)[objectId] == 'dev')
-            ? msgText
-            : noXSS(msgText);
+          noXSS(msgText);
 
         if(msgText.includes(`[${App.user.username}]`))
           cleanText = cleanText.replaceAll(`${App.user.username}`, `<span style="${App.settings.data.hideUsername ? 'filter: blur(5px)' : 'color: var(--brc-mention-color,#ab1457); font-weight: bold'}">${App.user.username}</span>`);
@@ -3428,7 +3425,7 @@ export default class Room extends Screen {
         nick.onclick = () =>
           this.addNickToInput(username);
         const msg = document.createElement('span');
-        let cleanText = ((users as Record<string, string>)[objectId] == 'dev') ? msgText : noXSS(msgText);
+        let cleanText = noXSS(msgText);
         if(msgText.includes(`[${App.user.username}]`))
           cleanText = cleanText.replaceAll(`${App.user.username}`, `<span style="${App.settings.data.hideUsername ? 'filter: blur(5px)' : 'color: var(--brc-mention-color,#ab1457); font-weight: bold'}">${App.user.username}</span>`);
         processEmojis(msg, cleanText);

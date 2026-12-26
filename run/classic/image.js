@@ -3513,15 +3513,6 @@
     }
   });
 
-  // core/users.json
-  var users_default;
-  var init_users = __esm({
-    "core/users.json"() {
-      users_default = {
-        user_62c9b5ac181e3eda808psq: "dev"
-      };
-    }
-  });
 
   // game/src/screen/History.ts
   var History;
@@ -20739,7 +20730,7 @@
       init_mobile();
       init_md5();
       init_ContextMenu();
-      init_users();
+
       init_History();
       init_CommandManager();
       init_Dashboard();
@@ -22789,7 +22780,7 @@
             }
             if (this.lastMessage && this.lastMessage.divM && this.lastMessage.username == username) {
               const msg = document.createElement("span");
-              let cleanText = users_default[objectId] == "dev" ? msgText : noXSS(msgText);
+              let cleanText = noXSS(msgText);
               if (msgText.includes(`[${App_default.user.username}]`))
                 cleanText = cleanText.replaceAll(`${App_default.user.username}`, `<span style="${App_default.settings.data.hideUsername ? "filter: blur(5px)" : "color: #ab1457; font-weight: bold"}">${App_default.user.username}</span>`);
               processEmojis(
@@ -22908,7 +22899,7 @@
               }
               nick.onclick = () => this.addNickToInput(username);
               const msg = document.createElement("span");
-              let cleanText = users_default[objectId] == "dev" ? msgText : noXSS(msgText);
+              let cleanText = noXSS(msgText);
               if (msgText.includes(`[${App_default.user.username}]`))
                 cleanText = cleanText.replaceAll(`${App_default.user.username}`, `<span style="${App_default.settings.data.hideUsername ? "filter: blur(5px)" : "color: #ab1457; font-weight: bold"}">${App_default.user.username}</span>`);
               processEmojis(msg, cleanText);
@@ -28885,7 +28876,7 @@
       init_Resources();
       init_utils();
       init_mobile();
-      init_users();
+
       init_CommandManager();
       init_MessageStyleUI();
       GlobalChat = class extends Screen {
@@ -29565,7 +29556,7 @@
           if (user ? type != 2 && type != 3 : user) {
             if (this.lastMessage && this.lastMessage.divM && this.lastMessage.user[PacketDataKeys_default.USERNAME] == user[PacketDataKeys_default.USERNAME]) {
               const msg = document.createElement("span");
-              let cleanText = users_default[objectId] == "dev" ? text2 : noXSS(text2);
+              let cleanText = noXSS(text2);
               if (text2.includes(`[${App_default.user.username}]`))
                 cleanText = cleanText.replaceAll(`${App_default.user.username}`, `<span style="${App_default.settings.data.hideUsername ? "filter: blur(5px)" : "color: #ab1457; font-weight: bold"}">${App_default.user.username}</span>`);
               processEmojis(
@@ -29611,7 +29602,7 @@
               nick.className = "black";
               nick.onclick = () => this.addNickToInput(username);
               const msg = document.createElement("span");
-              let cleanText = users_default[objectId] == "dev" ? text2 : noXSS(text2);
+              let cleanText = noXSS(text2);
               if (text2.includes(`[${App_default.user.username}]`))
                 cleanText = cleanText.replaceAll(`${App_default.user.username}`, `<span style="${App_default.settings.data.hideUsername ? "filter: blur(5px)" : "color: #ab1457; font-weight: bold"}">${App_default.user.username}</span>`);
               processEmojis(msg, cleanText);
