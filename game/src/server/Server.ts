@@ -1409,70 +1409,6 @@ export default class Server extends Events<ServerEvents> {
     return true;
   }
 
-  private syncPushNotificationWorkerState() {
-    if(
-      !App.privateMessageNotificationsEnabled ||
-      !('serviceWorker' in navigator) ||
-      !App.user?.objectId ||
-      !App.user?.token
-    ) {
-      return;
-    }
-
-    const serverUrl =
-      String(
-        this.webSocket?.url ||
-        localStorage.ip ||
-        App.config.uriServer ||
-        ''
-      ).trim();
-
-    if(!serverUrl)
-      return;
-
-    const state = {
-      serverUrl,
-      userObjectId:
-        String(
-          App.user.objectId
-        ),
-      token:
-        String(
-          App.user.token
-        ),
-      playerObjectId:
-        String(
-          App.user.playerObjectId ??
-          ''
-        )
-    };
-
-    /*
-      The service worker cannot read localStorage while the iPhone is locked.
-      Give it the minimum session state needed to make ONE read-only private
-      chat request after an official push wakes it.
-    */
-    void navigator.serviceWorker.ready
-      .then(registration => {
-        const worker =
-          registration.active ??
-          navigator.serviceWorker.controller;
-
-        worker?.postMessage({
-          type:
-            'bafia-push-session-state',
-          data:
-            state
-        });
-      })
-      .catch(error => {
-        console.warn(
-          'Could not sync push session state',
-          error
-        );
-      });
-  }
-
   private reportOfficialCloudMessagingProbe(
     message: string
   ) {
@@ -1496,7 +1432,21 @@ export default class Server extends Events<ServerEvents> {
     );
   }
 
-  private async tryRegisterOfficialCloudMessagingToken() {
+
+  officialPushRegistration?: Promise<boolean>;
+  tryRegisterOfficialCloudMessagingToken(): Promise<boolean> {
+    if(this.officialPushRegistration) return this.officialPushRegistration;
+    const registration = this.performOfficialCloudMessagingRegistration();
+    this.officialPushRegistration = registration;
+    void registration.then(() => {
+      if(this.officialPushRegistration === registration) this.officialPushRegistration = undefined;
+    }, () => {
+      if(this.officialPushRegistration === registration) this.officialPushRegistration = undefined;
+    });
+    return registration;
+  }
+
+  private async performOfficialCloudMessagingRegistration(): Promise<boolean> {
     if(
       !App.privateMessageNotificationsEnabled ||
       !window.isSecureContext ||
@@ -1504,8 +1454,13 @@ export default class Server extends Events<ServerEvents> {
       Notification.permission !== 'granted' ||
       !('serviceWorker' in navigator)
     ) {
-      return;
+      return false;
     }
+
+    const socket = this.webSocket;
+    const account = App.user?.objectId;
+    const current = () => App.privateMessageNotificationsEnabled && !!account && App.user?.objectId === account && !!App.user?.token && this.webSocket === socket && socket?.readyState === WebSocket.OPEN;
+    if(!current()) return false;
 
     /*
       Values below are public Firebase client configuration extracted from the
@@ -1554,7 +1509,7 @@ export default class Server extends Events<ServerEvents> {
         this.reportOfficialCloudMessagingProbe(
           'Firebase Web Messaging сообщил, что этот iPhone/PWA не поддерживается. Тогда официальный FCM-путь отпадает и пойдём через обычный Web Push bridge.'
         );
-        return;
+        return false;
       }
 
       const appName =
@@ -1593,6 +1548,7 @@ export default class Server extends Events<ServerEvents> {
         getToken() without one and then uses the project's default VAPID key.
         This is exactly what this probe is testing.
       */
+      if(!current()) return false;
       const cloudMessagingToken =
         String(
           await firebaseMessagingModule.getToken(
@@ -1605,11 +1561,15 @@ export default class Server extends Events<ServerEvents> {
           ''
         ).trim();
 
+      if(!current()) {
+        if(!App.privateMessageNotificationsEnabled) await App.clearPrivateMessagePushSubscription();
+        return false;
+      }
       if(!cloudMessagingToken) {
         this.reportOfficialCloudMessagingProbe(
           'Firebase не выдал Web FCM token. Текущие уведомления не сломаны; просто официальный push-путь пока не подключился.'
         );
-        return;
+        return false;
       }
 
       const savedToken =
@@ -1657,6 +1617,10 @@ export default class Server extends Events<ServerEvents> {
       );
 
       await responsePromise;
+      if(!current()) {
+        if(!App.privateMessageNotificationsEnabled) await App.clearPrivateMessagePushSubscription();
+        return false;
+      }
 
       localStorage.setItem(
         'bafia.officialCloudMessagingToken',
@@ -1671,12 +1635,13 @@ export default class Server extends Events<ServerEvents> {
         )
       );
 
-      this.syncPushNotificationWorkerState();
 
       if(!wasAlreadySaved) {
         this.logger.info('Official Web FCM registration acknowledged.');
       }
+      return true;
     } catch(error) {
+      if(!App.privateMessageNotificationsEnabled) { await App.clearPrivateMessagePushSubscription(); return false; }
       console.error(
         'Official FCM Web probe failed',
         error
@@ -1690,6 +1655,7 @@ export default class Server extends Events<ServerEvents> {
       this.reportOfficialCloudMessagingProbe(
         `Официальный FCM-путь не зарегистрировался:\n${message}\n\nОбычные уведомления Бафии продолжают работать. По этой ошибке решим, можно ли использовать родной Firebase или нужен Web Push bridge.`
       );
+      return false;
     }
   }
 
@@ -1699,7 +1665,6 @@ export default class Server extends Events<ServerEvents> {
 
     if(App.config.auth){
       await this.auth.auth();
-      this.syncPushNotificationWorkerState();
     } else {
       App.screen = new Authorization();
     }

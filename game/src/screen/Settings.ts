@@ -176,14 +176,17 @@ export default class Settings extends Screen{
           ? 'Выключить'
           : 'Включить',
         async() => {
+          if(notificationButton.disabled) return;
+          notificationButton.disabled = true;
+          try {
           if(
             App.privateMessageNotificationsEnabled
           ) {
-            App.disablePrivateMessageNotifications();
+            const stopped = await App.disablePrivateMessageNotifications();
             refreshNotificationButton();
 
             await MessageBox(
-              'Системные уведомления о личных сообщениях выключены.'
+              stopped ? 'Системные и фоновые уведомления выключены.' : 'Обычные уведомления выключены, но отменить фоновую подписку пока не удалось. Отключите уведомления Бафии в настройках телефона.'
             );
 
             return;
@@ -194,9 +197,13 @@ export default class Settings extends Screen{
 
           refreshNotificationButton();
 
+          if(result === 'enabled-background') {
+            await MessageBox('Уведомления включены, фоновая подписка подтверждена сервером. Доставку при блокировке телефона можно проверить реальным сообщением.');
+            return;
+          }
           if(result === 'enabled') {
             await MessageBox(
-              'Уведомления включены. Пока Бафия запущена или остаётся живой в фоне, входящие личные сообщения смогут появляться как системные уведомления.'
+              'Обычные уведомления включены, но фоновую подписку сервер пока не подтвердил. При следующем подключении Бафия попробует снова.'
             );
 
             return;
@@ -229,6 +236,7 @@ export default class Settings extends Screen{
           await MessageBox(
             'Не удалось подготовить уведомления. Проверьте HTTPS и service worker.'
           );
+          } finally { notificationButton.disabled = false; refreshNotificationButton(); }
         }
       );
 

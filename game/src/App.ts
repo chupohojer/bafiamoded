@@ -190,6 +190,7 @@ class App extends Events<AppEvents> {
       It only prepares the existing PWA service worker.
     */
     void this.#ensureNotificationServiceWorker();
+    if(localStorage.getItem(this.#privateMessageNotificationsStorageKey) === '0') void this.disablePrivateMessageNotifications();
 
     Bafia.init();
 
@@ -217,16 +218,58 @@ class App extends Events<AppEvents> {
     return Notification.permission;
   }
 
-  disablePrivateMessageNotifications() {
-    localStorage.setItem(
-      this.#privateMessageNotificationsStorageKey,
-      '0'
-    );
+
+  async clearPrivateMessagePushSubscription(): Promise<boolean> {
+    try {
+      if('serviceWorker' in navigator) {
+        const registration = await navigator.serviceWorker.getRegistration(new URL('./', document.baseURI).toString());
+        if(registration?.pushManager) {
+          const subscription = await registration.pushManager.getSubscription();
+          if(subscription) await subscription.unsubscribe();
+          if(await registration.pushManager.getSubscription()) return false;
+        }
+        if(registration) {
+          try {
+            const notifications = await registration.getNotifications();
+            for(const notification of notifications) {
+              if(notification.tag.startsWith('bafia-private-') || notification.tag.startsWith('bafia-official-')) notification.close();
+            }
+          } catch {}
+        }
+      }
+      localStorage.removeItem('bafia.officialCloudMessagingToken');
+      localStorage.removeItem('bafia.officialCloudMessagingTokenUser');
+      return true;
+    } catch(error) {
+      console.warn('Could not unsubscribe private-message push', error);
+      return false;
+    }
+  }
+
+  async disablePrivateMessageNotifications(): Promise<boolean> {
+    localStorage.setItem(this.#privateMessageNotificationsStorageKey, '0');
+    // Turn off local notifications now; drain any registration already in flight.
+    const first = await this.clearPrivateMessagePushSubscription();
+    const pending = this.server?.officialPushRegistration;
+    if(!pending) return first;
+    let timer: number | undefined;
+    try {
+      const settled = await Promise.race([
+        pending.then(() => true, () => true),
+        new Promise<boolean>(resolve => { timer = window.setTimeout(() => resolve(false), 12000); })
+      ]);
+      if(this.privateMessageNotificationsEnabled) return false;
+      const cleared = await this.clearPrivateMessagePushSubscription();
+      return settled && cleared;
+    } finally {
+      if(timer !== undefined) window.clearTimeout(timer);
+    }
   }
 
   async enablePrivateMessageNotifications():
     Promise<
       'enabled' |
+      'enabled-background' |
       'denied' |
       'unsupported' |
       'insecure' |
@@ -275,7 +318,11 @@ class App extends Events<AppEvents> {
         '1'
       );
 
-      return 'enabled';
+      let timer: number | undefined;
+      try {
+        const activated = await Promise.race([this.server?.tryRegisterOfficialCloudMessagingToken() ?? Promise.resolve(false), new Promise<boolean>(resolve => { timer = window.setTimeout(() => resolve(false), 15000); })]);
+        return activated ? 'enabled-background' : 'enabled';
+      } finally { if(timer !== undefined) window.clearTimeout(timer); }
     } catch(error) {
       console.error(
         'Notification enable error',
@@ -383,6 +430,7 @@ class App extends Events<AppEvents> {
         */
       }
 
+      if(!this.privateMessageNotificationsEnabled) return false;
       await registration.showNotification(
         options.title ||
           'Новое личное сообщение',

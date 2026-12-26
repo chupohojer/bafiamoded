@@ -36734,19 +36734,23 @@ function mountNicknameChange(
             "Личные сообщения",
             App_default.privateMessageNotificationsEnabled ? "Выключить" : "Включить",
             async () => {
+              if(notificationButton.disabled) return;
+              notificationButton.disabled=true;
+              try {
               if (App_default.privateMessageNotificationsEnabled) {
-                App_default.disablePrivateMessageNotifications();
+                const stopped = await App_default.disablePrivateMessageNotifications();
                 refreshNotificationButton();
                 await MessageBox_default(
-                  "Системные уведомления о личных сообщениях выключены."
+                  stopped ? "Системные и фоновые уведомления выключены." : "Обычные уведомления выключены, но отменить фоновую подписку пока не удалось. Отключите уведомления Бафии в настройках телефона."
                 );
                 return;
               }
               const result = await App_default.enablePrivateMessageNotifications();
               refreshNotificationButton();
+              if(result === "enabled-background") { await MessageBox_default("Уведомления включены, фоновая подписка подтверждена сервером. Доставку при блокировке телефона можно проверить реальным сообщением."); return; }
               if (result === "enabled") {
                 await MessageBox_default(
-                  "Уведомления включены. Пока Бафия запущена или остаётся живой в фоне, входящие личные сообщения смогут появляться как системные уведомления."
+                  "Обычные уведомления включены, но фоновую подписку сервер пока не подтвердил. При следующем подключении Бафия попробует снова."
                 );
                 return;
               }
@@ -36771,6 +36775,7 @@ function mountNicknameChange(
               await MessageBox_default(
                 "Не удалось подготовить уведомления. Проверьте HTTPS и service worker."
               );
+              } finally { notificationButton.disabled=false; refreshNotificationButton(); }
             }
           );
           addButton(
@@ -44378,40 +44383,6 @@ class MafiaEndpointRotation {
           );
           return true;
         }
-        syncPushNotificationWorkerState() {
-          if (!App_default.privateMessageNotificationsEnabled || !("serviceWorker" in navigator) || !App_default.user?.objectId || !App_default.user?.token) {
-            return;
-          }
-          const serverUrl = String(
-            this.webSocket?.url || localStorage.ip || App_default.config.uriServer || ""
-          ).trim();
-          if (!serverUrl)
-            return;
-          const state = {
-            serverUrl,
-            userObjectId: String(
-              App_default.user.objectId
-            ),
-            token: String(
-              App_default.user.token
-            ),
-            playerObjectId: String(
-              App_default.user.playerObjectId ?? ""
-            )
-          };
-          void navigator.serviceWorker.ready.then((registration) => {
-            const worker = registration.active ?? navigator.serviceWorker.controller;
-            worker?.postMessage({
-              type: "bafia-push-session-state",
-              data: state
-            });
-          }).catch((error2) => {
-            console.warn(
-              "Could not sync push session state",
-              error2
-            );
-          });
-        }
         reportOfficialCloudMessagingProbe(message) {
           if (this.officialCloudMessagingProbeReported) {
             return;
@@ -44425,10 +44396,26 @@ class MafiaEndpointRotation {
             }
           );
         }
-        async tryRegisterOfficialCloudMessagingToken() {
+        officialPushRegistration                   ;
+  tryRegisterOfficialCloudMessagingToken()                   {
+    if(this.officialPushRegistration) return this.officialPushRegistration;
+    const registration = this.performOfficialCloudMessagingRegistration();
+    this.officialPushRegistration = registration;
+    void registration.then(() => {
+      if(this.officialPushRegistration === registration) this.officialPushRegistration = undefined;
+    }, () => {
+      if(this.officialPushRegistration === registration) this.officialPushRegistration = undefined;
+    });
+    return registration;
+  }
+        async performOfficialCloudMessagingRegistration() {
           if (!App_default.privateMessageNotificationsEnabled || !window.isSecureContext || !("Notification" in window) || Notification.permission !== "granted" || !("serviceWorker" in navigator)) {
-            return;
+            return false;
           }
+          const socket = this.webSocket;
+          const account = App_default.user?.objectId;
+          const current = () => App_default.privateMessageNotificationsEnabled && !!account && App_default.user?.objectId === account && !!App_default.user?.token && this.webSocket === socket && socket?.readyState === WebSocket.OPEN;
+          if(!current()) return false;
           const firebaseConfig = {
             apiKey: "AIzaSyDKCD-m3gkBKieE5qXJkfx7zhxPGV8AAuI",
             appId: "1:1030207029768:android:dba8050cf5a28a4c",
@@ -44446,7 +44433,7 @@ class MafiaEndpointRotation {
               this.reportOfficialCloudMessagingProbe(
                 "Firebase Web Messaging \u0441\u043E\u043E\u0431\u0449\u0438\u043B, \u0447\u0442\u043E \u044D\u0442\u043E\u0442 iPhone/PWA \u043D\u0435 \u043F\u043E\u0434\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u0435\u0442\u0441\u044F. \u0422\u043E\u0433\u0434\u0430 \u043E\u0444\u0438\u0446\u0438\u0430\u043B\u044C\u043D\u044B\u0439 FCM-\u043F\u0443\u0442\u044C \u043E\u0442\u043F\u0430\u0434\u0430\u0435\u0442 \u0438 \u043F\u043E\u0439\u0434\u0451\u043C \u0447\u0435\u0440\u0435\u0437 \u043E\u0431\u044B\u0447\u043D\u044B\u0439 Web Push bridge."
               );
-              return;
+              return false;
             }
             const appName = "bafia-official-push";
             const existingApp = firebaseAppModule.getApps().find(
@@ -44460,6 +44447,7 @@ class MafiaEndpointRotation {
               firebaseApp
             );
             const registration = await navigator.serviceWorker.ready;
+            if(!current()) return false;
             const cloudMessagingToken = String(
               await firebaseMessagingModule.getToken(
                 messaging,
@@ -44468,11 +44456,15 @@ class MafiaEndpointRotation {
                 }
               ) ?? ""
             ).trim();
+            if(!current()) {
+              if(!App_default.privateMessageNotificationsEnabled) await App_default.clearPrivateMessagePushSubscription();
+              return false;
+            }
             if (!cloudMessagingToken) {
               this.reportOfficialCloudMessagingProbe(
                 "Firebase \u043D\u0435 \u0432\u044B\u0434\u0430\u043B Web FCM token. \u0422\u0435\u043A\u0443\u0449\u0438\u0435 \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F \u043D\u0435 \u0441\u043B\u043E\u043C\u0430\u043D\u044B; \u043F\u0440\u043E\u0441\u0442\u043E \u043E\u0444\u0438\u0446\u0438\u0430\u043B\u044C\u043D\u044B\u0439 push-\u043F\u0443\u0442\u044C \u043F\u043E\u043A\u0430 \u043D\u0435 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u043B\u0441\u044F."
               );
-              return;
+              return false;
             }
             const savedToken = localStorage.getItem(
               "bafia.officialCloudMessagingToken"
@@ -44494,6 +44486,10 @@ class MafiaEndpointRotation {
               }
             );
             await responsePromise;
+            if(!current()) {
+              if(!App_default.privateMessageNotificationsEnabled) await App_default.clearPrivateMessagePushSubscription();
+              return false;
+            }
             localStorage.setItem(
               "bafia.officialCloudMessagingToken",
               cloudMessagingToken
@@ -44504,11 +44500,12 @@ class MafiaEndpointRotation {
                 App_default.user.objectId ?? ""
               )
             );
-            this.syncPushNotificationWorkerState();
             if (!wasAlreadySaved) {
               this.logger.info("Official Web FCM registration acknowledged.");
             }
+            return true;
           } catch (error2) {
+            if(!App_default.privateMessageNotificationsEnabled) { await App_default.clearPrivateMessagePushSubscription(); return false; }
             console.error(
               "Official FCM Web probe failed",
               error2
@@ -44520,6 +44517,7 @@ ${message}
 
 \u041E\u0431\u044B\u0447\u043D\u044B\u0435 \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F \u0411\u0430\u0444\u0438\u0438 \u043F\u0440\u043E\u0434\u043E\u043B\u0436\u0430\u044E\u0442 \u0440\u0430\u0431\u043E\u0442\u0430\u0442\u044C. \u041F\u043E \u044D\u0442\u043E\u0439 \u043E\u0448\u0438\u0431\u043A\u0435 \u0440\u0435\u0448\u0438\u043C, \u043C\u043E\u0436\u043D\u043E \u043B\u0438 \u0438\u0441\u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u044C \u0440\u043E\u0434\u043D\u043E\u0439 Firebase \u0438\u043B\u0438 \u043D\u0443\u0436\u0435\u043D Web Push bridge.`
             );
+            return false;
           }
         }
         async #init() {
@@ -44527,7 +44525,6 @@ ${message}
           this.logger.info(`Connected to server`);
           if (App_default.config.auth) {
             await this.auth.auth();
-            this.syncPushNotificationWorkerState();
           } else {
             App_default.screen = new Authorization();
           }
@@ -45247,6 +45244,7 @@ ${getLogs().join("\n")}
           this.#initEvents();
           this.#initNotificationClickHandling();
           void this.#ensureNotificationServiceWorker();
+          if(localStorage.getItem(this.#privateMessageNotificationsStorageKey) === "0") void this.disablePrivateMessageNotifications();
           Bafia_default.init();
           if (navigator.storage && navigator.storage.persist && (isIOS() || isMacOS())) {
             const persisted = await navigator.storage.persisted();
@@ -45264,12 +45262,52 @@ ${getLogs().join("\n")}
           }
           return Notification.permission;
         }
-        disablePrivateMessageNotifications() {
-          localStorage.setItem(
-            this.#privateMessageNotificationsStorageKey,
-            "0"
-          );
+        async clearPrivateMessagePushSubscription()                   {
+    try {
+      if('serviceWorker' in navigator) {
+        const registration = await navigator.serviceWorker.getRegistration(new URL('./', document.baseURI).toString());
+        if(registration?.pushManager) {
+          const subscription = await registration.pushManager.getSubscription();
+          if(subscription) await subscription.unsubscribe();
+          if(await registration.pushManager.getSubscription()) return false;
         }
+        if(registration) {
+          try {
+            const notifications = await registration.getNotifications();
+            for(const notification of notifications) {
+              if(notification.tag.startsWith('bafia-private-') || notification.tag.startsWith('bafia-official-')) notification.close();
+            }
+          } catch {}
+        }
+      }
+      localStorage.removeItem('bafia.officialCloudMessagingToken');
+      localStorage.removeItem('bafia.officialCloudMessagingTokenUser');
+      return true;
+    } catch(error) {
+      console.warn('Could not unsubscribe private-message push', error);
+      return false;
+    }
+  }
+
+  async disablePrivateMessageNotifications()                   {
+    localStorage.setItem(this.#privateMessageNotificationsStorageKey, '0');
+    // Turn off local notifications now; drain any registration already in flight.
+    const first = await this.clearPrivateMessagePushSubscription();
+    const pending = this.server?.officialPushRegistration;
+    if(!pending) return first;
+    let timer                    ;
+    try {
+      const settled = await Promise.race([
+        pending.then(() => true, () => true),
+        new Promise         (resolve => { timer = window.setTimeout(() => resolve(false), 12000); })
+      ]);
+      if(this.privateMessageNotificationsEnabled) return false;
+      const cleared = await this.clearPrivateMessagePushSubscription();
+      return settled && cleared;
+    } finally {
+      if(timer !== undefined) window.clearTimeout(timer);
+    }
+  }
         async enablePrivateMessageNotifications() {
           if (!window.isSecureContext) {
             return "insecure";
@@ -45295,7 +45333,11 @@ ${getLogs().join("\n")}
               this.#privateMessageNotificationsStorageKey,
               "1"
             );
-            return "enabled";
+            let timer;
+            try {
+              const activated = await Promise.race([this.server?.tryRegisterOfficialCloudMessagingToken() ?? Promise.resolve(false), new Promise(resolve => { timer = window.setTimeout(() => resolve(false), 15000); })]);
+              return activated ? "enabled-background" : "enabled";
+            } finally { if(timer !== undefined) window.clearTimeout(timer); }
           } catch (error2) {
             console.error(
               "Notification enable error",
@@ -45343,6 +45385,7 @@ ${getLogs().join("\n")}
               }
             } catch {
             }
+            if(!this.privateMessageNotificationsEnabled) return false;
             await registration.showNotification(
               options.title || "\u041D\u043E\u0432\u043E\u0435 \u043B\u0438\u0447\u043D\u043E\u0435 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0435",
               {
