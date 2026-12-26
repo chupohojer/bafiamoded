@@ -107,42 +107,25 @@ async function cropAvatarForUpload(
     const overlay =
       document.createElement('div');
 
-    overlay.style.position = 'fixed';
-    overlay.style.inset = '0';
-    overlay.style.zIndex = '2147483500';
-    overlay.style.background =
-      'rgba(0,0,0,.88)';
-    overlay.style.display = 'flex';
-    overlay.style.alignItems = 'center';
-    overlay.style.justifyContent = 'center';
-    overlay.style.padding =
-      '10px';
-    overlay.style.boxSizing =
-      'border-box';
-    overlay.style.touchAction =
-      'none';
+    overlay.className = 'bafia-avatar-crop-overlay';
+    Object.assign(overlay.style,{
+      position:'fixed',top:'0',left:'0',right:'auto',bottom:'auto',zIndex:'2147483500',
+      background:'rgba(0,0,0,.78)',display:'flex',alignItems:'center',justifyContent:'center',
+      padding:'10px',boxSizing:'border-box',touchAction:'pan-y',overscrollBehavior:'contain',
+      overflow:'hidden',fontFamily:'-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif'
+    });
 
-    const panel =
-      document.createElement('div');
-
-    panel.style.width =
-      'min(390px, 96vw)';
-    panel.style.maxHeight =
-      'calc(100dvh - 20px)';
-    panel.style.overflowY =
-      'auto';
-    panel.style.boxSizing =
-      'border-box';
-    panel.style.padding =
-      '14px';
-    panel.style.borderRadius =
-      '16px';
-    panel.style.background =
-      'linear-gradient(180deg, #d7d2cf 0%, #c6c0bc 100%)';
-    panel.style.boxShadow =
-      '0 12px 40px rgba(0,0,0,.42)';
-    panel.style.color =
-      '#151515';
+    const panel=document.createElement('div');
+    panel.className='bafia-avatar-crop-panel';
+    panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');
+    panel.setAttribute('aria-label','Обрезать фото');panel.tabIndex=-1;
+    Object.assign(panel.style,{
+      width:'100%',maxWidth:'350px',maxHeight:'100%',minHeight:'0',overflowY:'auto',overflowX:'hidden',
+      overscrollBehavior:'contain',WebkitOverflowScrolling:'touch',
+      boxSizing:'border-box',padding:'11px 12px',borderRadius:'13px',
+      background:'linear-gradient(180deg,#d7d2cf,#c6c0bc)',boxShadow:'0 9px 28px rgba(0,0,0,.4)',
+      color:'#242021',scrollbarWidth:'thin',scrollbarColor:'#9c8d87 transparent'
+    });
 
     overlay.appendChild(panel);
 
@@ -154,11 +137,11 @@ async function cropAvatarForUpload(
     title.style.textAlign =
       'center';
     title.style.fontSize =
-      '22px';
+      '18px';
     title.style.fontWeight =
       '800';
     title.style.marginBottom =
-      '10px';
+      '6px';
 
     panel.appendChild(title);
 
@@ -166,7 +149,7 @@ async function cropAvatarForUpload(
       document.createElement('div');
 
     hint.textContent =
-      'Двигай фото пальцем. Масштаб — ползунком или двумя пальцами.';
+      'Двигай фото пальцем. Масштаб — ползунком или щипком.';
     hint.style.textAlign =
       'center';
     hint.style.fontSize =
@@ -174,7 +157,7 @@ async function cropAvatarForUpload(
     hint.style.lineHeight =
       '1.25';
     hint.style.margin =
-      '0 auto 10px';
+      '0 auto 7px';
     hint.style.opacity =
       '.78';
     hint.style.maxWidth =
@@ -188,11 +171,11 @@ async function cropAvatarForUpload(
     shapeRow.style.display =
       'grid';
     shapeRow.style.gridTemplateColumns =
-      '1fr 1fr';
+      'minmax(0,1fr) minmax(0,1fr)';
     shapeRow.style.gap =
-      '8px';
+      '6px';
     shapeRow.style.marginBottom =
-      '12px';
+      '8px';
 
     panel.appendChild(shapeRow);
 
@@ -213,13 +196,13 @@ async function cropAvatarForUpload(
       [circleBtn, squareBtn]
     ) {
       button.style.height =
-        '42px';
+        '36px';
       button.style.border =
         '1px solid #6d2c30';
       button.style.borderRadius =
         '10px';
       button.style.fontSize =
-        '16px';
+        '14px';
       button.style.fontWeight =
         '750';
       button.style.cursor =
@@ -238,9 +221,8 @@ async function cropAvatarForUpload(
     canvasWrap.style.alignItems =
       'center';
     canvasWrap.style.margin =
-      '0 auto 12px';
-    canvasWrap.style.minHeight =
-      'min(78vw, 320px)';
+      '0 auto 9px';
+    canvasWrap.style.minHeight='0';
 
     panel.appendChild(canvasWrap);
 
@@ -274,10 +256,9 @@ async function cropAvatarForUpload(
         previewPixelRatio
       );
 
-    canvas.style.width =
-      'min(78vw, 320px)';
-    canvas.style.height =
-      'min(78vw, 320px)';
+    canvas.className='bafia-avatar-crop-canvas';
+    canvas.style.width='240px';
+    canvas.style.height='240px';
     canvas.style.display =
       'block';
     canvas.style.background =
@@ -424,7 +405,7 @@ async function cropAvatarForUpload(
           : '12px';
 
       canvas.style.outline =
-        '3px solid rgba(255,255,255,.92)';
+        '2px solid rgba(255,255,255,.82)';
 
       circleBtn.style.background =
         shape === 'circle'
@@ -447,13 +428,17 @@ async function cropAvatarForUpload(
           : '#202020';
     };
 
+    circleBtn.setAttribute('aria-pressed','true');
+    squareBtn.setAttribute('aria-pressed','false');
     circleBtn.onclick = () => {
       shape = 'circle';
+      circleBtn.setAttribute('aria-pressed','true');squareBtn.setAttribute('aria-pressed','false');
       render();
     };
 
     squareBtn.onclick = () => {
       shape = 'square';
+      circleBtn.setAttribute('aria-pressed','false');squareBtn.setAttribute('aria-pressed','true');
       render();
     };
 
@@ -477,13 +462,13 @@ async function cropAvatarForUpload(
     zoomRow.style.display =
       'grid';
     zoomRow.style.gridTemplateColumns =
-      '34px 1fr 34px';
+      '26px minmax(0,1fr) 26px';
     zoomRow.style.alignItems =
       'center';
     zoomRow.style.gap =
       '8px';
     zoomRow.style.marginBottom =
-      '14px';
+      '8px';
 
     panel.appendChild(zoomRow);
 
@@ -516,6 +501,9 @@ async function cropAvatarForUpload(
 
     zoomInput.type =
       'range';
+    zoomInput.setAttribute('aria-label','Масштаб аватарки');
+    zoomInput.style.minWidth='0';
+    zoomInput.style.accentColor='var(--bafia-button-border,#ae4957)';
     zoomInput.min =
       '100';
     zoomInput.max =
@@ -754,9 +742,9 @@ async function cropAvatarForUpload(
     actions.style.display =
       'grid';
     actions.style.gridTemplateColumns =
-      '1fr 1fr';
+      'minmax(0,1fr) minmax(0,1fr)';
     actions.style.gap =
-      '10px';
+      '7px';
 
     panel.appendChild(actions);
 
@@ -767,7 +755,7 @@ async function cropAvatarForUpload(
       'Отмена';
 
     cancelBtn.style.height =
-      '48px';
+      '42px';
     cancelBtn.style.borderRadius =
       '11px';
     cancelBtn.style.border =
@@ -777,7 +765,7 @@ async function cropAvatarForUpload(
     cancelBtn.style.color =
       '#202020';
     cancelBtn.style.fontSize =
-      '17px';
+      '15px';
     cancelBtn.style.fontWeight =
       '750';
 
@@ -790,7 +778,7 @@ async function cropAvatarForUpload(
       'Выбрать';
 
     useBtn.style.height =
-      '48px';
+      '42px';
     useBtn.style.borderRadius =
       '11px';
     useBtn.style.border =
@@ -801,12 +789,57 @@ async function cropAvatarForUpload(
     useBtn.style.color =
       'white';
     useBtn.style.fontSize =
-      '17px';
+      '15px';
     useBtn.style.fontWeight =
       '800';
 
     actions.appendChild(useBtn);
 
+    let layoutFrame=0;
+    const vv=window.visualViewport;
+    const zoomOf=(element:HTMLElement)=>{
+      const value=String(getComputedStyle(element).zoom||'1').trim();
+      const num=parseFloat(value);
+      return Number.isFinite(num)&&num>0?(value.endsWith('%')?num/100:num):1;
+    };
+    const fitViewport=()=>{
+      if(!overlay.isConnected)return;
+      const width=Math.max(1,vv?.width||window.innerWidth);
+      const height=Math.max(1,vv?.height||window.innerHeight);
+      const inheritedZoom=zoomOf(document.documentElement)*zoomOf(document.body);
+      // Body is zoomed by 1.5. The upload preview must use actual viewport CSS pixels.
+      let inverse=1/inheritedZoom;
+      Object.assign(overlay.style,{zoom:String(inverse),width:width+'px',height:height+'px',
+        left:(vv?.offsetLeft||0)+'px',top:(vv?.offsetTop||0)+'px'});
+      // Correct against the rendered box in case the browser applies zoom differently.
+      const measured=overlay.getBoundingClientRect();
+      if(measured.width>0&&Math.abs(measured.width-width)>1){
+        inverse*=width/measured.width;
+        overlay.style.zoom=String(inverse);
+      }
+      const inset=20, panelPad=24;
+      const maxWidth=Math.max(64,panel.clientWidth-panelPad-4);
+      const setCanvasSide=(side:number)=>{
+        canvas.style.width=Math.floor(side)+'px';
+        canvas.style.height=Math.floor(side)+'px';
+      };
+      const provisional=Math.max(72,Math.min(270,maxWidth,height-inset-205));
+      setCanvasSide(provisional);
+      // Measure actual title, controls, and footer; only shrink the preview if needed.
+      const chrome=Math.max(0,panel.scrollHeight-canvasWrap.offsetHeight);
+      const available=Math.max(72,height-inset-chrome-3);
+      setCanvasSide(Math.max(72,Math.min(270,maxWidth,available)));
+    };
+    const scheduleViewport=()=>{
+      if(layoutFrame)cancelAnimationFrame(layoutFrame);
+      layoutFrame=requestAnimationFrame(()=>{layoutFrame=0;fitViewport();});
+    };
+    const unbindViewport=()=>{
+      if(layoutFrame)cancelAnimationFrame(layoutFrame);
+      window.removeEventListener('resize',scheduleViewport);
+      vv?.removeEventListener('resize',scheduleViewport);
+      vv?.removeEventListener('scroll',scheduleViewport);
+    };
     let finished = false;
 
     const finish = (
@@ -816,12 +849,14 @@ async function cropAvatarForUpload(
         return;
 
       finished = true;
+      unbindViewport();
       overlay.remove();
       resolve(value);
     };
 
     cancelBtn.onclick = () =>
       finish(null);
+    overlay.onkeydown=event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();finish(null);}};
 
     /*
       Clicking the dark area outside the cropper acts like Cancel.
@@ -984,9 +1019,13 @@ async function cropAvatarForUpload(
 
     render();
 
-    document.body.appendChild(
-      overlay
-    );
+    document.body.appendChild(overlay);
+    fitViewport();
+    window.addEventListener('resize',scheduleViewport);
+    vv?.addEventListener('resize',scheduleViewport);
+    vv?.addEventListener('scroll',scheduleViewport);
+    scheduleViewport();
+
   });
 }
 

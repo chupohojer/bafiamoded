@@ -1,4 +1,5 @@
 import { openBafiaAppearance } from "../utils/Appearance";
+import { openProfilePhotoViewer } from "../utils/ProfilePhotoViewer";
 import { isBafiaPoolBlocked } from "../minigame/Billiards";
 import { inviteBafiaPoolPlayer } from "../minigame/BilliardsOnlineUI";
 import { getBafiaPoolOnline } from "../minigame/BilliardsOnline";
@@ -304,7 +305,7 @@ function bannerPreviewScene(mode: string, source: HTMLElement | null): {deck:HTM
   deck.append(avatar,bio,rank,wallet);return {deck,width};
 }
 
-function editLocalBanner(id: string) {
+export function editLocalBanner(id: string) {
   if (bannerEditorOpen || !id || id !== bannerAccountId()) return;
   const box = new Box({title:'ОФОРМЛЕНИЕ',width:390,height:640,canCloseAnywhere:true});
   box.element.classList.add('bfa-banner-sheet');
@@ -983,70 +984,18 @@ export default async function ProfileInfo(playerObjectId: string){
     appendTo: avatarWrap
   });
 
-  /*
-    Full-screen avatar viewer.
-    It is attached directly to document.body with a very high z-index,
-    so it cannot end up behind the PROFILE Box.
-  */
-  avatar.onclick = () => {
-    const overlay = document.createElement('div');
-
-    overlay.style.position = 'fixed';
-    overlay.style.inset = '0';
-    overlay.style.zIndex = '2147483000';
-    overlay.style.background = 'rgba(0, 0, 0, 0.88)';
-    overlay.style.display = 'flex';
-    overlay.style.alignItems = 'center';
-    overlay.style.justifyContent = 'center';
-    overlay.style.padding = '18px';
-    overlay.style.boxSizing = 'border-box';
-
-    const fullAvatar = document.createElement('img');
-
-    fullAvatar.src = avatar.src;
-    fullAvatar.alt = profile.username;
-    fullAvatar.dataset.bafiaAvatarId =
-      avatarIdentity;
-    fullAvatar.style.maxWidth = '94vw';
-    fullAvatar.style.maxHeight = '88dvh';
-    fullAvatar.style.width = 'auto';
-    fullAvatar.style.height = 'auto';
-    fullAvatar.style.objectFit = 'contain';
-    fullAvatar.style.borderRadius = '8px';
-    fullAvatar.style.boxShadow = '0 8px 35px rgba(0,0,0,.45)';
-
-    const closeAvatar = document.createElement('button');
-
-    closeAvatar.type = 'button';
-    closeAvatar.textContent = '×';
-    closeAvatar.style.position = 'fixed';
-    closeAvatar.style.top = '18px';
-    closeAvatar.style.right = '18px';
-    closeAvatar.style.width = '48px';
-    closeAvatar.style.height = '48px';
-    closeAvatar.style.padding = '0';
-    closeAvatar.style.border = '1px solid rgba(255,255,255,.55)';
-    closeAvatar.style.borderRadius = '10px';
-    closeAvatar.classList.add("bfa-header-tool");
-    closeAvatar.style.background = 'rgba(210, 55, 65, .96)';
-    closeAvatar.style.color = 'white';
-    closeAvatar.style.fontSize = '38px';
-    closeAvatar.style.lineHeight = '42px';
-
-    const close = () => overlay.remove();
-
-    closeAvatar.onclick = e => {
-      e.stopPropagation();
-      close();
-    };
-
-    fullAvatar.onclick = e => e.stopPropagation();
-    overlay.onclick = close;
-
-    overlay.appendChild(fullAvatar);
-    overlay.appendChild(closeAvatar);
-    document.body.appendChild(overlay);
+  // Keep the viewer above the profile and tear it down if the profile closes.
+  let closeProfilePhoto:(()=>void)|null=null;
+  avatar.setAttribute('aria-label','Открыть фото профиля');
+  avatar.setAttribute('role','button');avatar.tabIndex=0;
+  avatar.onclick=()=>{
+    if(closeProfilePhoto)return;
+    const displayName=isMe&&App.settings.data.hideUsername?'Ваше фото':String(profile.username||'');
+    closeProfilePhoto=openProfilePhotoViewer(avatar,avatarIdentity,displayName,App.element,()=>{closeProfilePhoto=null;});
   };
+  avatar.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();avatar.click();}};
+  box.on('destroy',()=>closeProfilePhoto?.());
+
 
   const heroRight = createElement('div', {
     css: {

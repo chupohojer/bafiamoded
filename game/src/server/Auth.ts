@@ -73,6 +73,7 @@ export default class Auth {
   }
 
   async auth(auth?: { email?: string, password?: string, token?: string, userId?: string, playerUserId?: string, photo?: string }){
+    const authSocket=this.server.webSocket;
     // @ts-ignore
     if(!auth) auth = App.config.auth;
 
@@ -148,6 +149,7 @@ export default class Auth {
           });
         }
 
+        if(this.server.webSocket===authSocket&&authSocket.readyState===WebSocket.OPEN)this.server.roomRecoveryReadySocket=authSocket;
         App.user.bToken = generateRandomToken();
         if(isReconnect) {
           App.screen.reconnect();

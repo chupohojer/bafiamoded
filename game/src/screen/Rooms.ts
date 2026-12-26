@@ -1,3 +1,4 @@
+import { deleteHistoryRecord, historyViewer } from '../utils/HistoryStore';
 import fs from "../../../core/src/fs/fs";
 import App from "../App";
 import PromptBox from "../dialog/PromptBox";
@@ -1002,13 +1003,8 @@ export default class Rooms extends Screen {
         .case('Удалить', async () => {
           if(!isHistory) return;
           if(!(await ConfirmBox(`Вы уверены что хотите удалить?`))) return;
-          if(!(await fs.existsFile(`${App.config.path}/history.json`)))
-            await fs.writeFile(`${App.config.path}/history.json`, JSON.stringify({ rooms: [] }));
-          const history = JSON.parse(await fs.readFile(`${App.config.path}/history.json`));
-
-          history.rooms.splice(Number(objectId), 1);
-
-          await fs.writeFile(`${App.config.path}/history.json`, JSON.stringify(history));
+          try { await deleteHistoryRecord(fs,App.config.path,room.historySource||room.data,historyViewer(App)); }
+          catch { MessageBox('Не удалось удалить запись. История не очищена.');return; }
           App.screen = new History();
         })
         .case(`Скопировать object id`, () => {

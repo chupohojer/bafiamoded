@@ -1,11 +1,13 @@
+import { rememberFinishedHistory, resetFinishedHistory } from '../utils/HistoryStore';
 // не читайте код пж, иначе глаза выпадут
 // хочу переписать но хз когда
 
 import App from "../App";
+import { RoomStallWatch, missingRoomSnapshotMessages } from "../utils/RoomStallWatch";
 import { MessageStyle, Role, RuRoles } from "../enums";
 import PacketDataKeys from "../../../core/src/PacketDataKeys";
 import Screen from "./Screen";
-import { createElement, insertAtCaret, processEmojis } from '../../../core/src/utils/DOM'
+import { createElement, keepChatInputFocus, insertAtCaret, processEmojis } from '../../../core/src/utils/DOM'
 import Rooms from "./Rooms";
 import MessageBox from "../dialog/MessageBox";
 import { when } from "../../../core/src/utils/TypeScript";
@@ -109,7 +111,7 @@ export default class Room extends Screen {
     const onTouchStart = (event: TouchEvent) => {
       tap = null;
       if(event.target !== field || !event.isTrusted || event.touches.length !== 1 ||
-        document.activeElement === field || field.value !== '')return;
+        document.activeElement === field)return;
       const point = event.touches[0];
       tap = {id:point.identifier,x:point.clientX,y:point.clientY,time:performance.now()};
     };
@@ -125,14 +127,15 @@ export default class Room extends Screen {
       tap = null;
       if(!token || event.target !== field || !event.isTrusted || !event.cancelable ||
         !field.isConnected || document.activeElement === field || field.disabled ||
-        field.readOnly || field.value !== '' || event.touches.length !== 0 ||
+        field.readOnly || event.touches.length !== 0 ||
         event.changedTouches.length !== 1)return;
       const point = event.changedTouches[0];
       if(point.identifier !== token.id || performance.now()-token.time>450 ||
         Math.hypot(point.clientX-token.x,point.clientY-token.y)>10)return;
 
       // Focus inside the trusted gesture without the native reveal scroll.
-      // Existing text, selection gestures and failed focus retain native behavior.
+      // Drafts and inserted mentions need the same protected focus as an empty field.
+      // Selection gestures on an active field, long presses and failed focus stay native.
       try {
         field.focus({preventScroll:true});
         if(document.activeElement === field)event.preventDefault();
@@ -219,6 +222,31 @@ export default class Room extends Screen {
     }
   }
 
+
+  private roomWatchdog=new RoomStallWatch(message=>App.logger.info('[Связь комнаты] '+message));
+  private roomReconnectInProgress=false;
+  private roomRecoveryApplying=false;
+  private roomRecoveryStopped=false;
+
+  private checkRoomRecovery(){
+    const server=App.server,socket=server.webSocket;
+    const eligible=!this.roomRecoveryStopped&&!this.roomReconnectInProgress&&App.screen===this&&
+      server.isReconnectingEnabled&&this.isInitialized&&!this.isHistory&&this.status===3&&!!this.me()&&!!App.user.token&&
+      document.visibilityState==='visible'&&navigator.onLine!==false&&server.roomRecoveryReadySocket===socket&&
+      socket?.readyState===WebSocket.OPEN;
+    const action=this.roomWatchdog.check(Date.now(),socket||null,!!eligible);
+    if(!action||!eligible)return;
+    try{
+      if(action==='reattach'){
+        server.send(PacketDataKeys.CREATE_PLAYER,{
+          [PacketDataKeys.USER_OBJECT_ID]:App.user.objectId,[PacketDataKeys.TOKEN]:App.user.token,
+          [PacketDataKeys.ROOM_OBJECT_ID]:this.roomObjectId,[PacketDataKeys.ROOM_MODEL_TYPE]:this.modelType
+        });
+      }else if(server.webSocket===socket&&server.isReconnectingEnabled){
+        socket.close();
+      }
+    }catch{App.logger.info('[Связь комнаты] Не удалось восстановить подписку');}
+  }
 
   private keyboardCleanup?: () => void;
   private keyboardInsetLogical = 0;
@@ -690,6 +718,19 @@ export default class Room extends Screen {
   }
 
   async reconnect() {
+    // On a fresh authenticated socket, re-attach the live player instead of joining as a new entrant.
+    const ws=App.server.webSocket;
+    if(this.isInitialized&&this.isGame&&!this.isHistory&&!this.roomRecoveryStopped&&App.screen===this&&
+      App.server.roomRecoveryReadySocket===ws&&ws?.readyState===WebSocket.OPEN){
+      this.roomWatchdog.beginReattach(Date.now(),ws);
+      try{App.server.send(PacketDataKeys.CREATE_PLAYER,{
+        [PacketDataKeys.USER_OBJECT_ID]:App.user.objectId,[PacketDataKeys.TOKEN]:App.user.token,
+        [PacketDataKeys.ROOM_OBJECT_ID]:this.roomObjectId,[PacketDataKeys.ROOM_MODEL_TYPE]:this.modelType
+      });}catch{App.logger.info('[Связь комнаты] Не удалось восстановить стол после входа');}
+      return true;
+    }
+    this.roomReconnectInProgress=true;this.roomWatchdog.reset();
+    try {
     this.knownMafiaRoles.clear();
     super.reconnect();
 
@@ -857,6 +898,7 @@ export default class Room extends Screen {
     else this.preInitCallback = preInit;
 
     return true;
+    } finally {this.roomReconnectInProgress=false;this.roomWatchdog.reset();}
   }
 
   async waitAndGetStats(){
@@ -1026,8 +1068,10 @@ export default class Room extends Screen {
     return null;
   }
 
+  viewerPlayerId(){return this.isHistory?String(this.options.data?.replayViewerId||''):App.user.playerObjectId;}
+  viewerUsername(){return this.isHistory?String(this.options.data?.replayViewerName||''):App.user.username;}
   me(){
-    return this.playersData[App.user.playerObjectId];
+    return this.playersData[this.viewerPlayerId()];
   }
 
   async init() {
@@ -1053,7 +1097,7 @@ export default class Room extends Screen {
       while we are still in registration/preparation, redraw the roster once
       so our nickname/avatar decoration appears without delaying entry.
     */
-    void (async() => {
+    if(!this.isHistory)void (async() => {
       try {
         App.server.send("bpg", {
           [PacketDataKeys.USER_OBJECT_ID]:
@@ -1094,6 +1138,8 @@ export default class Room extends Screen {
       ADD_PLAYER / GAME_STATUS updates could arrive during that delay.
     */
     if(!this.isHistory) this.on('message', async data => {
+      const recoverySnapshot=this.roomWatchdog.observe(data,this.roomObjectId,Date.now(),App.server.webSocket)||
+        (data?.[PacketDataKeys.TYPE]===PacketDataKeys.ROOM_STATISTICS&&this.isGame&&this.element.classList.contains('brc-active'));
       if(data[PacketDataKeys.TYPE] == PacketDataKeys.USER_USING_DOUBLE_ACCOUNT){
         App.screen = new Rooms();
         MessageBox(`В данной комнате уже есть игрок, который подключен к тому же интернет подключению, что и вы
@@ -1106,6 +1152,7 @@ export default class Room extends Screen {
 
       if(data[PacketDataKeys.TYPE] == PacketDataKeys.MESSAGE){
         this.addMessage(data[PacketDataKeys.MESSAGE], false, true);
+        if(this.status===4&&[16,17,22].includes(Number(data[PacketDataKeys.MESSAGE]?.[PacketDataKeys.MESSAGE_TYPE])))rememberFinishedHistory(this,App,fs);
 
       } else if(
         data[PacketDataKeys.TYPE] == PacketDataKeys.USERS &&
@@ -1236,7 +1283,9 @@ export default class Room extends Screen {
       } else if(data[PacketDataKeys.TYPE] == PacketDataKeys.PLAYERS_STAT){
         this.playersStat = data;
       } else if(data[PacketDataKeys.TYPE] == PacketDataKeys.GAME_STATUS){
+        const priorStatus=this.status;
         this.status = data[PacketDataKeys.GAME_STATUS][PacketDataKeys.STATUS];
+        if(this.status===3&&priorStatus!==3)resetFinishedHistory(this);
         if(this.status!==3)this.knownMafiaRoles.clear();
         this.timer = data[PacketDataKeys.GAME_STATUS][PacketDataKeys.TIMER];
 
@@ -1254,13 +1303,18 @@ export default class Room extends Screen {
         }
 
         if(this.status == 4) {
+          rememberFinishedHistory(this,App,fs);
           this.updatePlayersGame();
           this.showEndGameResultIfReady();
         }
       } else if(data[PacketDataKeys.TYPE] == PacketDataKeys.ROOM_STATISTICS){
+        this.roomRecoveryApplying=recoverySnapshot;
+        try {
         if(data[PacketDataKeys.ROOM_STATISTICS][PacketDataKeys.GAME_STATUS]){
           const previousStatus = this.status;
+          if(recoverySnapshot&&typeof data[PacketDataKeys.ROOM_STATISTICS][PacketDataKeys.GAME_STATUS][PacketDataKeys.DAYTIME]==='number')this.gameDayTime=data[PacketDataKeys.ROOM_STATISTICS][PacketDataKeys.GAME_STATUS][PacketDataKeys.DAYTIME];
           this.status = data[PacketDataKeys.ROOM_STATISTICS][PacketDataKeys.GAME_STATUS][PacketDataKeys.STATUS];
+          if(this.status===3&&previousStatus!==3)resetFinishedHistory(this);
         if(this.status!==3)this.knownMafiaRoles.clear();
           this.timer = data[PacketDataKeys.ROOM_STATISTICS][PacketDataKeys.GAME_STATUS][PacketDataKeys.TIMER];
           if(this.status == 2 || this.status != previousStatus) this.updateWaitingStatus();
@@ -1303,12 +1357,13 @@ export default class Room extends Screen {
         }
 
         if(this.isGame) {
-          if(this.clearMessages) {
+          if(this.clearMessages&&!recoverySnapshot) {
             this.messages = [];
             this.lastMessage = {}
             this.messagesElem.innerHTML = '';
           }
-          for(const m of data[PacketDataKeys.ROOM_STATISTICS][PacketDataKeys.MESSAGES]) this.addMessage(m, false);
+          const roomSnapshotMessages=data[PacketDataKeys.ROOM_STATISTICS][PacketDataKeys.MESSAGES]??[];
+          for(const m of recoverySnapshot?missingRoomSnapshotMessages(this.messages,roomSnapshotMessages):roomSnapshotMessages)this.addMessage(m,false);
           this.initGame();
           if(this.status == 3)
             this.updatePlayersGame();
@@ -1316,33 +1371,8 @@ export default class Room extends Screen {
           this.updatePlayersWaiting(data[PacketDataKeys.ROOM_STATISTICS][PacketDataKeys.PLAYERS])
         }
 
-        if(this.status == 4) {
-          if(App.settings.data.game.saveHistory) {
-            if(!(await fs.existsFile(`${App.config.path}/history.json`)))
-              await fs.writeFile(`${App.config.path}/history.json`, JSON.stringify({ rooms: [] }));
-            const history = JSON.parse(await fs.readFile(`${App.config.path}/history.json`));
-
-            history.rooms.unshift({
-              messages: this.messages,
-              playersStat: this.playersStat,
-              playersData: this.playersData,
-              modelType: this.modelType,
-              title: this.title,
-              maxPlayers: this.maxPlayers,
-              minPlayers: this.minPlayers,
-              minLevel: this.minLevel,
-              isVipEnabled: this.isVipEnabled,
-              selectedRoles: this.selectedRoles,
-              gameDayTime: this.gameDayTime,
-              isMM: this.options.isMM,
-              createdAt: Date.now()
-            });
-
-            await fs.writeFile(`${App.config.path}/history.json`, JSON.stringify(history));
-
-            App.logger.info(`Saved`);
-          }
-        }
+        if(this.status===4)rememberFinishedHistory(this,App,fs);
+        } finally {this.roomRecoveryApplying=false;}
       } else if(data[PacketDataKeys.TYPE] == PacketDataKeys.ROLES){
         for(const pl of data[PacketDataKeys.ROLES]){
           const uo = pl[PacketDataKeys.USER_OBJECT_ID];
@@ -1360,6 +1390,7 @@ export default class Room extends Screen {
           state and prevented the final revealed cards from looking correct.
         */
         this.status = 4;
+        rememberFinishedHistory(this,App,fs);
         if(this.status!==3)this.knownMafiaRoles.clear();
         this.updatePlayersGame();
         this.showEndGameResultIfReady();
@@ -1410,6 +1441,7 @@ export default class Room extends Screen {
           }
         }
 
+        rememberFinishedHistory(this,App,fs);
         this.updatePlayersGame();
         this.showEndGameResultIfReady();
         // App.screen = new Rooms();
@@ -1713,6 +1745,7 @@ export default class Room extends Screen {
       appendTo: this.element
     });
     footer.className='brc-footer';
+    if(this.isHistory)footer.style.setProperty('display','none','important');
     const footer2 = createElement('div', {
       css: {
         display: 'flex',
@@ -2507,6 +2540,7 @@ export default class Room extends Screen {
 
     this.isInitialized = true
     this.preInitCallback();
+    if(!this.isHistory)this.setInterval('bafia-room-liveness',()=>this.checkRoomRecovery(),1000);
 
     if(this.isGame) this.initGame();
 
@@ -2584,6 +2618,7 @@ export default class Room extends Screen {
   }
 
   async initGame(){
+    this.removeByKey('bafia-room-active-game');
     this.element.classList.add('brc-active');
     this.updateComposerAction?.();
     this.closeMessageStylePicker?.();
@@ -2648,11 +2683,11 @@ export default class Room extends Screen {
     this.resizablePLElem.style.display = 'block';
     this.#changeHeightMessagesElem();
 
-    this.changeDayTime();
+    this.changeDayTime(!this.roomRecoveryApplying);
 
     this.on('resize', () => {
       this.#changeHeightMessagesElem();
-    });
+    }).key('bafia-room-active-game');
 
     if(this.playerRoles){
       this.rolesElem.innerHTML = '';
@@ -2669,14 +2704,14 @@ export default class Room extends Screen {
       }
     }
 
-    const yourRoleMsg = `Вы<br/>${RuRoles[this.me()?.role! - 1]}`;
+    const yourRoleMsg = this.isHistory&&!this.me()?'История<br/>Роль неизвестна':`Вы<br/>${RuRoles[this.me()?.role! - 1]??'Роль неизвестна'}`;
     let mafia: HTMLDivElement, mir: HTMLDivElement, giveUpButton: HTMLButtonElement;
     {
       this.gameInfoElem.innerHTML = '';
       this.gameInfoElem.style.display = 'flex';
       { // me
         const nick = createElement('span', {
-          html: (App.settings.data.game.showIndexPl ? `<span style="color: var(--brc-index-color,#ab1457); font-weight: bold">${(this.me()?.index ?? 0) + 1}</span> ` : '') + noXSS(App.user.username),
+          html: (App.settings.data.game.showIndexPl ? `<span style="color: var(--brc-index-color,#ab1457); font-weight: bold">${(this.me()?.index ?? 0) + 1}</span> ` : '') + noXSS(this.viewerUsername()),
           className: 'black',
           css: {
             fontSize: 'smaller',
@@ -2690,6 +2725,7 @@ export default class Room extends Screen {
           height: 70
         });
         getRoleImg(this.me()?.role ?? 1).then(e => myRoleImg.src = e);
+        if(this.isHistory&&!this.me())myRoleImg.style.visibility='hidden';
         myRoleImg.onmousedown = e => e.preventDefault();
         this.deadImgElem = createElement('img', {
           width: 50,
@@ -2812,7 +2848,7 @@ export default class Room extends Screen {
             giveUpButton.style.display = 'block';
           }
         }
-        giveUpButton.onclick = () => App.server.send(PacketDataKeys.GIVE_UP, { [PacketDataKeys.ROOM_OBJECT_ID]: this.roomObjectId });
+        giveUpButton.onclick = () => {if(!this.isHistory)App.server.send(PacketDataKeys.GIVE_UP, { [PacketDataKeys.ROOM_OBJECT_ID]: this.roomObjectId });};
         div.appendChild(mafia);
         div.appendChild(mir);
         div.appendChild(this.timerEl);
@@ -2821,13 +2857,13 @@ export default class Room extends Screen {
       }
     }
 
-    if(!this.me()?.alive){
+    if(this.me()&&!this.me()?.alive){
       this.deadImgElem.style.top = (this.yourRoleElem.clientHeight + 1)+'px';
       this.deadImgElem.style.display = 'flex';
     }
 
     this.on('message', data => {
-      if(!this.isGame) return;
+      if(this.isHistory||!this.isGame) return;
       if(data[PacketDataKeys.TYPE] == PacketDataKeys.GAME_DAYTIME){
         this.gameDayTime = data[PacketDataKeys.DAYTIME];
         this.changeTimer(data[PacketDataKeys.TIMER]);
@@ -2876,7 +2912,7 @@ export default class Room extends Screen {
 
         this.updatePlayersGame();
       }
-    });
+    }).key('bafia-room-active-game');
 
     this.updatePlayersGame();
   }
@@ -2895,7 +2931,7 @@ export default class Room extends Screen {
     }
   }
 
-  async changeDayTime(){
+  async changeDayTime(resetAutoAction=true){
     this.element.classList.toggle('brc-night',this.gameDayTime<2);
     for(const panel of [this.playersListElem,this.gameInfoElem,this.messagesElem]){
       panel.style.outline = '1px solid var(--brc-outline,#c3ad9f)';
@@ -2914,7 +2950,7 @@ export default class Room extends Screen {
 
     }
 
-    for(const uo in this.playersData){
+    if(resetAutoAction)for(const uo in this.playersData){
       this.playersData[uo].didAutoClick = false;
     }
   }
@@ -2946,7 +2982,7 @@ export default class Room extends Screen {
     this.rememberVisibleMafiaRoles(entries);
     for(const [uo, pl] of entries) {
       const displayRole=this.roleForCard(uo,pl);
-      if(pl.username == App.user.username) {
+      if(this.isHistory?uo===this.viewerPlayerId():pl.username == App.user.username) {
         /*
           At the end the real role stays revealed, but dead.png must remain
           over it — this is the original client's "dead player" mark.
@@ -2975,7 +3011,7 @@ export default class Room extends Screen {
         ) {
           this.deadImgElem.style.top = (this.yourRoleElem.clientHeight + 1)+'px';
           this.deadImgElem.style.display = 'flex';
-          if(App.settings.data.game.showYouDiedMessage) MessageBox(`Вы умерли`);
+          if(!this.isHistory&&App.settings.data.game.showYouDiedMessage) MessageBox(`Вы умерли`);
         }
         if(this.myVoteElem){
           if(typeof this.playersData[uo].vote == 'number' && this.playersData[uo].vote > 0){
@@ -3069,6 +3105,7 @@ export default class Room extends Screen {
         deadImg.style.position = 'absolute';
         deadImg.style.left = '0';
         deadImg.onmousedown = e => e.preventDefault();
+        keepChatInputFocus(deadImg, this.input);
         deadImg.onclick = () => this.addNickToInput(username);
         deadImg.oncontextmenu = contextMenuCallback
         div.appendChild(deadImg);
@@ -3082,6 +3119,7 @@ export default class Room extends Screen {
         roleImg.style.position = 'absolute';
         roleImg.style.left = '0';
         roleImg.onmousedown = e => e.preventDefault();
+        keepChatInputFocus(roleImg, this.input);
         roleImg.onclick = () => this.addNickToInput(username);
         roleImg.oncontextmenu = contextMenuCallback
         div.appendChild(roleImg);
@@ -3129,7 +3167,7 @@ export default class Room extends Screen {
         })());
       if(action == '' && this.gameDayTime == 3) action = 'kill';
       if(this.gameDayTime == 1 && this.me()?.affectedByRoles?.includes(9) && !this.me()?.isNightActionUsed) isActionUsed = false;
-      if(action != '' && this.status == 3 && !isActionUsed && this.me()?.alive && this.playersData[uo].alive){
+      if(!this.isHistory&&action != '' && this.status == 3 && !isActionUsed && this.me()?.alive && this.playersData[uo].alive){
         const actionImg = document.createElement('img');
         getTexture(`roles/${action}.png`).then(e => actionImg.src = e);
         actionImg.width = isMobile() ? 58 : 50;
@@ -3151,11 +3189,12 @@ export default class Room extends Screen {
         }
         div.appendChild(actionImg);
 
-        if(this.playersData[uo].autoClick && !this.playersData[uo].didAutoClick) {
+        if(!this.roomRecoveryApplying && this.playersData[uo].autoClick && !this.playersData[uo].didAutoClick) {
           this.playersData[uo].didAutoClick = true;
           actionImg.click();
         }
       } else {
+        keepChatInputFocus(roleImg, this.input);
         roleImg.onclick = () => this.addNickToInput(username);
       }
 
@@ -3184,7 +3223,7 @@ export default class Room extends Screen {
     const playerObjectId = user ? user[PacketDataKeys.PLAYER_OBJECT_ID] : '';
 
     this.messages.push(m);
-    const own=!!playerObjectId&&playerObjectId===App.user.playerObjectId;
+    const own=!!playerObjectId&&playerObjectId===this.viewerPlayerId();
     const dead=this.isRoomDeadMessage(m,live);
     const lastWord=dead&&this.isRoomLastWord(m);
 
@@ -3231,8 +3270,8 @@ export default class Room extends Screen {
         let cleanText =
           noXSS(msgText);
 
-        if(msgText.includes(`[${App.user.username}]`))
-          cleanText = cleanText.replaceAll(`${App.user.username}`, `<span style="${App.settings.data.hideUsername ? 'filter: blur(5px)' : 'color: var(--brc-mention-color,#ab1457); font-weight: bold'}">${App.user.username}</span>`);
+        if(this.viewerUsername()&&msgText.includes(`[${this.viewerUsername()}]`))
+          cleanText = cleanText.replaceAll(`${this.viewerUsername()}`, `<span style="${App.settings.data.hideUsername ? 'filter: blur(5px)' : 'color: var(--brc-mention-color,#ab1457); font-weight: bold'}">${this.viewerUsername()}</span>`);
 
         processEmojis(
           msg,
@@ -3302,7 +3341,7 @@ export default class Room extends Screen {
                 )
                   ? user.dcrs
                   : (
-                      username === App.user.username
+                      username === this.viewerUsername()
                         ? this.roomOwnDecorations
                         : {}
                     )
@@ -3416,18 +3455,19 @@ export default class Room extends Screen {
         }
 
         if(
-          username == App.user.username &&
+          username == this.viewerUsername() &&
           App.settings.data.hideUsername
         ) {
           nick.style.filter = 'blur(5px)';
         }
 
+        keepChatInputFocus(nick, this.input);
         nick.onclick = () =>
           this.addNickToInput(username);
         const msg = document.createElement('span');
         let cleanText = noXSS(msgText);
-        if(msgText.includes(`[${App.user.username}]`))
-          cleanText = cleanText.replaceAll(`${App.user.username}`, `<span style="${App.settings.data.hideUsername ? 'filter: blur(5px)' : 'color: var(--brc-mention-color,#ab1457); font-weight: bold'}">${App.user.username}</span>`);
+        if(this.viewerUsername()&&msgText.includes(`[${this.viewerUsername()}]`))
+          cleanText = cleanText.replaceAll(`${this.viewerUsername()}`, `<span style="${App.settings.data.hideUsername ? 'filter: blur(5px)' : 'color: var(--brc-mention-color,#ab1457); font-weight: bold'}">${this.viewerUsername()}</span>`);
         processEmojis(msg, cleanText);
         msg.style.color = color;
         msg.style.fontSize = '16px';
@@ -3456,10 +3496,10 @@ export default class Room extends Screen {
       const div = document.createElement('div');
       const username = user?.[PacketDataKeys.USERNAME];
       let msg = text, color = 'black', xssAllowed = false,
-        nickElement = `<span style="${username == App.user.username && App.settings.data.hideUsername ? 'filter: blur(5px)' : ''}">${username}</span>`,
-        nick1Element = text && text.split('#').length > 1 ? `<span style="${text.split('#')[0] == App.user.username && App.settings.data.hideUsername ? 'filter: blur(5px)' : ''}">${text.split('#')[0]}</span>` : '',
-        nick2Element = text && text.split('#').length > 1 ? `<span style="${text.split('#')[2] == App.user.username && App.settings.data.hideUsername ? 'filter: blur(5px)' : ''}">${text.split('#')[2]}</span>` : '',
-        nick3Element = m[PacketDataKeys.USERNAME] ? `<span style="${m[PacketDataKeys.USERNAME]["0"][PacketDataKeys.USERNAME] == App.user.username && App.settings.data.hideUsername ? 'filter: blur(5px)' : ''}">${m[PacketDataKeys.USERNAME]["0"][PacketDataKeys.USERNAME]}</span>` : '';
+        nickElement = `<span style="${username == this.viewerUsername() && App.settings.data.hideUsername ? 'filter: blur(5px)' : ''}">${username}</span>`,
+        nick1Element = text && text.split('#').length > 1 ? `<span style="${text.split('#')[0] == this.viewerUsername() && App.settings.data.hideUsername ? 'filter: blur(5px)' : ''}">${text.split('#')[0]}</span>` : '',
+        nick2Element = text && text.split('#').length > 1 ? `<span style="${text.split('#')[2] == this.viewerUsername() && App.settings.data.hideUsername ? 'filter: blur(5px)' : ''}">${text.split('#')[2]}</span>` : '',
+        nick3Element = m[PacketDataKeys.USERNAME] ? `<span style="${m[PacketDataKeys.USERNAME]["0"][PacketDataKeys.USERNAME] == this.viewerUsername() && App.settings.data.hideUsername ? 'filter: blur(5px)' : ''}">${m[PacketDataKeys.USERNAME]["0"][PacketDataKeys.USERNAME]}</span>` : '';
       if(type == 2) { msg = `Игрок ${nickElement} вошёл`; color = '#186400'; xssAllowed = true }
       else if(type == 3) { msg = `Игрок ${nickElement} вышел`; color = '#940000'; xssAllowed = true }
       else if(type == 4) { msg = `Игра началась` }
@@ -3557,7 +3597,7 @@ export default class Room extends Screen {
 
     const isMe =
       playerObjectId ===
-      App.user.playerObjectId;
+      this.viewerPlayerId();
 
     if(
       isMe ||
@@ -3605,6 +3645,7 @@ export default class Room extends Screen {
   }
 
   sendMessage(message: string, options: { messageStyle?: MessageStyle, messageSticker?: boolean } = {}){
+    if(this.isHistory)return;
     if(message.startsWith(App.settings.data.game.barmanEffect)){
       const symbols = "?!&@#%^~<>*";
       message = Array.from({ length: [...message].length-1 }, () => symbols[Math.random() * symbols.length | 0]).join("");
@@ -4752,6 +4793,7 @@ export default class Room extends Screen {
         nameRow.appendChild(vip);
       }
 
+      keepChatInputFocus(nameRow, this.input);
       nameRow.onclick = () =>
         this.addNickToInput(username);
 
@@ -4777,6 +4819,7 @@ export default class Room extends Screen {
   }
 
   destroy() {
+    this.roomRecoveryStopped=true;this.roomWatchdog.reset();
     const preservePlayer =
       this.preservePlayerOnDestroyOnce;
 
@@ -4793,7 +4836,7 @@ export default class Room extends Screen {
       Only Profile -> PrivateChat consumes the one-shot preserve flag, so the
       account stays in the room while the private chat screen is open.
     */
-    if(!preservePlayer) {
+    if(!preservePlayer&&!this.isHistory) {
       App.server.send(PacketDataKeys.REMOVE_PLAYER, {
         [PacketDataKeys.ROOM_OBJECT_ID]:
           this.roomObjectId,

@@ -54,7 +54,7 @@ export default class Loading extends Screen {
     });
     this.reconnectBtn.onclick = () => {
       this.reconnectBtn.style.opacity = '0';
-      App.server.connect();
+      App.server.reconnectNow();
     }
     div.appendChild(this.reconnectBtn);
 

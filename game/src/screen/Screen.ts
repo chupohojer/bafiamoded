@@ -1,5 +1,6 @@
 import App from "../App";
 import { ensureBafiaAppearance } from "../utils/Appearance";
+import { ensureChatSizes } from "../utils/ChatSizes";
 import { getBackgroundImg } from "../utils/Resources";
 import Events from "../../../core/src/Events";
 import { wait } from "../../../core/src/utils/utils";
@@ -29,6 +30,7 @@ export default class Screen extends Events<ScreenEvents> {
     this.element.style.width = '100%';
     this.element.style.height = '100%';
     ensureBafiaAppearance(App.element);
+    ensureChatSizes(App.element);
     if(name!=='Room' && name!=='PrivateChat' && name!=='GlobalChat')void this.setBackdrop();
 
     wait(50).then(() => {

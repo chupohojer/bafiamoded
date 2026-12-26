@@ -5,7 +5,7 @@ import { noXSS } from "../../../core/src/utils/utils";
 import App from "../App";
 import ProfileInfo from "../dialog/ProfileInfo";
 import { MessageStyle } from "../enums";
-import { createElement, insertAtCaret } from '../../../core/src/utils/DOM'
+import { createElement, keepChatInputFocus, insertAtCaret } from '../../../core/src/utils/DOM'
 import { getAvatarImg, getTexture } from "../utils/Resources";
 import Friends from "./Friends";
 import Screen from "./Screen";
@@ -77,7 +77,7 @@ export default class PrivateChat extends Screen {
     const onTouchStart = (event: TouchEvent) => {
       tap = null;
       if(event.target !== field || !event.isTrusted || event.touches.length !== 1 ||
-        document.activeElement === field || field.value !== '')return;
+        document.activeElement === field)return;
       const point = event.touches[0];
       tap = {id:point.identifier,x:point.clientX,y:point.clientY,time:performance.now()};
     };
@@ -93,14 +93,15 @@ export default class PrivateChat extends Screen {
       tap = null;
       if(!token || event.target !== field || !event.isTrusted || !event.cancelable ||
         !field.isConnected || document.activeElement === field || field.disabled ||
-        field.readOnly || field.value !== '' || event.touches.length !== 0 ||
+        field.readOnly || event.touches.length !== 0 ||
         event.changedTouches.length !== 1)return;
       const point = event.changedTouches[0];
       if(point.identifier !== token.id || performance.now()-token.time>450 ||
         Math.hypot(point.clientX-token.x,point.clientY-token.y)>10)return;
 
       // Focus inside the trusted gesture without the native reveal scroll.
-      // Existing text, selection gestures and failed focus retain native behavior.
+      // Drafts and inserted mentions need the same protected focus as an empty field.
+      // Selection gestures on an active field, long presses and failed focus stay native.
       try {
         field.focus({preventScroll:true});
         if(document.activeElement === field)event.preventDefault();
@@ -1886,6 +1887,7 @@ div.className="bpc-row"+(isMe?" bpc-row-own":"");div.style.display="flex";
         createElement('span', { css: { marginLeft: '2px' }, text: user[PacketDataKeys.VIP] ? username + ` ${user[PacketDataKeys.VIP]}` : username, appendTo: nick });
         if(App.settings.data.hideUsername && username == App.user.username) nick.style.filter = 'blur(5px)';
         nick.className="bpc-nick";
+        keepChatInputFocus(nick, this.input);
         nick.onclick = () => this.addNickToInput(username);
         const msg =
           document.createElement('span');

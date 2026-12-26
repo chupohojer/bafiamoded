@@ -30,6 +30,8 @@ export default class User {
     [Roles.SPY]: 0,
     [Roles.INFORMER]: 0
   }
+  created: unknown = undefined
+  sex: unknown = undefined
   updated = 0
   userRank = 0
   vipUpdated = 0
@@ -87,6 +89,7 @@ export default class User {
     this.playedGames = user[PacketDataKeys.PLAYED_GAMES];
     this.playerRoleStatistics = user[PacketDataKeys.PLAYER_ROLE_STATISTICS];
     this.serverLanguage = user[PacketDataKeys.SERVER_LANGUAGE];
+    if(user[PacketDataKeys.CREATED] != null) this.created = user[PacketDataKeys.CREATED];
     this.updated = user[PacketDataKeys.UPDATED];
     this.vip = !!user[PacketDataKeys.VIP];
     this.winsAsKiller = user[PacketDataKeys.WINS_AS_KILLER];

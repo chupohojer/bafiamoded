@@ -10,6 +10,7 @@ import format from '../../../core/src/utils/format';
 import ConfirmBox from "../dialog/ConfirmBox";
 import { wait } from "../../../core/src/utils/utils";
 import { Logger } from "../../../core/src/logger";
+import { MafiaEndpointRotation, MAFIA_OPEN_TIMEOUT } from "../utils/MafiaEndpoints";
 
 interface ServerEvents {
   connect: () => void
@@ -22,6 +23,9 @@ export default class Server extends Events<ServerEvents> {
   logger = new Logger(this.constructor.name);
 
   webSocket!: WebSocket
+  roomRecoveryReadySocket?: WebSocket
+  private endpointRotation = new MafiaEndpointRotation();
+  private openingTimer?: ReturnType<typeof setTimeout>;
 
   isReconnectingEnabled = true;
 
@@ -108,23 +112,66 @@ export default class Server extends Events<ServerEvents> {
 
     this.on('close', async(ip) => {
       this.stopPrivateMessageUnreadPolling();
-
       if(!this.isReconnectingEnabled) return;
-      this.logger.info(`Connection is closed.. Reconnecting in 1 second..`);
-      await wait(50);
+      const closedSocket=this.webSocket;
+      const delay=this.endpointRotation.nextDelay();
+      this.logger.info('[Связь] Повторное подключение через '+delay+' мс');
+      await wait(delay);
+      if(!this.isReconnectingEnabled||this.webSocket!==closedSocket)return;
       this.connect();
     });
 
     this.connect();
   }
 
+  reconnectNow() {
+    if(!this.isReconnectingEnabled)return;
+    if(this.webSocket && (this.webSocket.readyState===WebSocket.OPEN || this.webSocket.readyState===WebSocket.CONNECTING)) {
+      this.webSocket.close();
+    } else if(!this.webSocket || this.webSocket.readyState===WebSocket.CLOSED) {
+      this.connect();
+    }
+  }
+
   connect(url?: string) {
-    const ip = localStorage.ip || url || App.config.uriServer;
-    this.logger.info(`Connecting to server.. ${ip}`);
-    this.webSocket = new WebSocket(ip);
-    this.webSocket.addEventListener('open', this.#init.bind(this));
-    this.webSocket.addEventListener('error', (e) => console.error(e));
-    this.webSocket.addEventListener('close', () => this.emit('close', ip));
+    if(!this.isReconnectingEnabled)return;
+    if(this.webSocket && this.webSocket.readyState!==WebSocket.CLOSED)return;
+    const configured = localStorage.ip || url || App.config.uriServer;
+    const ip = this.endpointRotation.pick(configured);
+    this.logger.info('[Связь] Подключение: '+ip);
+    this.roomRecoveryReadySocket=undefined;
+    try{this.webSocket = new WebSocket(ip);}catch(error){
+      this.endpointRotation.failedToOpen();
+      this.logger.info('[Связь] Не удалось открыть адрес');
+      this.emit('close',ip);
+      return;
+    }
+    const socket=this.webSocket;
+    let opened=false,openedAt=0;
+    const timer=setTimeout(()=>{
+      if(this.webSocket===socket && socket.readyState===WebSocket.CONNECTING) {
+        this.logger.info('[Связь] Тайм-аут открытия: '+ip);
+        socket.close();
+      }
+    },MAFIA_OPEN_TIMEOUT);
+    this.openingTimer=timer;
+    const clearOpening=()=>{clearTimeout(timer);if(this.openingTimer===timer)this.openingTimer=undefined;};
+    socket.addEventListener('open',()=>{
+      clearOpening();
+      if(this.webSocket!==socket||!this.isReconnectingEnabled)return;
+      opened=true;openedAt=Date.now();this.endpointRotation.opened();
+      this.logger.info('[Связь] Соединение открыто: '+ip);
+      void this.#init();
+    });
+    socket.addEventListener('error', (e) => console.error(e));
+    socket.addEventListener('close', e=>{
+      clearOpening();
+      if(this.webSocket!==socket)return;
+      this.roomRecoveryReadySocket=undefined;
+      if(!opened)this.endpointRotation.failedToOpen();
+      this.logger.info('[Связь] Соединение закрыто. Код: '+e.code+'. Время: '+(opened?Math.round((Date.now()-openedAt)/1000):0)+' с');
+      this.emit('close',ip);
+    });
 
     const ReversePacketDataKeys = Object.fromEntries(Object.entries(PacketDataKeys).map(([k, v]) => [v, k]));
 
@@ -147,10 +194,19 @@ export default class Server extends Events<ServerEvents> {
       return result;
     }
 
-    this.webSocket.addEventListener('message', e => {
+    socket.addEventListener('message', e => {
+      if(this.webSocket!==socket)return;
       let json = JSON.parse(e.data);
       let log = JSON.parse(e.data);
 
+      // The default price comes from the original client; prefer an explicit server quote.
+      const config = json[PacketDataKeys.SERVER_CONFIG];
+      const price = config?.[PacketDataKeys.PRICE_USERNAME_SET] ??
+        (json[PacketDataKeys.TYPE] === PacketDataKeys.SERVER_CONFIG ? json[PacketDataKeys.PRICE_USERNAME_SET] : undefined);
+      if (price !== null && price !== undefined && price !== '') {
+        const value = Number(price);
+        if (Number.isSafeInteger(value) && value > 0) this.config.PRICE_USERNAME_SET = value;
+      }
       this.call('message', json);
       if(json[PacketDataKeys.TIMER] && Object.keys(json).length == 1) return;
       if(json[PacketDataKeys.TYPE] == 'usi' || (PacketDataKeys.TOKEN in json && PacketDataKeys.USER_OBJECT_ID in json)) delete log[PacketDataKeys.USER_ID][PacketDataKeys.TOKEN];
@@ -1365,6 +1421,7 @@ export default class Server extends Events<ServerEvents> {
 
     const serverUrl =
       String(
+        this.webSocket?.url ||
         localStorage.ip ||
         App.config.uriServer ||
         ''
@@ -1660,6 +1717,7 @@ export default class Server extends Events<ServerEvents> {
     */
     this.stopPrivateMessageUnreadPolling();
 
+    this.removeByKey('bafia-global-server-handler');
     this.on('message', async data => {
       this.lastPacket = null;
       this.lastPacket = data;
@@ -1778,7 +1836,7 @@ export default class Server extends Events<ServerEvents> {
           const e = prompt('Введите новый email');
         }
       }
-    });
+    }).key('bafia-global-server-handler');
 
     if(App.config.auth) {
       window.setTimeout(
@@ -1835,8 +1893,10 @@ export default class Server extends Events<ServerEvents> {
   }
 
   destroy(){
+    this.isReconnectingEnabled=false;
+    clearTimeout(this.openingTimer);
     this.stopPrivateMessageUnreadPolling();
     this.removeAllEvents();
-    this.webSocket.close();
+    this.webSocket?.close();
   }
 }

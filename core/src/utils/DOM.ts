@@ -1,5 +1,14 @@
 import { getTexture } from "../../../game/src/utils/Resources";
 
+// Preserve an open keyboard without explicitly focusing an inactive field.
+export function keepChatInputFocus(target: HTMLElement, field: HTMLInputElement) {
+  const keep = (event: Event) => {
+    if (document.activeElement === field && event.cancelable) event.preventDefault();
+  };
+  target.addEventListener('pointerdown', keep, { passive: false });
+  target.addEventListener('mousedown', keep);
+}
+
 export function insertAtCaret(element: HTMLInputElement, text: string, focus = true) {
     if (!focus) {
       const start = element.selectionStart ?? element.value.length;

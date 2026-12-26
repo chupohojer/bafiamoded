@@ -206,6 +206,191 @@
     }
   });
 
+const BAFIA_CHAT_SIZE_KEY = "bafia.chatSizes.v1";
+const BAFIA_CHAT_SIZE_DEFAULT = { avatar: 100, nick: 100, text: 100 };
+const BAFIA_CHAT_SIZE_LIMITS = { avatar: [80, 140], nick: [85, 150], text: [85, 145] };
+let currentChatSizes = null;
+function normalizeChatSizes(raw) {
+  const size = (key) => {
+    const [min, max] = BAFIA_CHAT_SIZE_LIMITS[key];
+    const value = raw?.[key];
+    return typeof value === "number" && Number.isFinite(value) ? Math.max(min, Math.min(max, Math.round(value / 5) * 5)) : 100;
+  };
+  return { avatar: size("avatar"), nick: size("nick"), text: size("text") };
+}
+function readChatSizes() {
+  if (!currentChatSizes) {
+    try {
+      currentChatSizes = normalizeChatSizes(JSON.parse(localStorage.getItem(BAFIA_CHAT_SIZE_KEY) || "null"));
+    } catch {
+      currentChatSizes = { ...BAFIA_CHAT_SIZE_DEFAULT };
+    }
+  }
+  return { ...currentChatSizes };
+}
+const BAFIA_CHAT_SIZE_CSS = `
+[data-bct-avatar="1"] #bafia-private-chat .bpc-row>.bpc-avatar,
+[data-bct-avatar="1"] #bafia-global-chat .bgc-row>.bgc-avatar{width:var(--bct-avatar-private)!important;height:var(--bct-avatar-private)!important;flex:0 0 var(--bct-avatar-private)!important}
+[data-bct-avatar="1"] #bafia-room .brc-row>.brc-avatar{width:var(--bct-avatar-room)!important;height:var(--bct-avatar-room)!important;flex:0 0 var(--bct-avatar-room)!important}
+[data-bct-nick="1"] #bafia-private-chat .bpc-row .bpc-nick,
+[data-bct-nick="1"] #bafia-global-chat .bgc-row .bgc-nick{font-size:var(--bct-nick-private)!important}
+[data-bct-nick="1"] #bafia-room .brc-row .brc-nick-text{font-size:var(--bct-nick-room)!important}
+[data-bct-nick="1"] #bafia-room.brc-active .brc-row .brc-nick-text{font-size:var(--bct-nick-game)!important}
+[data-bct-text="1"] #bafia-private-chat .bpc-row .bpc-bubble,
+[data-bct-text="1"] #bafia-global-chat .bgc-row .bgc-bubble,
+[data-bct-text="1"] #bafia-room .brc-row .brc-bubble{font-size:var(--bct-message)!important}
+`;
+function applyChatSizes(host, values) {
+  const px = (base, percent) => String(Math.round(base * percent) / 100) + "px";
+  host.style.setProperty("--bct-avatar-private", px(34, values.avatar));
+  host.style.setProperty("--bct-avatar-room", px(38, values.avatar));
+  host.style.setProperty("--bct-nick-private", px(12, values.nick));
+  host.style.setProperty("--bct-nick-room", px(13, values.nick));
+  host.style.setProperty("--bct-nick-game", px(14, values.nick));
+  host.style.setProperty("--bct-message", px(16, values.text));
+  for (const key of ["avatar", "nick", "text"]) host.toggleAttribute("data-bct-" + key, values[key] !== 100);
+  for (const key of ["avatar", "nick", "text"]) if (values[key] !== 100) host.setAttribute("data-bct-" + key, "1");
+}
+function ensureChatSizes(host) {
+  if (!host.querySelector("style[data-bafia-chat-sizes]")) {
+    const style = document.createElement("style");
+    style.dataset.bafiaChatSizes = "1";
+    style.textContent = BAFIA_CHAT_SIZE_CSS;
+    host.appendChild(style);
+  }
+  applyChatSizes(host, readChatSizes());
+}
+function setChatSizes(host, raw) {
+  currentChatSizes = normalizeChatSizes(raw);
+  try {
+    localStorage.setItem(BAFIA_CHAT_SIZE_KEY, JSON.stringify(currentChatSizes));
+  } catch {
+  }
+  ensureChatSizes(host);
+  return { ...currentChatSizes };
+}
+function createChatSizesPanel(host) {
+  ensureChatSizes(host);
+  let values = readChatSizes();
+  const make = (tag, cls = "", text = "") => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text) e.textContent = text;
+    return e;
+  };
+  const panel = make("section", "bst-scroll bst-chat-panel");
+  panel.id = "bafia-chat-size-panel";
+  panel.setAttribute("aria-label", "Размеры чата");
+  const css = make("style");
+  css.textContent = `
+#bafia-settings-screen .bst-chat-panel{gap:12px}
+#bafia-chat-size-panel .bct-card{width:100%;max-width:650px;align-self:center;background:linear-gradient(130deg,rgba(49,43,44,.94),rgba(59,51,51,.91));border:1px solid var(--bst-line);border-radius:12px;padding:11px;display:flex;flex-direction:column;gap:10px;min-width:0;flex:none}
+#bafia-chat-size-panel .bct-caption{font-size:14px;font-weight:700;color:var(--bst-text);display:flex;align-items:center;justify-content:space-between;gap:6px}
+#bafia-chat-size-panel .bct-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+#bafia-chat-size-panel .bct-choice{border:1px solid #8e7775;background:#51464a;min-width:0;border-radius:8px;color:#e9ded7;padding:7px 3px;font-size:12px;font-weight:650;min-height:34px;box-shadow:none;white-space:normal;line-height:1.2;cursor:pointer}
+#bafia-chat-size-panel .bct-choice[aria-pressed="true"]{background:var(--bafia-button-gradient,#963b48);border-color:var(--bafia-button-border,#d18c92);color:#fff6f1}
+#bafia-chat-size-panel .bct-preview{background:#eae5df;color:#352b30;border-radius:9px;border:1px solid #a69a94;padding:10px 8px;display:flex;flex-direction:column;gap:9px;min-height:150px;min-width:0;overflow:hidden;--bct-demo-avatar:var(--bct-avatar-private,34px);--bct-demo-nick:var(--bct-nick-private,12px);--bct-demo-text:var(--bct-message,16px)}
+#bafia-chat-size-panel .bct-preview:not([data-mode="private"]){--bct-demo-avatar:var(--bct-avatar-room,38px);--bct-demo-nick:var(--bct-nick-game,14px);background:#eee9e1}
+#bafia-chat-size-panel .bct-preview[data-mode="night"]{background:#22262d;border-color:#626775;color:#f2eeea}
+#bafia-chat-size-panel .bct-msg{display:flex;gap:7px;align-items:flex-start;min-width:0}
+#bafia-chat-size-panel .bct-preview[data-mode="private"] .bct-msg-own{flex-direction:row-reverse}
+#bafia-chat-size-panel .bct-sample-avatar{width:var(--bct-demo-avatar);height:var(--bct-demo-avatar);flex:0 0 var(--bct-demo-avatar);border-radius:50%;color:#f2dfd5;display:grid;place-items:center;overflow:hidden;background:#84546d;border:1px solid #ceada6;box-sizing:border-box}
+#bafia-chat-size-panel .bct-msg-own .bct-sample-avatar{background:#465971}
+#bafia-chat-size-panel .bct-sample-avatar svg{width:76%;height:76%;display:block}
+#bafia-chat-size-panel .bct-sample-column{display:flex;flex-direction:column;gap:3px;align-items:flex-start;flex:0 1 auto;min-width:0;max-width:calc(100% - var(--bct-demo-avatar) - 7px)}
+#bafia-chat-size-panel .bct-preview[data-mode="private"] .bct-msg-own .bct-sample-column{align-items:flex-end}
+#bafia-chat-size-panel .bct-sample-name{font-size:var(--bct-demo-nick);line-height:1.2;font-weight:700;color:#685154;max-width:100%;overflow-wrap:anywhere}
+#bafia-chat-size-panel .bct-msg-own .bct-sample-name{color:#a33a49}
+#bafia-chat-size-panel .bct-sample-text{font-size:var(--bct-demo-text);line-height:1.32;color:#352b2e;background:#fffdf9;border:1px solid #d6c8c0;border-radius:11px;padding:7px 10px;max-width:100%;overflow-wrap:anywhere;word-break:break-word}
+#bafia-chat-size-panel .bct-preview[data-mode="night"] .bct-sample-name{color:#eee8e6}
+#bafia-chat-size-panel .bct-preview[data-mode="night"] .bct-sample-text{background:#303640;border-color:#474e5a;color:#f2eeea}
+#bafia-chat-size-panel .bct-control{display:flex;flex-direction:column;gap:6px;padding:3px 1px 10px;border-bottom:1px solid var(--bst-line)}
+#bafia-chat-size-panel .bct-control:last-of-type{border-bottom:0}
+#bafia-chat-size-panel .bct-control-top{display:flex;align-items:center;justify-content:space-between;gap:12px;color:var(--bst-text);font-size:15px;font-weight:600}
+#bafia-chat-size-panel .bct-value{color:#f0d5ca;font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}
+#bafia-chat-size-panel .bct-control input{width:100%;height:28px;margin:0;accent-color:var(--bafia-button-border,#d28e94);background:transparent;padding:0}
+#bafia-chat-size-panel .bct-help{color:var(--bst-muted);font-size:12px;line-height:1.35;margin:0}
+#bafia-chat-size-panel .bct-reset{min-height:39px;width:100%;border:1px solid var(--bafia-button-border,#aa6b70);border-radius:8px;background:var(--bafia-button-muted,#673a41);color:#fff4ee;font-size:14px;font-weight:700;box-shadow:none;cursor:pointer}
+#bafia-chat-size-panel .bct-reset:disabled{opacity:.55}
+`;
+  panel.append(css);
+  const demo = make("div", "bct-card");
+  const caption = make("div", "bct-caption", "Предпросмотр");
+  caption.append(make("span", "bct-help", "Меняется сразу"));
+  const choices = make("div", "bct-choices");
+  const preview = make("div", "bct-preview");
+  preview.dataset.mode = "private";
+  preview.setAttribute("aria-label", "Пример переписки");
+  for (const [name, text, own] of [["Игрок", "Привет! Скоро начинаем игру?", false], ["Вы", "Да, уже жду в комнате :)", true]]) {
+    const msg = make("div", "bct-msg" + (own ? " bct-msg-own" : ""));
+    const avatar = make("div", "bct-sample-avatar");
+    avatar.setAttribute("aria-hidden", "true");
+    avatar.innerHTML = '<svg viewBox="0 0 36 36" fill="currentColor"><circle cx="18" cy="12" r="7"/><path d="M4 34v-3a14 14 0 0 1 28 0v3Z"/></svg>';
+    const col = make("div", "bct-sample-column");
+    col.append(make("div", "bct-sample-name", name), make("div", "bct-sample-text", text));
+    msg.append(avatar, col);
+    preview.append(msg);
+  }
+  const modeButtons = [];
+  for (const [mode, label] of [["private", "Личный"], ["game", "Игра · день"], ["night", "Игра · ночь"]]) {
+    const b = make("button", "bct-choice", label);
+    b.type = "button";
+    b.setAttribute("aria-pressed", String(mode === "private"));
+    modeButtons.push(b);
+    b.onclick = () => {
+      preview.dataset.mode = mode;
+      for (const other of modeButtons) other.setAttribute("aria-pressed", String(other === b));
+    };
+    choices.appendChild(b);
+  }
+  demo.append(caption, choices, preview);
+  panel.append(demo);
+  const controls = make("div", "bct-card");
+  controls.append(make("div", "bct-caption", "Размеры элементов"));
+  const ranges = {};
+  const reset = make("button", "bct-reset", "Вернуть стандартные размеры");
+  reset.type = "button";
+  const refresh = () => {
+    for (const key of ["avatar", "nick", "text"]) {
+      const c = ranges[key];
+      if (c) {
+        c.range.value = String(values[key]);
+        c.output.textContent = values[key] + "%";
+      }
+    }
+    reset.disabled = Object.values(values).every((v) => v === 100);
+  };
+  for (const [key, label] of [["avatar", "Аватарки"], ["nick", "Ники игроков"], ["text", "Текст сообщений"]]) {
+    const row = make("label", "bct-control");
+    const top = make("span", "bct-control-top");
+    const labelEl = make("span", "", label);
+    const output = make("span", "bct-value", values[key] + "%");
+    top.append(labelEl, output);
+    const range = make("input");
+    range.type = "range";
+    range.min = String(BAFIA_CHAT_SIZE_LIMITS[key][0]);
+    range.max = String(BAFIA_CHAT_SIZE_LIMITS[key][1]);
+    range.step = "5";
+    range.value = String(values[key]);
+    range.setAttribute("aria-label", label);
+    range.oninput = () => {
+      values = setChatSizes(host, { ...values, [key]: Number(range.value) });
+      refresh();
+    };
+    ranges[key] = { range, output };
+    row.append(top, range);
+    controls.append(row);
+  }
+  reset.onclick = () => {
+    values = setChatSizes(host, { ...BAFIA_CHAT_SIZE_DEFAULT });
+    refresh();
+  };
+  controls.append(reset, make("p", "bct-help", "Сохраняется автоматически на этом устройстве. Работает в личном, общем и комнатном чатах, включая игру."));
+  panel.append(controls);
+  refresh();
+  return panel;
+}
+
   // game/src/screen/Screen.ts
   // game/src/utils/Appearance.ts
 const BAFIA_APPEARANCE_KEY='bafia.appearance.v1';
@@ -459,6 +644,7 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
           this.element.style.width = "100%";
           this.element.style.height = "100%";
     ensureBafiaAppearance(App_default.element);
+    ensureChatSizes(App_default.element);
     if(name2!=='Room' && name2!=='PrivateChat' && name2!=='GlobalChat')void this.setBackdrop();
           wait(50).then(() => {
             App_default.on("resize", (e) => this.emit("resize", e)).key(`screen_${name2}`);
@@ -2503,6 +2689,13 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
   });
 
   // core/src/utils/DOM.ts
+  function keepChatInputFocus(target, field) {
+    const keep = (event) => {
+      if (document.activeElement === field && event.cancelable) event.preventDefault();
+    };
+    target.addEventListener("pointerdown", keep, { passive: false });
+    target.addEventListener("mousedown", keep);
+  }
   function insertAtCaret(element, text2, focus = true) {
     if (!focus) {
       const start = element.selectionStart ?? element.value.length;
@@ -2654,7 +2847,7 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
           });
           this.reconnectBtn.onclick = () => {
             this.reconnectBtn.style.opacity = "0";
-            App_default.server.connect();
+            App_default.server.reconnectNow();
           };
           div2.appendChild(this.reconnectBtn);
           wrap(this, "title", (v) => text2.innerHTML = v);
@@ -2732,6 +2925,8 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
           [Roles.SPY]: 0,
           [Roles.INFORMER]: 0
         };
+        created;
+        sex;
         updated = 0;
         userRank = 0;
         vipUpdated = 0;
@@ -2760,6 +2955,7 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
           this.playedGames = user[PacketDataKeys_default.PLAYED_GAMES];
           this.playerRoleStatistics = user[PacketDataKeys_default.PLAYER_ROLE_STATISTICS];
           this.serverLanguage = user[PacketDataKeys_default.SERVER_LANGUAGE];
+          if (user[PacketDataKeys_default.CREATED] != null) this.created = user[PacketDataKeys_default.CREATED];
           this.updated = user[PacketDataKeys_default.UPDATED];
           this.vip = !!user[PacketDataKeys_default.VIP];
           this.winsAsKiller = user[PacketDataKeys_default.WINS_AS_KILLER];
@@ -3788,6 +3984,176 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
 
 
   // game/src/screen/History.ts
+// Account-local game history. The old primary format stays compatible with Classic.
+const SAVED_GAME_LIMIT = 20;
+
+
+
+
+const historyQueues = new Map                          ();
+const historyWriteErrors = new Set        ();
+const finishingGames = new WeakMap                                                                 ();
+const primaryHistoryPath = (path       ) => path+'/history.json';
+const backupHistoryPath = (path       ) => path+'/history.backup.json';
+
+function historyViewer(app                                 )               {
+  return {owner:String(app.user.objectId||''),playerId:String(app.user.playerObjectId||''),username:String(app.user.username||'')};
+}
+
+function historicalPlayer(record              , viewer             )                          {
+  const players=record?.playersData;
+  if(!players||typeof players!=='object')return {id:'',name:''};
+  const keys=Object.keys(players);
+  const stored=String(record.me?.playerObjectId||'');
+  let key=stored&&Object.hasOwn(players,stored)?stored:'';
+  if(!key && viewer.playerId && Object.hasOwn(players,viewer.playerId))key=viewer.playerId;
+  if(!key&&viewer.owner){
+    const candidates=keys.filter(k=>players[k]?.userObjectId===viewer.owner);
+    if(candidates.length===1)key=candidates[0];
+  }
+  return {id:key,name:key?String(players[key]?.username||record.me?.username||''):''};
+}
+
+function belongsToHistory(record              , viewer             ) {
+  if(!record||!viewer.owner)return false;
+  if(typeof record.owner==='string'&&record.owner)return record.owner===viewer.owner;
+  // Legacy records may only be attributed through a known player/account ID, never by nickname.
+  return !!historicalPlayer({...record,me:undefined},viewer).id;
+}
+
+function unassignedHistory(record              , viewer             ) {
+  return !!record&&!record.owner&&!belongsToHistory(record,viewer);
+}
+const newestHistory = (a              ,b              )=>Number(b?.createdAt||0)-Number(a?.createdAt||0);
+
+function parseHistory(raw       )             {
+  const value=JSON.parse(raw);
+  if(!value||typeof value!=='object'||!Array.isArray(value.rooms))throw new Error('Повреждён файл истории');
+  return value;
+}
+
+async function readHistoryFiles(storage          ,path       )                                                                    {
+  const primary=primaryHistoryPath(path),backup=backupHistoryPath(path);
+  let primaryExists=false,backupExists=false;
+  try{primaryExists=await storage.existsFile(primary);if(primaryExists)return {data:parseHistory(await storage.readFile(primary)),recovered:false,primaryValid:true};}catch{primaryExists=true;}
+  try{backupExists=await storage.existsFile(backup);if(backupExists)return {data:parseHistory(await storage.readFile(backup)),recovered:true,primaryValid:false};}catch{backupExists=true;}
+  if(primaryExists||backupExists)throw new Error('Не удалось прочитать историю или резервную копию. Файлы не изменены.');
+  return {data:{rooms:[]},recovered:false,primaryValid:false};
+}
+
+function withHistoryLock   (path       ,task               )            {
+  const prior=historyQueues.get(path)||Promise.resolve();
+  const next=prior.catch(()=>{}).then(()=>{
+    const locks=typeof navigator!=='undefined'?navigator.locks:undefined;
+    return locks?.request?locks.request('bafia.history:'+path,task):task();
+  });
+  historyQueues.set(path,next);
+  void next.finally(()=>{if(historyQueues.get(path)===next)historyQueues.delete(path);}).catch(()=>{});
+  return next;
+}
+
+async function verifiedHistoryWrite(storage          ,path       ,value       ) {
+  await storage.writeFile(path,value);
+  if(await storage.readFile(path)!==value)throw new Error('Не удалось проверить запись истории');
+}
+
+async function commitHistory(storage          ,path       ,previous            ,next            ) {
+  const backup=backupHistoryPath(path),primary=primaryHistoryPath(path),old=JSON.stringify(previous),value=JSON.stringify(next);
+  // Verify a recoverable copy before modifying the primary. If storage is full,
+  // leave the previous history intact instead of wiping it.
+  let copyIsCurrent=false;
+  try{copyIsCurrent=JSON.stringify(parseHistory(await storage.readFile(backup)))===old;}catch{}
+  if(!copyIsCurrent)await verifiedHistoryWrite(storage,backup,old);
+  await verifiedHistoryWrite(storage,primary,value);
+  // Best effort: keep the backup current. The primary is already verified.
+  try{await verifiedHistoryWrite(storage,backup,value);}catch{}
+}
+
+function readSavedHistory(storage          ,path       ) {
+  return withHistoryLock(path,async()=>({...await readHistoryFiles(storage,path),writeFailed:historyWriteErrors.has(path)}));
+}
+
+function visibleHistory(data            ,viewer             ) {
+  return data.rooms.filter(r=>belongsToHistory(r,viewer)).sort(newestHistory).slice(0,SAVED_GAME_LIMIT);
+}
+
+function appendSavedGame(data            ,record              ,viewer             )             {
+  if(!viewer.owner||record.owner!==viewer.owner||!record.historyId)throw new Error('Нет владельца записи');
+  const previous=data.rooms.find(r=>r?.historyId===record.historyId&&r?.owner===viewer.owner);
+  if(previous){
+    const players={...previous.playersData};
+    for(const [id,player] of Object.entries(record.playersData??{})){
+      const nextPlayer=player                      ;
+      players[id]={...players[id],...nextPlayer};
+      if((nextPlayer.role??0)<=0&&previous.playersData?.[id]?.role>0)players[id].role=previous.playersData[id].role;
+    }
+    record={...previous,...record,playersData:players,
+      messages:(previous.messages?.length??0)>(record.messages?.length??0)?previous.messages:record.messages,
+      playersStat:{...previous.playersStat,...record.playersStat},outcome:record.outcome??previous.outcome};
+  }
+  const rest=data.rooms.filter(r=>!(r?.historyId===record.historyId&&r?.owner===viewer.owner));
+  const merged=[record,...rest];
+  // Cap only this account. Other accounts and unidentified legacy games stay untouched.
+  const mine=merged.filter(r=>belongsToHistory(r,viewer)).sort(newestHistory).slice(0,SAVED_GAME_LIMIT);
+  const retained=new Set(mine);
+  return {...data,rooms:merged.filter(r=>!belongsToHistory(r,viewer)||retained.has(r))};
+}
+
+function saveHistoryRecord(storage          ,path       ,record              ,viewer             ) {
+  // Snapshot synchronously; the live room can change while the filesystem write is queued.
+  const snapshot=JSON.parse(JSON.stringify(record));
+  return withHistoryLock(path,async()=>{
+    const {data}=await readHistoryFiles(storage,path);
+    const next=appendSavedGame(data,snapshot,viewer);
+    if(JSON.stringify(next)!==JSON.stringify(data))await commitHistory(storage,path,data,next);
+    historyWriteErrors.delete(path);
+  }).catch(error=>{historyWriteErrors.add(path);throw error;});
+}
+
+function claimUnassignedHistory(storage          ,path       ,viewer             ) {
+  return withHistoryLock(path,async()=>{
+    const {data}=await readHistoryFiles(storage,path);
+    if(!viewer.owner)return 0;
+    // Only claim slots among the latest limit; don't erase unclaimed older files or other owners.
+    const candidates=data.rooms.filter(r=>belongsToHistory(r,viewer)||unassignedHistory(r,viewer)).sort(newestHistory).slice(0,SAVED_GAME_LIMIT);
+    const claimed=new Set(candidates.filter(r=>unassignedHistory(r,viewer)));
+    if(!claimed.size)return 0;
+    const next={...data,rooms:data.rooms.map(r=>claimed.has(r)?{...r,owner:viewer.owner}:r)};
+    await commitHistory(storage,path,data,next);
+    return claimed.size;
+  });
+}
+
+function deleteHistoryRecord(storage          ,path       ,record              ,viewer             ) {
+  return withHistoryLock(path,async()=>{
+    const {data}=await readHistoryFiles(storage,path);
+    const index=data.rooms.findIndex(r=>belongsToHistory(r,viewer)&&
+      (record.historyId? r.historyId===record.historyId&&r.owner===record.owner : JSON.stringify(r)===JSON.stringify(record)));
+    if(index<0)return;
+    const rooms=data.rooms.slice();rooms.splice(index,1);
+    await commitHistory(storage,path,data,{...data,rooms});
+  });
+}
+
+// One ID per actual finished game, so final role packets and repeated snapshots update rather than duplicate.
+function resetFinishedHistory(room       ) { finishingGames.delete(room); }
+function rememberFinishedHistory(room    ,app                                ,storage          ) {
+  if(room.isHistory||room.status!==4||!app.settings.data.game.saveHistory||!room.playersData||!Object.keys(room.playersData).length)return;
+  let game=finishingGames.get(room);
+  const viewer=historyViewer(app);
+  if(!viewer.owner)return;
+  if(!game){game={id:Date.now().toString(36)+'-'+Array.from(crypto.getRandomValues(new Uint8Array(12)),n=>n.toString(16).padStart(2,'0')).join(''),at:Date.now(),viewer,warned:false};finishingGames.set(room,game);}
+  if(game.viewer.owner!==viewer.owner)return;
+  const record={historyId:game.id,owner:game.viewer.owner,me:{playerObjectId:game.viewer.playerId,username:game.viewer.username},
+    messages:room.messages??[],playersStat:room.playersStat??{},playersData:room.playersData,
+    modelType:room.modelType,title:room.title,maxPlayers:room.maxPlayers,minPlayers:room.minPlayers,
+    minLevel:room.minLevel,isVipEnabled:room.isVipEnabled,selectedRoles:room.selectedRoles??[],
+    gameDayTime:room.gameDayTime,isMM:room.options?.isMM,createdAt:game.at,outcome:room.endGameResult};
+  void saveHistoryRecord(storage,app.config.path,record,game.viewer).catch(()=>{
+    if(!game .warned){game .warned=true;app.logger.info('Не удалось сохранить новую игру. Проверьте локальную историю.');}
+  });
+}
+
   var History;
   var init_History = __esm({
     "game/src/screen/History.ts"() {
@@ -3817,6 +4183,7 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
           getTexture(`ui/Jb.png`).then((e) => backImg.src = e);
           back.appendChild(backImg);
           const titleElem = document.createElement("label");
+          titleElem.classList.add("bafia-history-title");
           titleElem.textContent = "\u0418\u0441\u0442\u043E\u0440\u0438\u044F \u0438\u0433\u0440";
           header.appendChild(titleElem);
           this.on("back", () => {
@@ -3825,46 +4192,74 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
           this.init();
         }
         async init() {
-          if (!await fs_default.existsFile(`${App_default.config.path}/history.json`))
-            await fs_default.writeFile(`${App_default.config.path}/history.json`, JSON.stringify({ rooms: [] }));
-          const history2 = JSON.parse(await fs_default.readFile(`${App_default.config.path}/history.json`));
-          const div2 = document.createElement("div");
-          div2.style.textAlign = "center";
-          div2.style.overflowY = "overlay";
-          div2.style.height = App_default.height - 100 + "px";
-          this.element.appendChild(div2);
-          for (let i = 0; i < history2.rooms.length; i++) {
-            const room = history2.rooms[i];
-            try {
-              let status = 2, statusText = "";
-              const myRole = room.playersData[App_default.user.playerObjectId].role;
-              const mafia = room.playersStat.m;
-              const mir = room.playersStat.c;
-              if (mafia > mir) {
-                status = isMafia(myRole) ? 0 : 1;
-              } else if (mir > mafia) {
-                status = isMafia(myRole) ? 1 : 0;
-              } else {
-                statusText = "\u041D\u0438\u0447\u044C\u044F";
-              }
-              const elem2 = Rooms.getRoomElement({
-                isHistory: true,
-                created: room.createdAt,
-                data: room,
-                status,
-                statusText,
-                [PacketDataKeys_default.OBJECT_ID]: `${i}`,
-                [PacketDataKeys_default.TITLE]: room.title,
-                [PacketDataKeys_default.MAX_PLAYERS]: room.maxPlayers,
-                [PacketDataKeys_default.MIN_PLAYERS]: room.minPlayers,
-                [PacketDataKeys_default.MIN_LEVEL]: room.minLevel,
-                [PacketDataKeys_default.PLAYERS_NUM]: Object.keys(room.playersData).length,
-                [PacketDataKeys_default.ROOM_STATUS]: 2,
-                [PacketDataKeys_default.SELECTED_ROLES]: room.selectedRoles
-              });
-              div2.appendChild(elem2.elem);
-            } catch {
+          const viewer=historyViewer(App_default);
+          const path=App_default.config.path;
+          const current=()=>App_default.screen===this&&App_default.user.objectId===viewer.owner;
+          const div = document.createElement('div');
+          Object.assign(div.style,{textAlign:'center',overflowY:'auto',height:'calc(100% - 48px)',boxSizing:'border-box',paddingBottom:'8px'});
+          this.element.appendChild(div);
+          const notice=(text       )=>{
+            const item=document.createElement('div');item.textContent=text;
+            Object.assign(item.style,{padding:'10px',margin:'8px',borderRadius:'8px',background:'#e8d9cd',color:'#533e42',fontSize:'14px',lineHeight:'1.4'});
+            div.appendChild(item);return item;
+          };
+          try{
+            const {data,recovered,writeFailed}=await readSavedHistory(fs_default,path);
+            if(!current())return;
+            const records=visibleHistory(data,viewer);
+            const title=this.element.querySelector('.bafia-history-title');
+            if(title)title.textContent='История игр · '+records.length+'/'+SAVED_GAME_LIMIT;
+            if(recovered)notice('История восстановлена из локальной резервной копии.');
+            if(writeFailed)notice('Последнюю игру не удалось записать. Предыдущие записи не очищены.');
+            const unassigned=data.rooms.filter(r=>unassignedHistory(r,viewer)).length;
+            if(unassigned){
+              const old=notice('Найдено старых игр без привязки: '+unassigned+'. Их можно вернуть в историю.');
+              const restore=document.createElement('button');restore.classList.add('bfa-primary');restore.textContent='Вернуть старые игры';
+              Object.assign(restore.style,{display:'block',margin:'8px auto 0',minHeight:'36px',padding:'7px 12px',borderRadius:'8px'});
+              old.appendChild(restore);
+              restore.onclick=async()=>{
+                if(!current())return;
+                if(!(await ConfirmBox_default('Вернуть последние старые игры в этот аккаунт? Если на устройстве были другие аккаунты, часть записей может принадлежать им.',{title:'Вернуть историю',btnYes:'Вернуть',btnNo:'Отмена',height:220})))return;
+                if(!current())return;
+                restore.disabled=true;
+                try{const restored=await claimUnassignedHistory(fs_default,path,viewer);if(current()){if(restored)App_default.screen=new History();else{restore.disabled=false;notice('Все 20 видимых игр новее этих записей. Старые игры не удалены.');}}}
+                catch{if(current()){restore.disabled=false;notice('Не удалось вернуть историю. Старые файлы не удалены.');}}
+              };
             }
+            if(!records.length)notice('Здесь будут последние завершённые игры. История сохраняется на этом устройстве.');
+            for(let i=0;i<records.length;i++){
+              const room=records[i];
+              if(!room||!room.playersData||typeof room.playersData!=='object'||!Array.isArray(room.messages)){
+                notice('Одна старая запись недоступна для просмотра. Она не удалена.');continue;
+              }
+              try{
+                const me=historicalPlayer(room,viewer);
+                const role=room.playersData[me.id]?.role;
+                const m=Number(room.playersStat?.m),c=Number(room.playersStat?.c);
+                const result=room.outcome==='mafia'||room.outcome==='peaceful'||room.outcome==='draw'?room.outcome:
+                  Number.isFinite(m)&&Number.isFinite(c)?m>c?'mafia':c>m?'peaceful':'draw':null;
+                let status=2,statusText=result==='draw'?'Ничья':'Итог неизвестен';
+                if(typeof role==='number'&&role>0&&(result==='mafia'||result==='peaceful')){
+                  status=(result==='mafia')===isMafia(role)?0:1;
+                  statusText=status===0?'Победа':'Поражение';
+                }
+                const elem=Rooms.getRoomElement({
+                  isHistory:true,created:room.createdAt,data:{...room,replayViewerId:me.id,replayViewerName:me.name},
+                  historySource:room,status,statusText,
+                  [PacketDataKeys_default.OBJECT_ID]:String(i),
+                  [PacketDataKeys_default.TITLE]:room.title||'Старая игра',
+                  [PacketDataKeys_default.MAX_PLAYERS]:room.maxPlayers||8,
+                  [PacketDataKeys_default.MIN_PLAYERS]:room.minPlayers||5,
+                  [PacketDataKeys_default.MIN_LEVEL]:room.minLevel||1,
+                  [PacketDataKeys_default.PLAYERS_NUM]:Object.keys(room.playersData).length,
+                  [PacketDataKeys_default.ROOM_STATUS]:2,
+                  [PacketDataKeys_default.SELECTED_ROLES]:room.selectedRoles||[]
+                });
+                div.appendChild(elem.elem);
+              }catch{notice('Не удалось открыть одну из старых записей. Файл сохранён.');}
+            }
+          } catch {
+            if(current())notice('Не удалось прочитать историю. Файлы не удалены. Попробуйте открыть раздел снова.');
           }
         }
       };
@@ -20981,6 +21376,129 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
     }
   });
 
+const validTimer = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0;
+function isLiveRoomPacket(packet, roomId) {
+  if (!packet || typeof packet !== "object" || Array.isArray(packet)) return false;
+  const explicit = packet.ro ?? packet.rst?.ro;
+  if (typeof explicit === "string" && explicit && explicit !== roomId) return false;
+  const type = packet.ty;
+  if (type === void 0) return Object.keys(packet).length === 1 && validTimer(packet.t);
+  if (type === "t") return validTimer(packet.t);
+  switch (type) {
+    case "rst":
+      return !!packet.rst && typeof packet.rst === "object" && !Array.isArray(packet.rst) && !!packet.rst.gs;
+    case "gs":
+      return !!packet.gs && typeof packet.gs === "object";
+    case "gd":
+      return typeof packet.d === "number" && Number.isFinite(packet.d);
+    case "ps":
+      return typeof packet.m === "number" && typeof packet.c === "number";
+    case "ud":
+      return Array.isArray(packet.data);
+    case "roles":
+      return Array.isArray(packet.roles);
+    case "pls":
+      return Array.isArray(packet.pls);
+    case "m":
+      return !!packet.m && typeof packet.m === "object";
+    case "gf":
+      return true;
+    default:
+      return false;
+  }
+}
+class RoomStallWatch {
+  constructor(record = () => {
+  }) {
+    this.record = record;
+  }
+  socket = null;
+  lastPacket = 0;
+  lastTick = 0;
+  triedAt = null;
+  resetSent = false;
+  snapshotUntil = 0;
+  lastFullReconnectAt = -Infinity;
+  reset() {
+    this.socket = null;
+    this.lastPacket = 0;
+    this.lastTick = 0;
+    this.triedAt = null;
+    this.resetSent = false;
+    this.snapshotUntil = 0;
+  }
+  beginReattach(now, socket) {
+    this.socket = socket;
+    this.lastPacket = now;
+    this.lastTick = now;
+    this.triedAt = now;
+    this.resetSent = false;
+    this.snapshotUntil = now + 14e3;
+    this.record("Соединение вернулось: восстановление текущего стола");
+  }
+  check(now, socket, eligible) {
+    if (!socket || !eligible) {
+      this.reset();
+      return null;
+    }
+    if (this.socket !== socket || now < this.lastTick || now - this.lastTick > 4e3) {
+      this.socket = socket;
+      this.lastPacket = now;
+      this.lastTick = now;
+      this.triedAt = null;
+      this.resetSent = false;
+      this.snapshotUntil = 0;
+      return null;
+    }
+    this.lastTick = now;
+    if (this.resetSent) return null;
+    const silence = now - this.lastPacket;
+    if (this.triedAt === null && silence >= 6e3) {
+      this.triedAt = now;
+      this.snapshotUntil = now + 14e3;
+      this.record("Комната не отвечает 6 с: повторная подписка");
+      return "reattach";
+    }
+    if (this.triedAt !== null && silence >= 14e3 && now - this.triedAt >= 7e3 && now - this.lastFullReconnectAt >= 3e4) {
+      this.lastFullReconnectAt = now;
+      this.resetSent = true;
+      this.record("Комната не ответила после восстановления: переподключение");
+      return "reconnect";
+    }
+    return null;
+  }
+  observe(packet, roomId, now, socket) {
+    if (!socket || socket !== this.socket || !isLiveRoomPacket(packet, roomId)) return false;
+    const snapshot = packet.ty === "rst" && this.snapshotUntil > 0 && now <= this.snapshotUntil;
+    if (snapshot) this.snapshotUntil = 0;
+    if (this.triedAt !== null || this.resetSent) this.record("Комната снова присылает данные");
+    this.lastPacket = now;
+    this.triedAt = null;
+    this.resetSent = false;
+    return snapshot;
+  }
+}
+function roomMessageKey(value) {
+  if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "undefined";
+  if (Array.isArray(value)) return "[" + value.map(roomMessageKey).join(",") + "]";
+  return "{" + Object.keys(value).sort().map((k) => JSON.stringify(k) + ":" + roomMessageKey(value[k])).join(",") + "}";
+}
+function missingRoomSnapshotMessages(existing, snapshot) {
+  const counts = /* @__PURE__ */ new Map();
+  for (const m of existing) {
+    const key = roomMessageKey(m);
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  return snapshot.filter((m) => {
+    const k = roomMessageKey(m), count = counts.get(k) || 0;
+    if (count) {
+      counts.set(k, count - 1);
+      return false;
+    }
+    return true;
+  });
+}
+
   // game/src/screen/Room.ts
   function isMafia(role) {
     return [4 /* MAFIA */, 9 /* BARMAN */, 6 /* TERRORIST */, 11 /* INFORMER */].includes(role);
@@ -21300,7 +21818,7 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
     const onTouchStart = (event) => {
       tap = null;
       if(event.target !== field || !event.isTrusted || event.touches.length !== 1 ||
-        document.activeElement === field || field.value !== '')return;
+        document.activeElement === field)return;
       const point = event.touches[0];
       tap = {id:point.identifier,x:point.clientX,y:point.clientY,time:performance.now()};
     };
@@ -21316,14 +21834,15 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
       tap = null;
       if(!token || event.target !== field || !event.isTrusted || !event.cancelable ||
         !field.isConnected || document.activeElement === field || field.disabled ||
-        field.readOnly || field.value !== '' || event.touches.length !== 0 ||
+        field.readOnly || event.touches.length !== 0 ||
         event.changedTouches.length !== 1)return;
       const point = event.changedTouches[0];
       if(point.identifier !== token.id || performance.now()-token.time>450 ||
         Math.hypot(point.clientX-token.x,point.clientY-token.y)>10)return;
 
       // Focus inside the trusted gesture without the native reveal scroll.
-      // Existing text, selection gestures and failed focus retain native behavior.
+      // Drafts and inserted mentions need the same protected focus as an empty field.
+      // Selection gestures on an active field, long presses and failed focus stay native.
       try {
         field.focus({preventScroll:true});
         if(document.activeElement === field)event.preventDefault();
@@ -21411,6 +21930,31 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
   }
 
 
+
+  roomWatchdog = new RoomStallWatch((message) => App_default.logger.info("[Связь комнаты] " + message));
+  roomReconnectInProgress = false;
+  roomRecoveryApplying = false;
+  roomRecoveryStopped = false;
+  checkRoomRecovery() {
+    const server = App_default.server, socket = server.webSocket;
+    const eligible = !this.roomRecoveryStopped && !this.roomReconnectInProgress && App_default.screen === this && server.isReconnectingEnabled && this.isInitialized && !this.isHistory && this.status === 3 && !!this.me() && !!App_default.user.token && document.visibilityState === "visible" && navigator.onLine !== false && server.roomRecoveryReadySocket === socket && socket?.readyState === WebSocket.OPEN;
+    const action = this.roomWatchdog.check(Date.now(), socket || null, !!eligible);
+    if (!action || !eligible) return;
+    try {
+      if (action === "reattach") {
+        server.send(PacketDataKeys_default.CREATE_PLAYER, {
+          [PacketDataKeys_default.USER_OBJECT_ID]: App_default.user.objectId,
+          [PacketDataKeys_default.TOKEN]: App_default.user.token,
+          [PacketDataKeys_default.ROOM_OBJECT_ID]: this.roomObjectId,
+          [PacketDataKeys_default.ROOM_MODEL_TYPE]: this.modelType
+        });
+      } else if (server.webSocket === socket && server.isReconnectingEnabled) {
+        socket.close();
+      }
+    } catch {
+      App_default.logger.info("[Связь комнаты] Не удалось восстановить подписку");
+    }
+  }
         keyboardCleanup;
         keyboardInsetLogical = 0;
         rolesElem;
@@ -21523,7 +22067,26 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
             this.loadingElem.style.transform = `rotateZ(${this.rotation % 360}deg)`;
           this.rotation += 30;
         }
-        async reconnect() {
+
+  async reconnect() {
+    const ws = App_default.server.webSocket;
+    if (this.isInitialized && this.isGame && !this.isHistory && !this.roomRecoveryStopped && App_default.screen === this && App_default.server.roomRecoveryReadySocket === ws && ws?.readyState === WebSocket.OPEN) {
+      this.roomWatchdog.beginReattach(Date.now(), ws);
+      try {
+        App_default.server.send(PacketDataKeys_default.CREATE_PLAYER, {
+          [PacketDataKeys_default.USER_OBJECT_ID]: App_default.user.objectId,
+          [PacketDataKeys_default.TOKEN]: App_default.user.token,
+          [PacketDataKeys_default.ROOM_OBJECT_ID]: this.roomObjectId,
+          [PacketDataKeys_default.ROOM_MODEL_TYPE]: this.modelType
+        });
+      } catch {
+        App_default.logger.info("[Связь комнаты] Не удалось восстановить стол после входа");
+      }
+      return true;
+    }
+    this.roomReconnectInProgress = true;
+    this.roomWatchdog.reset();
+    try {
     this.knownMafiaRoles.clear();
           super.reconnect();
           if (this.isHistory) return true;
@@ -21633,6 +22196,7 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
           if (this.isInitialized) preInit();
           else this.preInitCallback = preInit;
           return true;
+          } finally {this.roomReconnectInProgress=false;this.roomWatchdog.reset();}
         }
         async waitAndGetStats() {
           let stats;
@@ -21733,15 +22297,15 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
           }
           return null;
         }
-        me() {
-          return this.playersData[App_default.user.playerObjectId];
-        }
+        viewerPlayerId(){return this.isHistory?String(this.options.data?.replayViewerId||''):App_default.user.playerObjectId;}
+        viewerUsername(){return this.isHistory?String(this.options.data?.replayViewerName||''):App_default.user.username;}
+        me(){return this.playersData[this.viewerPlayerId()];}
         async init() {
           const connected = await this.reconnect();
           if (connected === false)
             return;
           this.loadingDivElem.remove();
-          void (async () => {
+          if(!this.isHistory)void (async () => {
             try {
               App_default.server.send("bpg", {
                 [PacketDataKeys_default.USER_OBJECT_ID]: App_default.user.objectId,
@@ -21764,6 +22328,7 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
             }
           })();
           if (!this.isHistory) this.on("message", async (data2) => {
+ const recoverySnapshot=this.roomWatchdog.observe(data2,this.roomObjectId,Date.now(),App_default.server.webSocket)||(data2?.[PacketDataKeys_default.TYPE]===PacketDataKeys_default.ROOM_STATISTICS&&this.isGame&&this.element.classList.contains("brc-active"));
             if (data2[PacketDataKeys_default.TYPE] == PacketDataKeys_default.USER_USING_DOUBLE_ACCOUNT) {
               App_default.screen = new Rooms();
               MessageBox_default(`\u0412 \u0434\u0430\u043D\u043D\u043E\u0439 \u043A\u043E\u043C\u043D\u0430\u0442\u0435 \u0443\u0436\u0435 \u0435\u0441\u0442\u044C \u0438\u0433\u0440\u043E\u043A, \u043A\u043E\u0442\u043E\u0440\u044B\u0439 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D \u043A \u0442\u043E\u043C\u0443 \u0436\u0435 \u0438\u043D\u0442\u0435\u0440\u043D\u0435\u0442 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044E, \u0447\u0442\u043E \u0438 \u0432\u044B
@@ -21775,6 +22340,7 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
             }
             if (data2[PacketDataKeys_default.TYPE] == PacketDataKeys_default.MESSAGE) {
               this.addMessage(data2[PacketDataKeys_default.MESSAGE], false, true);
+              if(this.status===4&&[16,17,22].includes(Number(data2[PacketDataKeys_default.MESSAGE]?.[PacketDataKeys_default.MESSAGE_TYPE])))rememberFinishedHistory(this,App_default,fs_default);
             } else if (data2[PacketDataKeys_default.TYPE] == PacketDataKeys_default.USERS && !this.isGame) {
               this.players = Array.isArray(data2[PacketDataKeys_default.USERS]) ? data2[PacketDataKeys_default.USERS] : [];
               this.updatePlayersWaiting(this.players);
@@ -21847,7 +22413,9 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
       } else if (data2[PacketDataKeys_default.TYPE] == PacketDataKeys_default.PLAYERS_STAT) {
               this.playersStat = data2;
             } else if (data2[PacketDataKeys_default.TYPE] == PacketDataKeys_default.GAME_STATUS) {
+              const priorStatus=this.status;
               this.status = data2[PacketDataKeys_default.GAME_STATUS][PacketDataKeys_default.STATUS];
+              if(this.status===3&&priorStatus!==3)resetFinishedHistory(this);
         if(this.status!==3)this.knownMafiaRoles.clear();
               this.timer = data2[PacketDataKeys_default.GAME_STATUS][PacketDataKeys_default.TIMER];
               this.updateWaitingStatus();
@@ -21857,13 +22425,18 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
                 this.inviteFriendsOverlay = void 0;
               }
               if (this.status == 4) {
+                rememberFinishedHistory(this,App_default,fs_default);
                 this.updatePlayersGame();
                 this.showEndGameResultIfReady();
               }
             } else if (data2[PacketDataKeys_default.TYPE] == PacketDataKeys_default.ROOM_STATISTICS) {
+ this.roomRecoveryApplying=recoverySnapshot;
+ try {
               if (data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.GAME_STATUS]) {
                 const previousStatus = this.status;
+ if(recoverySnapshot&&typeof data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.GAME_STATUS][PacketDataKeys_default.DAYTIME]==="number")this.gameDayTime=data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.GAME_STATUS][PacketDataKeys_default.DAYTIME];
           this.status = data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.GAME_STATUS][PacketDataKeys_default.STATUS];
+          if(this.status===3&&previousStatus!==3)resetFinishedHistory(this);
         if(this.status!==3)this.knownMafiaRoles.clear();
                 this.timer = data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.GAME_STATUS][PacketDataKeys_default.TIMER];
           if(this.status == 2 || this.status != previousStatus) this.updateWaitingStatus();
@@ -21904,43 +22477,22 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
                 }
               }
               if (this.isGame) {
-                if (this.clearMessages) {
+                if (this.clearMessages&&!recoverySnapshot) {
                   this.messages = [];
                   this.lastMessage = {};
                   this.messagesElem.innerHTML = "";
                 }
-                for (const m of data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.MESSAGES]) this.addMessage(m, false);
+                const roomSnapshotMessages=data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.MESSAGES]??[];
+ for(const m of recoverySnapshot?missingRoomSnapshotMessages(this.messages,roomSnapshotMessages):roomSnapshotMessages)this.addMessage(m,false);
                 this.initGame();
                 if (this.status == 3)
                   this.updatePlayersGame();
               } else {
                 this.updatePlayersWaiting(data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.PLAYERS]);
               }
-              if (this.status == 4) {
-                if (App_default.settings.data.game.saveHistory) {
-                  if (!await fs_default.existsFile(`${App_default.config.path}/history.json`))
-                    await fs_default.writeFile(`${App_default.config.path}/history.json`, JSON.stringify({ rooms: [] }));
-                  const history2 = JSON.parse(await fs_default.readFile(`${App_default.config.path}/history.json`));
-                  history2.rooms.unshift({
-                    messages: this.messages,
-                    playersStat: this.playersStat,
-                    playersData: this.playersData,
-                    modelType: this.modelType,
-                    title: this.title,
-                    maxPlayers: this.maxPlayers,
-                    minPlayers: this.minPlayers,
-                    minLevel: this.minLevel,
-                    isVipEnabled: this.isVipEnabled,
-                    selectedRoles: this.selectedRoles,
-                    gameDayTime: this.gameDayTime,
-                    isMM: this.options.isMM,
-                    createdAt: Date.now()
-                  });
-                  await fs_default.writeFile(`${App_default.config.path}/history.json`, JSON.stringify(history2));
-                  App_default.logger.info(`Saved`);
-                }
-              }
-            } else if (data2[PacketDataKeys_default.TYPE] == PacketDataKeys_default.ROLES) {
+              if(this.status===4)rememberFinishedHistory(this,App_default,fs_default);
+             } finally {this.roomRecoveryApplying=false;}
+ } else if (data2[PacketDataKeys_default.TYPE] == PacketDataKeys_default.ROLES) {
               for (const pl of data2[PacketDataKeys_default.ROLES]) {
                 const uo = pl[PacketDataKeys_default.USER_OBJECT_ID];
                 const role = pl[PacketDataKeys_default.ROLE];
@@ -21952,6 +22504,7 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
               this.updatePlayersGame();
             } else if (data2[PacketDataKeys_default.TYPE] == PacketDataKeys_default.GAME_FINISHED) {
               this.status = 4;
+              rememberFinishedHistory(this,App_default,fs_default);
         if(this.status!==3)this.knownMafiaRoles.clear();
               this.updatePlayersGame();
               this.showEndGameResultIfReady();
@@ -21980,6 +22533,7 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
                   player.preRole = void 0;
                 }
               }
+              rememberFinishedHistory(this,App_default,fs_default);
               this.updatePlayersGame();
               this.showEndGameResultIfReady();
             } else if (data2[PacketDataKeys_default.TYPE] == data2[PacketDataKeys_default.KICK_USER]) {
@@ -22210,6 +22764,7 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
             appendTo: this.element
           });
           footer.className='brc-footer';
+          if(this.isHistory)footer.style.setProperty('display','none','important');
     const footer2 = createElement("div", {
             css: {
               display: "flex",
@@ -22784,6 +23339,7 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
           }).key("waiting");
           this.isInitialized = true;
           this.preInitCallback();
+          if(!this.isHistory)this.setInterval("bafia-room-liveness",()=>this.checkRoomRecovery(),1000);
           if (this.isGame) this.initGame();
           this.setTimeout("scroll messages", () => {
             const maxScroll = Math.max(
@@ -22823,6 +23379,7 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
           }
         }
         async initGame() {
+ this.removeByKey("bafia-room-active-game");
     this.element.classList.add('brc-active');
           this.updateComposerAction?.();
           this.closeMessageStylePicker?.();
@@ -22863,10 +23420,10 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
           if (!isMobile()) this.rangeZoomElem.style.display = "block";
           this.resizablePLElem.style.display = "block";
           this.#changeHeightMessagesElem();
-          this.changeDayTime();
+          this.changeDayTime(!this.roomRecoveryApplying);
           this.on("resize", () => {
             this.#changeHeightMessagesElem();
-          });
+          }).key("bafia-room-active-game");
           if (this.playerRoles) {
             this.rolesElem.innerHTML = "";
             for (const r in this.playerRoles) {
@@ -22881,14 +23438,14 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
               this.rolesElem.appendChild(img);
             }
           }
-          const yourRoleMsg = `\u0412\u044B<br/>${RuRoles[this.me()?.role - 1]}`;
+          const yourRoleMsg = this.isHistory&&!this.me()?'История<br/>Роль неизвестна':`Вы<br/>${RuRoles[this.me()?.role - 1]??'Роль неизвестна'}`;
           let mafia, mir, giveUpButton;
           {
             this.gameInfoElem.innerHTML = "";
             this.gameInfoElem.style.display = "flex";
             {
               const nick = createElement("span", {
-                html: (App_default.settings.data.game.showIndexPl ? `<span style="color: var(--brc-index-color,#ab1457); font-weight: bold">${(this.me()?.index ?? 0) + 1}</span> ` : "") + noXSS(App_default.user.username),
+                html: (App_default.settings.data.game.showIndexPl ? `<span style="color: var(--brc-index-color,#ab1457); font-weight: bold">${(this.me()?.index ?? 0) + 1}</span> ` : "") + noXSS(this.viewerUsername()),
                 className: "black",
                 css: {
                   fontSize: "smaller",
@@ -22902,6 +23459,7 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
                 height: 70
               });
               getRoleImg(this.me()?.role ?? 1).then((e) => myRoleImg.src = e);
+              if(this.isHistory&&!this.me())myRoleImg.style.visibility='hidden';
               myRoleImg.onmousedown = (e) => e.preventDefault();
               this.deadImgElem = createElement("img", {
                 width: 50,
@@ -23016,7 +23574,7 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
                   giveUpButton.style.display = "block";
                 }
               }
-              giveUpButton.onclick = () => App_default.server.send(PacketDataKeys_default.GIVE_UP, { [PacketDataKeys_default.ROOM_OBJECT_ID]: this.roomObjectId });
+              giveUpButton.onclick = () => {if(!this.isHistory)App_default.server.send(PacketDataKeys_default.GIVE_UP, { [PacketDataKeys_default.ROOM_OBJECT_ID]: this.roomObjectId });};
               div2.appendChild(mafia);
               div2.appendChild(mir);
               div2.appendChild(this.timerEl);
@@ -23024,12 +23582,12 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
               this.gameInfoElem.appendChild(div2);
             }
           }
-          if (!this.me()?.alive) {
+          if (this.me()&&!this.me()?.alive) {
             this.deadImgElem.style.top = this.yourRoleElem.clientHeight + 1 + "px";
             this.deadImgElem.style.display = "flex";
           }
           this.on("message", (data2) => {
-            if (!this.isGame) return;
+            if (this.isHistory||!this.isGame) return;
             if (data2[PacketDataKeys_default.TYPE] == PacketDataKeys_default.GAME_DAYTIME) {
               this.gameDayTime = data2[PacketDataKeys_default.DAYTIME];
               this.changeTimer(data2[PacketDataKeys_default.TIMER]);
@@ -23066,7 +23624,7 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
               }
               this.updatePlayersGame();
             }
-          });
+          }).key("bafia-room-active-game");
           this.updatePlayersGame();
         }
         changeTimer(t = this.timer) {
@@ -23082,7 +23640,7 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
             this.timerEl.style.color = 'var(--brc-game-ink,#352b30)';
           }
         }
-        async changeDayTime() {
+        async changeDayTime(resetAutoAction=true) {
     this.element.classList.toggle('brc-night',this.gameDayTime<2);
     for(const panel of [this.playersListElem,this.gameInfoElem,this.messagesElem]){
       panel.style.outline = '1px solid var(--brc-outline,#c3ad9f)';
@@ -23094,7 +23652,7 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
           } else {
             this.element.style.background = `url(${await getBackgroundImg("day3")}) 0% 0% / cover`;
           }
-          for (const uo in this.playersData) {
+          if(resetAutoAction)for (const uo in this.playersData) {
             this.playersData[uo].didAutoClick = false;
           }
         }
@@ -23123,7 +23681,7 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
           this.rememberVisibleMafiaRoles(entries2);
     for (const [uo, pl] of entries2) {
       const displayRole=this.roleForCard(uo,pl);
-            if (pl.username == App_default.user.username) {
+            if (this.isHistory?uo===this.viewerPlayerId():pl.username == App_default.user.username) {
               if (this.status == 4 && this.deadImgElem && this.yourRoleElem) {
                 if (pl.alive == false) {
                   this.deadImgElem.style.top = this.yourRoleElem.clientHeight + 1 + "px";
@@ -23135,7 +23693,7 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
               if (this.status != 4 && this.deadImgElem && this.deadImgElem.style.display == "none" && this.yourRoleElem && pl.alive == false) {
                 this.deadImgElem.style.top = this.yourRoleElem.clientHeight + 1 + "px";
                 this.deadImgElem.style.display = "flex";
-                if (App_default.settings.data.game.showYouDiedMessage) MessageBox_default(`\u0412\u044B \u0443\u043C\u0435\u0440\u043B\u0438`);
+                if(!this.isHistory&&App_default.settings.data.game.showYouDiedMessage) MessageBox_default(`\u0412\u044B \u0443\u043C\u0435\u0440\u043B\u0438`);
               }
               if (this.myVoteElem) {
                 if (typeof this.playersData[uo].vote == "number" && this.playersData[uo].vote > 0) {
@@ -23217,6 +23775,7 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
               deadImg.style.position = "absolute";
               deadImg.style.left = "0";
               deadImg.onmousedown = (e) => e.preventDefault();
+              keepChatInputFocus(deadImg, this.input);
               deadImg.onclick = () => this.addNickToInput(username);
               deadImg.oncontextmenu = contextMenuCallback;
               div2.appendChild(deadImg);
@@ -23229,6 +23788,7 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
               roleImg2.style.position = "absolute";
               roleImg2.style.left = "0";
               roleImg2.onmousedown = (e) => e.preventDefault();
+              keepChatInputFocus(roleImg2, this.input);
               roleImg2.onclick = () => this.addNickToInput(username);
               roleImg2.oncontextmenu = contextMenuCallback;
               div2.appendChild(roleImg2);
@@ -23273,7 +23833,7 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
             })());
             if (action == "" && this.gameDayTime == 3) action = "kill";
             if (this.gameDayTime == 1 && this.me()?.affectedByRoles?.includes(9) && !this.me()?.isNightActionUsed) isActionUsed = false;
-            if (action != "" && this.status == 3 && !isActionUsed && this.me()?.alive && this.playersData[uo].alive) {
+            if (!this.isHistory&&action != "" && this.status == 3 && !isActionUsed && this.me()?.alive && this.playersData[uo].alive) {
               const actionImg = document.createElement("img");
               getTexture(`roles/${action}.png`).then((e) => actionImg.src = e);
               actionImg.width = isMobile() ? 58 : 50;
@@ -23294,11 +23854,12 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
                 this.updatePlayersGame();
               };
               div2.appendChild(actionImg);
-              if (this.playersData[uo].autoClick && !this.playersData[uo].didAutoClick) {
+              if (!this.roomRecoveryApplying&&this.playersData[uo].autoClick && !this.playersData[uo].didAutoClick) {
                 this.playersData[uo].didAutoClick = true;
                 actionImg.click();
               }
             } else {
+              keepChatInputFocus(roleImg, this.input);
               roleImg.onclick = () => this.addNickToInput(username);
             }
             div2.appendChild(nick);
@@ -23316,7 +23877,7 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
           const objectId = m[PacketDataKeys_default.OBJECT_ID] ?? "";
           const playerObjectId = user ? user[PacketDataKeys_default.PLAYER_OBJECT_ID] : "";
           this.messages.push(m);
-    const own=!!playerObjectId&&playerObjectId===App_default.user.playerObjectId;
+    const own=!!playerObjectId&&playerObjectId===this.viewerPlayerId();
     const dead=this.isRoomDeadMessage(m,live);
     const lastWord=dead&&this.isRoomLastWord(m);
           if (!user) {
@@ -23354,8 +23915,8 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
             if (this.lastMessage && this.lastMessage.divM && this.lastMessage.divM.isConnected && this.lastMessage.username == username) {
               const msg = document.createElement("span");
               let cleanText = noXSS(msgText);
-              if (msgText.includes(`[${App_default.user.username}]`))
-                cleanText = cleanText.replaceAll(`${App_default.user.username}`, `<span style="${App_default.settings.data.hideUsername ? "filter: blur(5px)" : "color: var(--brc-mention-color,#ab1457); font-weight: bold"}">${App_default.user.username}</span>`);
+              if (this.viewerUsername()&&msgText.includes(`[${this.viewerUsername()}]`))
+                cleanText = cleanText.replaceAll(`${this.viewerUsername()}`, `<span style="${App_default.settings.data.hideUsername ? "filter: blur(5px)" : "color: var(--brc-mention-color,#ab1457); font-weight: bold"}">${this.viewerUsername()}</span>`);
               processEmojis(
                 msg,
                 cleanText
@@ -23401,7 +23962,7 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
               divM.style.flex = "1 1 0";
               divM.style.minWidth = "0";
               divM.style.width = "0";
-              const userDecorations = this.isGame ? {} : user?.dcrs && typeof user.dcrs === "object" ? user.dcrs : username === App_default.user.username ? this.roomOwnDecorations : {};
+              const userDecorations = this.isGame ? {} : user?.dcrs && typeof user.dcrs === "object" ? user.dcrs : username === this.viewerUsername() ? this.roomOwnDecorations : {};
               applyPhotoBorder(
                 avatar,
                 userDecorations,
@@ -23476,14 +24037,15 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
                 vip.style.flexShrink = "0";
                 nick.appendChild(vip);
               }
-              if (username == App_default.user.username && App_default.settings.data.hideUsername) {
+              if (username == this.viewerUsername() && App_default.settings.data.hideUsername) {
                 nick.style.filter = "blur(5px)";
               }
+              keepChatInputFocus(nick, this.input);
               nick.onclick = () => this.addNickToInput(username);
               const msg = document.createElement("span");
               let cleanText = noXSS(msgText);
-              if (msgText.includes(`[${App_default.user.username}]`))
-                cleanText = cleanText.replaceAll(`${App_default.user.username}`, `<span style="${App_default.settings.data.hideUsername ? "filter: blur(5px)" : "color: var(--brc-mention-color,#ab1457); font-weight: bold"}">${App_default.user.username}</span>`);
+              if (this.viewerUsername()&&msgText.includes(`[${this.viewerUsername()}]`))
+                cleanText = cleanText.replaceAll(`${this.viewerUsername()}`, `<span style="${App_default.settings.data.hideUsername ? "filter: blur(5px)" : "color: var(--brc-mention-color,#ab1457); font-weight: bold"}">${this.viewerUsername()}</span>`);
               processEmojis(msg, cleanText);
               msg.style.color = color;
               msg.style.fontSize = "16px";
@@ -23509,7 +24071,7 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
           } else {
             const div2 = document.createElement("div");
             const username = user?.[PacketDataKeys_default.USERNAME];
-            let msg = text2, color = "black", xssAllowed = false, nickElement = `<span style="${username == App_default.user.username && App_default.settings.data.hideUsername ? "filter: blur(5px)" : ""}">${username}</span>`, nick1Element = text2 && text2.split("#").length > 1 ? `<span style="${text2.split("#")[0] == App_default.user.username && App_default.settings.data.hideUsername ? "filter: blur(5px)" : ""}">${text2.split("#")[0]}</span>` : "", nick2Element = text2 && text2.split("#").length > 1 ? `<span style="${text2.split("#")[2] == App_default.user.username && App_default.settings.data.hideUsername ? "filter: blur(5px)" : ""}">${text2.split("#")[2]}</span>` : "", nick3Element = m[PacketDataKeys_default.USERNAME] ? `<span style="${m[PacketDataKeys_default.USERNAME]["0"][PacketDataKeys_default.USERNAME] == App_default.user.username && App_default.settings.data.hideUsername ? "filter: blur(5px)" : ""}">${m[PacketDataKeys_default.USERNAME]["0"][PacketDataKeys_default.USERNAME]}</span>` : "";
+            let msg = text2, color = "black", xssAllowed = false, nickElement = `<span style="${username == this.viewerUsername() && App_default.settings.data.hideUsername ? "filter: blur(5px)" : ""}">${username}</span>`, nick1Element = text2 && text2.split("#").length > 1 ? `<span style="${text2.split("#")[0] == this.viewerUsername() && App_default.settings.data.hideUsername ? "filter: blur(5px)" : ""}">${text2.split("#")[0]}</span>` : "", nick2Element = text2 && text2.split("#").length > 1 ? `<span style="${text2.split("#")[2] == this.viewerUsername() && App_default.settings.data.hideUsername ? "filter: blur(5px)" : ""}">${text2.split("#")[2]}</span>` : "", nick3Element = m[PacketDataKeys_default.USERNAME] ? `<span style="${m[PacketDataKeys_default.USERNAME]["0"][PacketDataKeys_default.USERNAME] == this.viewerUsername() && App_default.settings.data.hideUsername ? "filter: blur(5px)" : ""}">${m[PacketDataKeys_default.USERNAME]["0"][PacketDataKeys_default.USERNAME]}</span>` : "";
             if (type == 2) {
               msg = `\u0418\u0433\u0440\u043E\u043A ${nickElement} \u0432\u043E\u0448\u0451\u043B`;
               color = "#186400";
@@ -23629,7 +24191,7 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
               this.messagesElem.firstElementChild
             );
           }
-          const isMe = playerObjectId === App_default.user.playerObjectId;
+          const isMe = playerObjectId === this.viewerPlayerId();
           if (isMe || wasNearBottom) {
             const pinToBottom = () => {
               const maxScroll = Math.max(
@@ -23665,6 +24227,7 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
           );
         }
         sendMessage(message, options = {}) {
+          if(this.isHistory)return;
           if (message.startsWith(App_default.settings.data.game.barmanEffect)) {
             const symbols = "?!&@#%^~<>*";
             message = Array.from({ length: [...message].length - 1 }, () => symbols[Math.random() * symbols.length | 0]).join("");
@@ -24324,6 +24887,7 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
               vip.style.flexShrink = "0";
               nameRow.appendChild(vip);
             }
+            keepChatInputFocus(nameRow, this.input);
             nameRow.onclick = () => this.addNickToInput(username);
             div2.appendChild(avatar);
             div2.appendChild(nameRow);
@@ -24339,6 +24903,7 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
           return pl;
         }
         destroy() {
+          this.roomRecoveryStopped=true;this.roomWatchdog.reset();
           const preservePlayer = this.preservePlayerOnDestroyOnce;
           this.preservePlayerOnDestroyOnce = false;
           this.closeMessageStylePicker?.();
@@ -24346,7 +24911,7 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
           this.updateComposerAction = void 0;
           this.input?.blur();
           this.keyboardCleanup?.();
-          if (!preservePlayer) {
+          if (!preservePlayer&&!this.isHistory) {
             App_default.server.send(PacketDataKeys_default.REMOVE_PLAYER, {
               [PacketDataKeys_default.ROOM_OBJECT_ID]: this.roomObjectId
             });
@@ -26359,11 +26924,8 @@ const rowCache = new Map();
             }).case("\u041F\u043E\u0441\u043C\u043E\u0442\u0440\u0435\u0442\u044C", () => join()).case("\u0417\u0430\u0439\u0442\u0438", () => join()).case("\u0423\u0434\u0430\u043B\u0438\u0442\u044C", async () => {
               if (!isHistory) return;
               if (!await ConfirmBox_default(`\u0412\u044B \u0443\u0432\u0435\u0440\u0435\u043D\u044B \u0447\u0442\u043E \u0445\u043E\u0442\u0438\u0442\u0435 \u0443\u0434\u0430\u043B\u0438\u0442\u044C?`)) return;
-              if (!await fs_default.existsFile(`${App_default.config.path}/history.json`))
-                await fs_default.writeFile(`${App_default.config.path}/history.json`, JSON.stringify({ rooms: [] }));
-              const history2 = JSON.parse(await fs_default.readFile(`${App_default.config.path}/history.json`));
-              history2.rooms.splice(Number(objectId), 1);
-              await fs_default.writeFile(`${App_default.config.path}/history.json`, JSON.stringify(history2));
+              try{await deleteHistoryRecord(fs_default,App_default.config.path,room.historySource||room.data,historyViewer(App_default));}
+              catch{MessageBox_default('Не удалось удалить запись. История не очищена.');return;}
               App_default.screen = new History();
             }).case(`\u0421\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C object id`, () => {
             });
@@ -27711,7 +28273,7 @@ const rowCache = new Map();
     const onTouchStart = (event) => {
       tap = null;
       if(event.target !== field || !event.isTrusted || event.touches.length !== 1 ||
-        document.activeElement === field || field.value !== '')return;
+        document.activeElement === field)return;
       const point = event.touches[0];
       tap = {id:point.identifier,x:point.clientX,y:point.clientY,time:performance.now()};
     };
@@ -27727,14 +28289,15 @@ const rowCache = new Map();
       tap = null;
       if(!token || event.target !== field || !event.isTrusted || !event.cancelable ||
         !field.isConnected || document.activeElement === field || field.disabled ||
-        field.readOnly || field.value !== '' || event.touches.length !== 0 ||
+        field.readOnly || event.touches.length !== 0 ||
         event.changedTouches.length !== 1)return;
       const point = event.changedTouches[0];
       if(point.identifier !== token.id || performance.now()-token.time>450 ||
         Math.hypot(point.clientX-token.x,point.clientY-token.y)>10)return;
 
       // Focus inside the trusted gesture without the native reveal scroll.
-      // Existing text, selection gestures and failed focus retain native behavior.
+      // Drafts and inserted mentions need the same protected focus as an empty field.
+      // Selection gestures on an active field, long presses and failed focus stay native.
       try {
         field.focus({preventScroll:true});
         if(document.activeElement === field)event.preventDefault();
@@ -28621,6 +29184,7 @@ div2.className="bpc-row"+(isMe?" bpc-row-own":"");div2.style.display="flex";
               createElement("span", { css: { marginLeft: "2px" }, text: user[PacketDataKeys_default.VIP] ? username + ` ${user[PacketDataKeys_default.VIP]}` : username, appendTo: nick });
               if (App_default.settings.data.hideUsername && username == App_default.user.username) nick.style.filter = "blur(5px)";
               nick.className="bpc-nick";
+              keepChatInputFocus(nick, this.input);
               nick.onclick = () => this.addNickToInput(username);
               const msg = document.createElement("span");
         this.renderPrivateBubble(msg,text2,isMe,messageStyle);
@@ -31491,6 +32055,228 @@ function inviteBafiaPoolPlayer(app,playerObjectId,peerName) {
   if(controller)void controller.invitePlayer(playerObjectId,peerName);
 }
 
+function openProfilePhotoViewer(avatar, avatarIdentity, displayName, themeHost, onClose = () => {
+}) {
+  const overlay = document.createElement("div");
+  overlay.className = "bafia-photo-overlay";
+  overlay.setAttribute("role", "dialog");
+  overlay.setAttribute("aria-modal", "true");
+  overlay.setAttribute("aria-label", "Фото профиля");
+  Object.assign(overlay.style, {
+    position: "fixed",
+    left: "0",
+    top: "0",
+    right: "auto",
+    bottom: "auto",
+    zIndex: "2147483000",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: "12px",
+    boxSizing: "border-box",
+    background: "rgba(12,10,12,.84)",
+    overflow: "hidden",
+    overscrollBehavior: "contain",
+    fontFamily: '-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif'
+  });
+  const theme = getComputedStyle(themeHost);
+  for (const token of ["--bafia-header-gradient", "--bafia-header-border", "--bafia-header-tool"]) {
+    const value = theme.getPropertyValue(token).trim();
+    if (value) overlay.style.setProperty(token, value);
+  }
+  const panel = document.createElement("div");
+  panel.className = "bafia-photo-panel";
+  Object.assign(panel.style, {
+    width: "100%",
+    maxWidth: "490px",
+    maxHeight: "100%",
+    display: "flex",
+    flexDirection: "column",
+    minWidth: "0",
+    minHeight: "0",
+    overflow: "hidden",
+    boxSizing: "border-box",
+    background: "#292529",
+    border: "1px solid var(--bafia-header-border,#8b5358)",
+    borderRadius: "14px",
+    boxShadow: "0 12px 38px #0007"
+  });
+  const header = document.createElement("div");
+  header.className = "bafia-photo-header";
+  Object.assign(header.style, {
+    flex: "0 0 auto",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: "12px",
+    padding: "9px 11px",
+    boxSizing: "border-box",
+    minHeight: "52px",
+    background: "var(--bafia-header-gradient,linear-gradient(120deg,#633037,#3d2a31))",
+    borderBottom: "1px solid var(--bafia-header-border,#87545b)",
+    color: "#fff4ee"
+  });
+  const meta = document.createElement("div");
+  Object.assign(meta.style, { minWidth: "0", flex: "1 1 0" });
+  const label = document.createElement("div");
+  label.textContent = "Фото профиля";
+  Object.assign(label.style, { fontSize: "15px", fontWeight: "750", lineHeight: "1.2", color: "#fff6f2" });
+  const name = document.createElement("div");
+  name.textContent = displayName;
+  Object.assign(name.style, { fontSize: "12px", fontWeight: "500", lineHeight: "1.25", color: "#ead5d0", marginTop: "3px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" });
+  meta.append(label, name);
+  const closeBtn = document.createElement("button");
+  closeBtn.className = "bafia-photo-close";
+  closeBtn.type = "button";
+  closeBtn.setAttribute("aria-label", "Закрыть фото");
+  closeBtn.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>';
+  Object.assign(closeBtn.style, {
+    display: "grid",
+    placeItems: "center",
+    flex: "0 0 40px",
+    width: "40px",
+    height: "40px",
+    padding: "0",
+    margin: "0",
+    cursor: "pointer",
+    border: "1px solid var(--bafia-header-border,#aa757b)",
+    borderRadius: "9px",
+    background: "var(--bafia-header-tool,#7d424b)",
+    color: "#fff4ed",
+    boxShadow: "none",
+    touchAction: "manipulation"
+  });
+  header.append(meta, closeBtn);
+  panel.append(header);
+  const stage = document.createElement("div");
+  stage.className = "bafia-photo-stage";
+  Object.assign(stage.style, {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    position: "relative",
+    minWidth: "0",
+    minHeight: "0",
+    boxSizing: "border-box",
+    padding: "9px",
+    overflow: "hidden",
+    background: "#1c191d",
+    flex: "0 0 auto"
+  });
+  const img = document.createElement("img");
+  img.className = "bafia-photo-full";
+  img.alt = "Фото профиля";
+  img.dataset.bafiaAvatarId = avatarIdentity;
+  Object.assign(img.style, { display: "block", width: "100%", height: "100%", maxWidth: "100%", maxHeight: "100%", objectFit: "contain", visibility: "hidden", userSelect: "none" });
+  img.draggable = false;
+  img.hidden = true;
+  const status = document.createElement("span");
+  status.className = "bafia-photo-status";
+  status.setAttribute("role", "status");
+  status.textContent = "Загрузка фото…";
+  Object.assign(status.style, { position: "absolute", fontSize: "14px", color: "#d4c8c6", textAlign: "center", padding: "8px", pointerEvents: "none" });
+  stage.append(img, status);
+  panel.append(stage);
+  overlay.append(panel);
+  let closed = false, layoutFrame = 0;
+  const vv = window.visualViewport;
+  const zoomOf = (el) => {
+    const v = String(getComputedStyle(el).zoom || "1").trim(), n = parseFloat(v);
+    return Number.isFinite(n) && n > 0 ? v.endsWith("%") ? n / 100 : n : 1;
+  };
+  const fit = () => {
+    if (closed || !overlay.isConnected) return;
+    const width = Math.max(1, vv?.width || window.innerWidth), height = Math.max(1, vv?.height || window.innerHeight);
+    let inverse = 1 / (zoomOf(document.documentElement) * zoomOf(document.body));
+    Object.assign(overlay.style, { zoom: String(inverse), width: width + "px", height: height + "px", left: (vv?.offsetLeft || 0) + "px", top: (vv?.offsetTop || 0) + "px" });
+    const actual = overlay.getBoundingClientRect();
+    if (actual.width > 0 && Math.abs(actual.width - width) > 1) {
+      inverse *= width / actual.width;
+      overlay.style.zoom = String(inverse);
+    }
+    const availableWidth = Math.max(80, panel.clientWidth - 18);
+    const availableHeight = Math.max(48, height - 24 - header.offsetHeight - 20);
+    const ratio = img.naturalWidth && img.naturalHeight ? img.naturalHeight / img.naturalWidth : 1;
+    const imageHeight = Math.max(48, Math.min(availableHeight, availableWidth * ratio));
+    stage.style.height = String(imageHeight + 18) + "px";
+  };
+  const schedule = () => {
+    if (layoutFrame) cancelAnimationFrame(layoutFrame);
+    layoutFrame = requestAnimationFrame(() => {
+      layoutFrame = 0;
+      fit();
+    });
+  };
+  const syncSource = () => {
+    if (closed) return;
+    const source = avatar.src;
+    if (source && img.src !== source) {
+      status.textContent = "Загрузка фото…";
+      status.hidden = false;
+      img.hidden = true;
+      img.style.visibility = "hidden";
+      img.src = source;
+    }
+  };
+  img.onload = () => {
+    if (closed) return;
+    img.hidden = false;
+    img.style.visibility = "visible";
+    status.hidden = true;
+    schedule();
+  };
+  img.onerror = () => {
+    if (closed) return;
+    img.hidden = true;
+    img.style.visibility = "hidden";
+    status.textContent = "Не удалось загрузить фото";
+    status.hidden = false;
+    schedule();
+  };
+  const observer = new MutationObserver(syncSource);
+  observer.observe(avatar, { attributes: true, attributeFilter: ["src"] });
+  const keydown = (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      close();
+    }
+  };
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    if (layoutFrame) cancelAnimationFrame(layoutFrame);
+    observer.disconnect();
+    avatar.removeEventListener("load", syncSource);
+    window.removeEventListener("keydown", keydown, true);
+    window.removeEventListener("resize", schedule);
+    vv?.removeEventListener("resize", schedule);
+    vv?.removeEventListener("scroll", schedule);
+    img.onload = null;
+    img.onerror = null;
+    overlay.remove();
+    onClose();
+  };
+  closeBtn.onclick = close;
+  overlay.onclick = (e) => {
+    if (e.target === overlay) close();
+  };
+  avatar.addEventListener("load", syncSource);
+  window.addEventListener("keydown", keydown, true);
+  window.addEventListener("resize", schedule);
+  vv?.addEventListener("resize", schedule);
+  vv?.addEventListener("scroll", schedule);
+  document.body.appendChild(overlay);
+  syncSource();
+  fit();
+  schedule();
+  try {
+    closeBtn.focus({ preventScroll: true });
+  } catch {
+  }
+  return close;
+}
+
   // game/src/dialog/ProfileInfo.ts
   function calculateStatsWithRoles(profile) {
     const mafiaRoles = [4 /* MAFIA */, 6 /* TERRORIST */, 9 /* BARMAN */, 11 /* INFORMER */];
@@ -32303,55 +33089,25 @@ function attachLocalBanner(target, host, accountId, foreign = false) {
       },
       appendTo: avatarWrap
     });
+    let closeProfilePhoto = null;
+    avatar.setAttribute("aria-label", "Открыть фото профиля");
+    avatar.setAttribute("role", "button");
+    avatar.tabIndex = 0;
     avatar.onclick = () => {
-      const overlay = document.createElement("div");
-      overlay.style.position = "fixed";
-      overlay.style.inset = "0";
-      overlay.style.zIndex = "2147483000";
-      overlay.style.background = "rgba(0, 0, 0, 0.88)";
-      overlay.style.display = "flex";
-      overlay.style.alignItems = "center";
-      overlay.style.justifyContent = "center";
-      overlay.style.padding = "18px";
-      overlay.style.boxSizing = "border-box";
-      const fullAvatar = document.createElement("img");
-      fullAvatar.src = avatar.src;
-      fullAvatar.alt = profile.username;
-      fullAvatar.dataset.bafiaAvatarId = avatarIdentity;
-      fullAvatar.style.maxWidth = "94vw";
-      fullAvatar.style.maxHeight = "88dvh";
-      fullAvatar.style.width = "auto";
-      fullAvatar.style.height = "auto";
-      fullAvatar.style.objectFit = "contain";
-      fullAvatar.style.borderRadius = "8px";
-      fullAvatar.style.boxShadow = "0 8px 35px rgba(0,0,0,.45)";
-      const closeAvatar = document.createElement("button");
-      closeAvatar.type = "button";
-      closeAvatar.textContent = "\xD7";
-      closeAvatar.style.position = "fixed";
-      closeAvatar.style.top = "18px";
-      closeAvatar.style.right = "18px";
-      closeAvatar.style.width = "48px";
-      closeAvatar.style.height = "48px";
-      closeAvatar.style.padding = "0";
-      closeAvatar.style.border = "1px solid rgba(255,255,255,.55)";
-      closeAvatar.style.borderRadius = "10px";
-      closeAvatar.classList.add("bfa-header-tool");
-      closeAvatar.style.background = "rgba(210, 55, 65, .96)";
-      closeAvatar.style.color = "white";
-      closeAvatar.style.fontSize = "38px";
-      closeAvatar.style.lineHeight = "42px";
-      const close = () => overlay.remove();
-      closeAvatar.onclick = (e) => {
-        e.stopPropagation();
-        close();
-      };
-      fullAvatar.onclick = (e) => e.stopPropagation();
-      overlay.onclick = close;
-      overlay.appendChild(fullAvatar);
-      overlay.appendChild(closeAvatar);
-      document.body.appendChild(overlay);
+      if (closeProfilePhoto) return;
+      const displayName = isMe && App_default.settings.data.hideUsername ? "Ваше фото" : String(profile.username || "");
+      closeProfilePhoto = openProfilePhotoViewer(avatar, avatarIdentity, displayName, App_default.element, () => {
+        closeProfilePhoto = null;
+      });
     };
+    avatar.onkeydown = (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        avatar.click();
+      }
+    };
+    box.on("destroy", () => closeProfilePhoto?.());
+
     const heroRight = createElement("div", {
       css: {
       minWidth: "0",
@@ -33034,7 +33790,7 @@ box.content.appendChild(div2);
           const onTouchStart = (event            ) => {
             tap = null;
             if(event.target !== field || !event.isTrusted || event.touches.length !== 1 ||
-              document.activeElement === field || field.value !== '')return;
+              document.activeElement === field)return;
             const point = event.touches[0];
             tap = {id:point.identifier,x:point.clientX,y:point.clientY,time:performance.now()};
           };
@@ -33050,14 +33806,15 @@ box.content.appendChild(div2);
             tap = null;
             if(!token || event.target !== field || !event.isTrusted || !event.cancelable ||
               !field.isConnected || document.activeElement === field || field.disabled ||
-              field.readOnly || field.value !== '' || event.touches.length !== 0 ||
+              field.readOnly || event.touches.length !== 0 ||
               event.changedTouches.length !== 1)return;
             const point = event.changedTouches[0];
             if(point.identifier !== token.id || performance.now()-token.time>450 ||
               Math.hypot(point.clientX-token.x,point.clientY-token.y)>10)return;
       
             // Focus inside the trusted gesture without the native reveal scroll.
-            // Existing text, selection gestures and failed focus retain native behavior.
+            // Drafts and inserted mentions need the same protected focus as an empty field.
+            // Selection gestures on an active field, long presses and failed focus stay native.
             try {
               field.focus({preventScroll:true});
               if(document.activeElement === field)event.preventDefault();
@@ -34337,6 +35094,7 @@ box.content.appendChild(div2);
               createElement('span',{css:{marginLeft:'2px'},text:user[PacketDataKeys_default.VIP]?username+` ${user[PacketDataKeys_default.VIP]}`:username,appendTo:nick});
               if(username==App_default.user.username && App_default.settings.data.hideUsername)nick.style.filter='blur(5px)';
               nick.className='black bgc-nick';
+              keepChatInputFocus(nick, this.input);
               nick.onclick=()=>this.addNickToInput(username);
               div.appendChild(avatar);div.appendChild(divM);divM.appendChild(nick);divM.appendChild(msg);
               this.messagesElem.appendChild(div);
@@ -34479,6 +35237,7 @@ box.content.appendChild(div2);
             createElement('span', { css: { marginLeft: '2px' }, text: user[PacketDataKeys_default.VIP] ? username + ` ${user[PacketDataKeys_default.VIP]}` : username, appendTo: nick });
             if(username == App_default.user.username && App_default.settings.data.hideUsername) nick.style.filter = 'blur(5px)';
             nick.className = 'black bgc-nick';
+            keepChatInputFocus(nick, this.input);
             nick.onclick = () => this.addNickToInput(username);
             div.appendChild(avatar);
             div.appendChild(nick);
@@ -35397,6 +36156,201 @@ if(vipVariant) {
   });
 
   // game/src/screen/Settings.ts
+// A rename is a paid server operation; never manufacture a balance or retry a write.
+const pendingNicknameChanges = new WeakMap                     ();
+
+function mountNicknameChange(
+  app                                 ,
+  group             ,
+  profileName             ,
+  storage                                                  ,
+  K
+) {
+  const server = app.server;
+  const account = String(app.user.objectId || '');
+  const player = String(app.user.playerObjectId || '');
+  const sameAccount = () => !!account && !!player && app.server === server &&
+    app.user.objectId === account && app.user.playerObjectId === player;
+  const locks = pendingNicknameChanges.get(server) || new Set        ();
+  pendingNicknameChanges.set(server, locks);
+  const price = () => {
+    const value = Number(server.config.PRICE_USERNAME_SET);
+    return Number.isSafeInteger(value) && value > 0 ? value : null;
+  };
+  const fmt = (value        ) => value.toLocaleString('ru-RU');
+  const el =                                        (tag   , cls        , value = '') => {
+    const node = document.createElement(tag); node.className = cls;
+    if (value) node.textContent = value;
+    return node;
+  };
+  const row = el('div', 'bst-row');
+  const label = el('span', 'bst-label', 'Никнейм');
+  const open = el('button', 'bst-action', 'Изменить');
+  open.type = 'button'; open.setAttribute('aria-expanded','false');
+  row.append(label, open);
+  const form = el('div', 'bst-row bst-sex-row bst-nick-form');
+  form.hidden = true; form.id = 'bst-nickname-form'; open.setAttribute('aria-controls', form.id);
+  const balanceLabel = el('div', 'bst-note');
+  const priceLabel = el('div', 'bst-value');
+  priceLabel.style.textAlign = 'left';
+  const input = el('input', 'bst-field');
+  input.type='text'; input.placeholder='Новый никнейм'; input.maxLength=24;
+  input.autocomplete='off'; input.autocapitalize='off'; input.spellcheck=false;
+  input.setAttribute('aria-label','Новый никнейм');
+  Object.assign(input.style,{width:'100%',maxWidth:'none'});
+  const controls = el('div','bst-segment');
+  const cancel = el('button','bst-sex-option','Отмена');
+  const submit = el('button','bst-action','Продолжить');
+  cancel.type=submit.type='button'; controls.append(cancel,submit);
+  const status = el('div','bst-note'); status.setAttribute('role','status'); status.setAttribute('aria-live','polite');
+  form.append(priceLabel,balanceLabel,input,controls,status);
+  group.append(row,form);
+  const style=el('style','');
+  style.textContent='#bafia-settings-screen .bst-nick-form[hidden]{display:none!important}';
+  form.append(style);
+  let actualName = String(app.user.username || '');
+  let balance              = null, busy = false, approved                                  = null;
+  const tell = (message        , error=false) => {status.textContent=message;status.dataset.error=String(error);};
+  const readBalance = (value         ) => {
+    if (value === null || value === undefined || value === '') return null;
+    const amount=Number(value);
+    return Number.isSafeInteger(amount)&&amount>=0?amount:null;
+  };
+  const candidate = () => input.value.trim();
+  const valid = () => {
+    const name = candidate();
+    const length = [...name].length;
+    return length >= 3 && length <= 12 && name !== actualName;
+  };
+  const render = () => {
+    const cost = price(), locked = locks.has(account);
+    priceLabel.textContent=cost===null?'Стоимость недоступна':'Стоимость: '+fmt(cost)+' серебра';
+    balanceLabel.textContent=balance===null?(busy?'Баланс: проверяем у сервера…':'Баланс: недоступен'):'На счету: '+fmt(balance)+' серебра';
+    input.disabled=busy||locked;
+    cancel.disabled=busy;
+    submit.disabled=busy||locked||!valid()||cost===null||balance===null||balance<cost;
+    submit.textContent=busy?'Проверка…':approved?'Подтвердить':'Продолжить';
+    open.disabled=!sameAccount()||busy;
+    if (locked&&!busy) tell('Предыдущий запрос ещё не подтверждён. Перезайдите в игру и проверьте ник и баланс.',true);
+  };
+  // Subscribe before sending; every path removes its timer and handles.
+  const request = (type        , fields        , accept                       , timeout=6000) =>
+    new Promise     ((resolve,reject)=>{
+      if(!sameAccount()||server.webSocket?.readyState!==WebSocket.OPEN){reject(new Error('Нет соединения'));return;}
+      const socket=server.webSocket;
+      let done=false, timer                               ;
+      let messageSub                              , closeSub                              ;
+      const finish=(packet     ,error       )=>{
+        if(done)return;done=true;clearTimeout(timer);messageSub?.remove();closeSub?.remove();
+        error?reject(error):resolve(packet);
+      };
+      messageSub=server.on('message',packet=>{
+        if(!sameAccount()||server.webSocket!==socket){finish(undefined,new Error('Соединение изменилось'));return;}
+        if(accept(packet))finish(packet);
+      });
+      closeSub=server.on('close',()=>finish(undefined,new Error('Соединение прервано')));
+      timer=setTimeout(()=>finish(undefined,new Error('Сервер не ответил')),timeout);
+      try{server.send(type,{...fields,[K.USER_OBJECT_ID]:account,[K.TOKEN]:app.user.token});}
+      catch{finish(undefined,new Error('Не удалось отправить запрос'));}
+    });
+  const readOwn = async () => {
+    const data=await request(K.GET_USER_PROFILE,{[K.USER_RECEIVER]:player}, packet=>{
+      if(packet?.[K.TYPE]!==K.USER_PROFILE)return false;
+      const p=packet?.[K.USER_PROFILE]?.[K.PROFILE_USER_DATA];
+      if(!p)return false;
+      const pid=String(p[K.PLAYER_OBJECT_ID]||'');
+      const uid=String(p[K.OBJECT_ID]||'');
+      return pid ? pid===player : uid===account||uid===player;
+    });
+    const payload=data[K.USER_PROFILE];
+    return {name:payload[K.PROFILE_USER_DATA][K.USERNAME],balance:readBalance(payload[K.USER_ACCOUNT_COINS]?.[K.SILVER_COINS])};
+  };
+  const applyOwn = (snapshot                                    ) => {
+    if(!sameAccount())return;
+    if(typeof snapshot.name==='string'&&snapshot.name){
+      actualName=snapshot.name;app.user.username=actualName;
+      profileName.textContent=app.settings.data.hideUsername?'Скрыт':actualName;
+    }
+    balance=snapshot.balance;
+    if(balance!==null) app.user.sliverCoins=balance;
+  };
+  const persistName = async (name        ) => {
+    if(!sameAccount())return;
+    try{
+      const path=app.getPathProfiles();
+      const profiles=JSON.parse(await storage.readFile(path));
+      if(!Array.isArray(profiles)||!sameAccount())return;
+      const profile=profiles.find(p=>String(p.userId||'')===account)||
+        profiles.find(p=>!p.userId&&String(p.playerUserId||'')===player);
+      if(profile){profile.name=name;await storage.writeFile(path,JSON.stringify(profiles));}
+    }catch{/* Normal login also refreshes the launcher profile. */}
+  };
+  const close = () => {form.hidden=true;open.setAttribute('aria-expanded','false');approved=null;input.value='';tell('');};
+  open.onclick=async()=>{
+    if(busy||!sameAccount())return;
+    if(!form.hidden){close();return;}
+    form.hidden=false;open.setAttribute('aria-expanded','true');approved=null;input.value='';balance=null;
+    busy=true;tell('');render();
+    try{applyOwn(await readOwn());if(balance===null)tell('Сервер не передал баланс. Смена ника недоступна.',true);}
+    catch{tell('Не удалось проверить профиль. Закройте и откройте форму снова.',true);}
+    finally{busy=false;render();}
+  };
+  cancel.onclick=close;
+  input.oninput=()=>{approved=null;tell('');render();};
+  submit.onclick=async()=>{
+    if(busy||locks.has(account)||!sameAccount()||!valid()||balance===null)return;
+    const name=candidate(),cost=price();
+    if(cost===null||balance<cost)return;
+    if(!approved||approved.name!==name||approved.price!==cost){
+      approved={name,price:cost};
+      tell('Сменить ник на «'+name+'» за '+fmt(cost)+' серебра? Нажмите «Подтвердить».');
+      render();return;
+    }
+    busy=true;render();
+    const oldName=actualName;
+    let sent=false, explicitFailure=false;
+    locks.add(account);
+    try{
+      const fresh=await readOwn();applyOwn(fresh);
+      if(fresh.name===name){tell('Этот ник уже установлен.');return;}
+      if(!sameAccount()||fresh.name!==oldName||price()!==cost||balance===null||balance<cost){
+        tell('Ник, цена или баланс изменились. Проверьте данные и подтвердите заново.',true);return;
+      }
+      const errors                      ={
+        [K.USERNAME_HAS_WRONG_SYMBOLS]:'Ник содержит недопустимые символы.',
+        [K.USERNAME_IS_EMPTY]:'Введите никнейм.',
+        [K.USERNAME_IS_EXISTS]:'Этот никнейм уже занят.',
+        [K.USERNAME_IS_OUT_OF_BOUNDS]:'Никнейм должен содержать от 3 до 12 символов.',
+        [K.USER_SET_USERNAME_ERROR]:'Сервер отказал в смене ника. Проверьте баланс и условия игры.',
+        [K.NO_CHANGES]:'Сервер не принял изменение.'
+      };
+      sent=true;
+      const reply=await request(K.USERNAME_SET,{[K.USERNAME]:name},packet=>{
+        const type=packet?.[K.TYPE];
+        if(type!==K.USERNAME_SET&&!Object.hasOwn(errors,type))return false;
+        if(packet?.[K.USER_OBJECT_ID]&&String(packet[K.USER_OBJECT_ID])!==account)return false;
+        return type!==K.USERNAME_SET||!packet[K.USERNAME]||String(packet[K.USERNAME])===name;
+      });
+      if(reply[K.TYPE]!==K.USERNAME_SET){explicitFailure=true;tell(errors[reply[K.TYPE]],true);return;}
+      // The server's success response and subsequent own profile are authoritative.
+      let snapshot                                         =null;
+      try{snapshot=await readOwn();}catch{}
+      if(snapshot?.name===name||reply[K.USERNAME]===name){
+        applyOwn({name,balance:snapshot?.name===name?snapshot.balance:null});
+        await persistName(name);
+        explicitFailure=true; // Safe to unlock after a confirmed result.
+        input.value='';tell('Никнейм изменён.'+(balance===null?' Баланс обновится в главном меню.':''));
+      }else tell('Ответ получен, но новый ник не подтверждён. Проверьте профиль после входа.',true);
+    }catch{
+      tell(sent?'Ответ на смену не получен. Не повторяйте оплату: проверьте профиль после входа.':'Не удалось проверить данные. Попробуйте открыть форму снова.',true);
+    }finally{
+      if(!sent||explicitFailure)locks.delete(account);
+      busy=false;approved=null;render();
+    }
+  };
+  render();
+}
+
   var Settings;
   var init_Settings = __esm({
     "game/src/screen/Settings.ts"() {
@@ -35414,151 +36368,377 @@ if(vipVariant) {
       Settings = class extends Screen {
         constructor() {
           super("Settings");
-          this.element.style.overflow = "hidden";
-          App_default.title = "\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438";
-          
+          this.element.id = "bafia-settings-screen";
+          Object.assign(this.element.style, { display: "flex", flexDirection: "column", overflow: "hidden", minHeight: "0", boxSizing: "border-box" });
+          App_default.title = "Настройки";
+          const style = document.createElement("style");
+          style.textContent = `
+      #bafia-settings-screen{--bst-text:#f0e7e1;--bst-muted:#d3c6be;--bst-line:rgba(222,194,184,.16);--bst-accent:var(--bafia-button-base,#a23844);color:var(--bst-text)}
+      #bafia-settings-screen *{box-sizing:border-box}
+      #bafia-settings-screen .header{flex:0 0 auto;width:100%;min-height:48px;display:flex;align-items:center;gap:11px;padding:6px 11px;background:var(--bafia-header-gradient,linear-gradient(125deg,#bf3943,#a02e3c));border-bottom:1px solid var(--bafia-header-border,#d17c80);color:#fff7f3}
+      #bafia-settings-screen .header .back{width:40px;height:38px;min-width:40px;margin:0;padding:0;display:grid;place-items:center;background:var(--bafia-header-tool,#ffffff12);border:1px solid var(--bafia-header-border,#e9a2a266);border-radius:9px;color:#fff7f3;box-shadow:none}
+      #bafia-settings-screen .bst-header-title{font-size:19px;font-weight:750;line-height:1.1;color:#fff7f3}
+      #bafia-settings-screen .bst-tabs{flex:0 0 auto;display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:8px 11px 2px;max-width:650px;width:100%;align-self:center}
+      #bafia-settings-screen .bst-tab{min-height:40px;padding:6px 12px;border:1px solid #9e8783;border-radius:9px;background:#40383bdc;color:#eadecf;box-shadow:none;font-size:14px;font-weight:700;cursor:pointer}
+      #bafia-settings-screen .bst-tab[aria-selected="true"]{background:var(--bafia-button-gradient,#963b48);border-color:var(--bafia-button-border,#d18c92);color:#fff7f3}
+      #bafia-settings-screen .bst-scroll[hidden]{display:none!important}
+      #bafia-settings-screen .bst-scroll{min-height:0;flex:1 1 0;overflow:auto;overscroll-behavior-y:contain;overflow-x:hidden;-webkit-overflow-scrolling:touch;padding:12px 11px 18px;display:flex;flex-direction:column;gap:13px;scrollbar-width:thin;scrollbar-color:#8e7777 transparent}
+      #bafia-settings-screen .bst-group{width:100%;max-width:650px;align-self:center;flex:none;display:flex;flex-direction:column;gap:4px;min-width:0}
+      #bafia-settings-screen .bst-title{font-size:13px;font-weight:750;letter-spacing:.075em;color:#fff3e9;text-shadow:0 1px 3px #0009;margin:0 2px 4px;display:flex;align-items:center;gap:7px}
+      #bafia-settings-screen .bst-title svg{width:15px;height:15px;opacity:.82;flex:none}
+      #bafia-settings-screen .bst-card{border:1px solid var(--bst-line);background:linear-gradient(125deg,rgba(49,43,44,.94),rgba(59,51,51,.91));border-radius:12px;overflow:hidden;box-shadow:0 2px 5px #110e1314}
+      #bafia-settings-screen .bst-row{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:48px;padding:8px 12px;border-bottom:1px solid var(--bst-line);color:var(--bst-text);font-size:15px;line-height:1.25;min-width:0}
+      #bafia-settings-screen .bst-row:last-child{border-bottom:0}
+      #bafia-settings-screen .bst-label{color:var(--bst-text);flex:1 1 0;min-width:0;font-weight:550;overflow-wrap:anywhere}
+      #bafia-settings-screen .bst-value{color:var(--bst-muted);font-size:14px;font-weight:650;text-align:right;min-width:0;overflow-wrap:anywhere}
+      #bafia-settings-screen .bst-action,#bafia-settings-screen .bst-sex-option{flex:0 0 auto;min-height:36px;padding:6px 12px;margin:0;border:1px solid var(--bafia-button-border,#aa6b70);border-radius:8px;background:var(--bafia-button-muted,#673a41);color:#fff4ee;font-size:14px;font-weight:700;line-height:1.2;box-shadow:none;cursor:pointer;white-space:normal}
+      #bafia-settings-screen .bst-action:enabled:active,#bafia-settings-screen .bst-sex-option:enabled:active{background:var(--bafia-button-active,#8d303b)}
+      #bafia-settings-screen .bst-action:disabled,#bafia-settings-screen .bst-sex-option:disabled{opacity:.5;cursor:default}
+      #bafia-settings-screen .bst-switch{appearance:none;-webkit-appearance:none;width:43px;height:25px;border:1px solid #b1a19b77;border-radius:20px;padding:0;background:#696263;color:inherit;margin:0;flex:none;position:relative;cursor:pointer;box-shadow:none;transition:background .12s}
+      #bafia-settings-screen .bst-switch:checked{background:var(--bafia-button-solid-active,#a43b49);border-color:var(--bafia-button-border,#ba727b)}
+      #bafia-settings-screen .bst-switch:before{content:'';position:absolute;top:3px;left:3px;width:17px;height:17px;background:#efe4da;border-radius:50%;transition:transform .12s;box-shadow:0 1px 2px #0004}
+      #bafia-settings-screen .bst-switch:checked:before{transform:translateX(17px)}
+      #bafia-settings-screen .bst-field{width:100px;max-width:45%;min-height:36px;background:#282326;border:1px solid #8d7774;color:var(--bst-text);border-radius:7px;padding:6px 8px;font-size:16px;outline:none}
+      #bafia-settings-screen .bst-range{accent-color:var(--bafia-button-border,#c68087);padding:0;margin:0;width:135px;max-width:45%;height:30px}
+      #bafia-settings-screen .bst-sex-row{flex-direction:column;align-items:stretch;gap:8px}
+      #bafia-settings-screen .bst-sex-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+      #bafia-settings-screen .bst-segment{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+      #bafia-settings-screen .bst-sex-option{width:100%;min-width:0;background:#51464a;border-color:#8e7775;color:#e9ded7;min-height:40px}
+      #bafia-settings-screen .bst-sex-option[aria-pressed="true"]{background:var(--bafia-button-gradient,#963b48);border-color:var(--bafia-button-border,#d18c92);color:#fff7f3}
+      #bafia-settings-screen .bst-save{width:100%;background:var(--bafia-button-gradient,#963b48);min-height:39px}
+      #bafia-settings-screen .bst-note{color:var(--bst-muted);font-size:13px;line-height:1.25;min-height:0}
+      #bafia-settings-screen .bst-note:empty{display:none}
+      #bafia-settings-screen .bst-save[hidden]{display:none!important}
+      #bafia-settings-screen .bst-note[data-error="true"]{color:#f0b5b5}
+      #bafia-settings-screen button:focus-visible,#bafia-settings-screen input:focus-visible{outline:2px solid var(--bafia-button-border,#db999b);outline-offset:2px}
+      @media(prefers-reduced-motion:reduce){#bafia-settings-screen .bst-switch,#bafia-settings-screen .bst-switch:before{transition:none}}
+      `;
+          this.element.appendChild(style);
           const header = document.createElement("div");
           header.className = "header";
-          this.element.appendChild(header);
           const back = document.createElement("button");
+          back.type = "button";
           back.className = "back";
+          back.setAttribute("aria-label", "Назад");
           back.onclick = () => this.emit("back");
-          header.appendChild(back);
-          const backImg = document.createElement("img");
-          backImg.width = 24;
-          getTexture(`ui/Jb.png`).then((e) => backImg.src = e);
-          back.appendChild(backImg);
+          back.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>';
           const title = document.createElement("label");
-          title.textContent = "\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438";
-          header.appendChild(title);
+          title.className = "bst-header-title";
+          title.textContent = "Настройки";
+          header.append(back, title);
+          this.element.appendChild(header);
           this.on("back", () => {
             App_default.screen = new Dashboard();
           });
           this.init();
         }
         init() {
+          const nav = document.createElement("div");
+          nav.className = "bst-tabs";
+          nav.setAttribute("role", "tablist");
+          nav.setAttribute("aria-label", "Разделы настроек");
           const e = document.createElement("div");
-          e.style.display = "flex";
-          e.style.padding = "5px";
-          e.style.flexDirection = "column";
-          function addCheckbox(text2, onChange, value2 = false) {
-            const d = document.createElement("div");
-            d.style.borderRadius = "10px";
-            d.style.background = "gray";
-            d.style.height = "30px";
-            d.style.padding = "5px";
-            d.style.margin = "2px";
-            d.style.display = "flex";
-            d.style.alignItems = "center";
-            d.style.justifyContent = "space-between";
-            e.appendChild(d);
-            const t = document.createElement("span");
-            t.className = "black";
-            t.style.marginLeft = "10px";
-            t.innerHTML = text2.replaceAll("\n", "<br/>");
-            d.appendChild(t);
-            const cb = document.createElement("input");
+          e.className = "bst-scroll";
+          e.id = "bafia-settings-general";
+          e.setAttribute("role", "tabpanel");
+          e.setAttribute("aria-labelledby", "bst-general-tab");
+          const chat = createChatSizesPanel(App_default.element);
+          chat.hidden = true;
+          chat.setAttribute("role", "tabpanel");
+          chat.setAttribute("aria-labelledby", "bst-chat-tab");
+          const basicTab = document.createElement("button"), chatTab = document.createElement("button");
+          basicTab.type = chatTab.type = "button";
+          basicTab.id = "bst-general-tab";
+          chatTab.id = "bst-chat-tab";
+          basicTab.className = chatTab.className = "bst-tab";
+          basicTab.textContent = "Основные";
+          chatTab.textContent = "Чат";
+          for (const [button, body] of [[basicTab, e], [chatTab, chat]]) {
+            button.setAttribute("role", "tab");
+            button.setAttribute("aria-controls", body.id);
+          }
+          const select = (isChat) => {
+            e.hidden = isChat;
+            chat.hidden = !isChat;
+            basicTab.setAttribute("aria-selected", String(!isChat));
+            chatTab.setAttribute("aria-selected", String(isChat));
+          };
+          basicTab.onclick = () => select(false);
+          chatTab.onclick = () => select(true);
+          nav.append(basicTab, chatTab);
+          this.element.append(nav, e, chat);
+          select(false);
+          let group;
+          const make = (tag, cls = "", text = "") => {
+            const el = document.createElement(tag);
+            if (cls) el.className = cls;
+            if (text) el.textContent = text;
+            return el;
+          };
+          const iconPaths = { account: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20v-2a7 7 0 0 1 14 0v2"/>', notifications: '<path d="M6 9a6 6 0 0 1 12 0v5l2 3H4l2-3zM10 20h4"/>', display: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/>', game: '<path d="M8 8h8a5 5 0 0 1 5 5l-1 4a2 2 0 0 1-3 1l-3-3h-4l-3 3a2 2 0 0 1-3-1l-1-4a5 5 0 0 1 5-5Z"/><path d="M7 12h4m-2-2v4m6-1h.01m2-2h.01"/>', tech: '<path d="m8 6-6 6 6 6m8-12 6 6-6 6m-2-16-4 20"/>' };
+          const begin = (title, icon) => {
+            const section = make("section", "bst-group");
+            const h = make("h2", "bst-title");
+            h.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + iconPaths[icon] + "</svg>";
+            h.append(document.createTextNode(title));
+            group = make("div", "bst-card");
+            section.append(h, group);
+            e.append(section);
+          };
+          const row = (label) => {
+            const d = make("div", "bst-row");
+            d.append(make("span", "bst-label", label));
+            group.append(d);
+            return d;
+          };
+          const addCheckbox = (text, onChange, value = false) => {
+            const d = row(text);
+            const cb = make("input", "bst-switch");
             cb.type = "checkbox";
-            cb.checked = value2;
-            cb.style.zoom = "1.5";
+            cb.checked = value;
+            cb.setAttribute("aria-label", text);
             cb.onchange = () => onChange(cb.checked);
-            d.appendChild(cb);return cb;
-          }
-          function addInput(text2, onChange, value2 = "", placeholder = "") {
-            const d = document.createElement("div");
-            d.style.borderRadius = "10px";
-            d.style.background = "gray";
-            d.style.height = "30px";
-            d.style.padding = "5px";
-            d.style.margin = "2px";
-            d.style.display = "flex";
-            d.style.alignItems = "center";
-            d.style.justifyContent = "space-between";
-            e.appendChild(d);
-            const t = document.createElement("span");
-            t.className = "black";
-            t.style.marginLeft = "10px";
-            t.textContent = text2;
-            d.appendChild(t);
-            const inp = document.createElement("input");
-            inp.value = value2;
+            d.append(cb);
+            return cb;
+          };
+          const addInput = (text, onChange, value = "", placeholder = "") => {
+            const d = row(text);
+            const inp = make("input", "bst-field");
+            inp.value = value;
             inp.placeholder = placeholder;
+            inp.setAttribute("aria-label", text);
             inp.onchange = () => onChange(inp.value);
-            d.appendChild(inp);
-          }
-          function addSlider(text2, onChange, min = 1, max = 10, value2 = 1, step = 1) {
-            const d = document.createElement("div");
-            d.style.borderRadius = "10px";
-            d.style.background = "gray";
-            d.style.height = "30px";
-            d.style.padding = "5px";
-            d.style.margin = "2px";
-            d.style.display = "flex";
-            d.style.alignItems = "center";
-            d.style.justifyContent = "space-between";
-            e.appendChild(d);
-            const t = document.createElement("span");
-            t.className = "black";
-            t.style.marginLeft = "10px";
-            t.textContent = text2;
-            d.appendChild(t);
-            const cb = document.createElement("input");
-            cb.type = "range";
-            cb.min = min + "";
-            cb.max = max + "";
-            cb.step = step + "";
-            cb.value = value2 + "";
-            cb.onchange = () => onChange(Number(cb.value));
-            d.appendChild(cb);
-          }
-          function addSelect(text2, values, onClick) {
-          }
-          function addButton(text2, btnText, onClick) {
-            const d = document.createElement("div");
-            d.style.borderRadius = "10px";
-            d.style.background = "gray";
-            d.style.height = "30px";
-            d.style.padding = "5px";
-            d.style.margin = "2px";
-            d.style.display = "flex";
-            d.style.alignItems = "center";
-            d.style.justifyContent = "space-between";
-            e.appendChild(d);
-            const t = document.createElement("span");
-            t.className = "black";
-            t.style.marginLeft = "10px";
-            t.textContent = text2;
-            d.appendChild(t);
-            const btn = document.createElement("button");
-            btn.textContent = btnText;
+            d.append(inp);
+          };
+          const addSlider = (text, onChange, min = 1, max = 10, value = 1, step = 1) => {
+            const d = row(text);
+            const range = make("input", "bst-range");
+            range.type = "range";
+            range.min = String(min);
+            range.max = String(max);
+            range.step = String(step);
+            range.value = String(value);
+            range.setAttribute("aria-label", text);
+            const valueLabel = make("span", "bst-value", Math.round(value * 100) + "%");
+            range.oninput = () => valueLabel.textContent = Math.round(Number(range.value) * 100) + "%";
+            range.onchange = () => onChange(Number(range.value));
+            d.append(range, valueLabel);
+          };
+          const addButton = (text, btnText, onClick) => {
+            const d = row(text);
+            const btn = make("button", "bst-action", btnText);
+            btn.type = "button";
             btn.onclick = onClick;
-            d.appendChild(btn);
+            d.append(btn);
             return btn;
+          };
+          begin("АККАУНТ", "account");
+          const nameRow = row("Профиль");
+          const profileName = make("span", "bst-value", App_default.settings.data.hideUsername ? "Скрыт" : String(App_default.user.username || "—"));
+          nameRow.append(profileName);
+          mountNicknameChange(App_default,group,profileName,fs_default,PacketDataKeys_default);
+          const dateRow = row("Дата регистрации");
+          const dateValue = make("span", "bst-value", "Загрузка…");
+          dateRow.append(dateValue);
+          const genderRow = make("div", "bst-row bst-sex-row");
+          const genderTop = make("div", "bst-sex-top");
+          genderTop.append(make("span", "bst-label", "Пол"));
+          const genderValue = make("span", "bst-value", "Загрузка…");
+          genderTop.append(genderValue);
+          const segment = make("div", "bst-segment");
+          const male = make("button", "bst-sex-option", "♂  Мужской");
+          const female = make("button", "bst-sex-option", "♀  Женский");
+          male.type = female.type = "button";
+          male.disabled = female.disabled = true;
+          segment.append(male, female);
+          const saveGender = make("button", "bst-action bst-save", "Сохранить пол");
+          saveGender.type = "button";
+          saveGender.disabled = true;
+          saveGender.hidden = true;
+          const profileNote = make("div", "bst-note");
+          profileNote.setAttribute("role", "status");
+          profileNote.setAttribute("aria-live", "polite");
+          genderRow.append(genderTop, segment, saveGender, profileNote);
+          group.append(genderRow);
+          const accountId = String(App_default.user.objectId || "");
+          const playerId = String(App_default.user.playerObjectId || "");
+          let alive = true, loading = true, known = null, selected = null, genderRequested = false;
+          let cancelProfileRequest = null;
+          const sameAccount = () => alive && String(App_default.user.objectId || "") === accountId && String(App_default.user.playerObjectId || "") === playerId;
+          const parseSex = (v) => v === 0 || v === "0" ? 0 : v === 1 || v === "1" ? 1 : null;
+          const formatCreated = (v) => {
+            if (v === null || v === void 0 || v === "") return "";
+            let t;
+            if (typeof v === "number" || typeof v === "string" && /^\d+$/.test(v)) {
+              t = Number(v);
+              if (t < 1e12) t *= 1e3;
+            } else if (typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v)) t = Date.parse(v);
+            else return "";
+            if (!Number.isFinite(t) || t < Date.UTC(2e3, 0, 1) || t > Date.now() + 864e5) return "";
+            return new Intl.DateTimeFormat("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" }).format(t);
+          };
+          const renderGender = () => {
+            male.disabled = female.disabled = loading || known === null;
+            male.setAttribute("aria-pressed", String(selected === 0));
+            female.setAttribute("aria-pressed", String(selected === 1));
+            genderValue.textContent = known === 0 ? "Мужской" : known === 1 ? "Женский" : loading ? "Загрузка…" : "Не указан";
+            saveGender.disabled = loading || known === null || selected === null || selected === known;
+            saveGender.textContent = genderRequested ? "Сохранение…" : "Сохранить пол";
+            saveGender.hidden = !genderRequested && (known === null || selected === known);
+          };
+          const note = (message, error = false) => {
+            profileNote.textContent = message;
+            profileNote.dataset.error = String(error);
+          };
+          const readOwnProfile = () => new Promise((resolve, reject) => {
+            if (!sameAccount() || !accountId || !playerId) {
+              reject(new Error("Профиль недоступен"));
+              return;
+            }
+            let finished = false;
+            let timer;
+            let sub;
+            const finish = (value, error) => {
+              if (finished) return;
+              finished = true;
+              clearTimeout(timer);
+              sub?.remove();
+              cancelProfileRequest = null;
+              error ? reject(error) : resolve(value);
+            };
+            cancelProfileRequest = () => finish(void 0, new Error("Закрыто"));
+            sub = App_default.server.on("message", (packet) => {
+              if (packet?.[PacketDataKeys_default.TYPE] !== PacketDataKeys_default.USER_PROFILE) return;
+              const profile = packet?.[PacketDataKeys_default.USER_PROFILE]?.[PacketDataKeys_default.PROFILE_USER_DATA];
+              if (!profile) return;
+              const returnedPlayer = String(profile[PacketDataKeys_default.PLAYER_OBJECT_ID] || "");
+              const returnedAccount = String(profile[PacketDataKeys_default.OBJECT_ID] || "");
+              if (returnedPlayer ? returnedPlayer !== playerId : returnedAccount !== accountId && returnedAccount !== playerId) return;
+              finish(profile);
+            });
+            timer = window.setTimeout(() => finish(void 0, new Error("Сервер не ответил")), 4e3);
+            try {
+              App_default.server.send(PacketDataKeys_default.GET_USER_PROFILE, { [PacketDataKeys_default.USER_RECEIVER]: playerId, [PacketDataKeys_default.USER_OBJECT_ID]: accountId, [PacketDataKeys_default.TOKEN]: App_default.user.token });
+            } catch {
+              finish(void 0, new Error("Нет соединения"));
+            }
+          });
+          const applyProfile = (profile) => {
+            known = parseSex(profile[PacketDataKeys_default.SEX]);
+            selected = known;
+            if (known !== null) App_default.user.sex = known;
+            const date = formatCreated(profile[PacketDataKeys_default.CREATED]) || formatCreated(App_default.user.created);
+            dateValue.textContent = date || "Не передана сервером";
+          };
+          const loadProfile = async () => {
+            try {
+              const profile = await readOwnProfile();
+              if (!sameAccount()) return;
+              applyProfile(profile);
+              if (known === null) note("Сервер не передал пол аккаунта.");
+            } catch {
+              if (!sameAccount()) return;
+              known = null;
+              selected = null;
+              dateValue.textContent = formatCreated(App_default.user.created) || "Недоступна";
+              note("Не удалось обновить данные профиля.", true);
+            } finally {
+              if (sameAccount()) {
+                loading = false;
+                renderGender();
+              }
+            }
+          };
+          male.onclick = () => {
+            selected = 0;
+            renderGender();
+          };
+          female.onclick = () => {
+            selected = 1;
+            renderGender();
+          };
+          saveGender.onclick = async () => {
+            if (!sameAccount() || loading || known === null || selected === null || selected === known) return;
+            const desired = selected;
+            loading = true;
+            genderRequested = true;
+            renderGender();
+            note("Проверяем ответ сервера…");
+            try {
+              App_default.server.send(PacketDataKeys_default.USER_CHANGE_SEX, { [PacketDataKeys_default.SEX]: desired, [PacketDataKeys_default.USER_OBJECT_ID]: accountId, [PacketDataKeys_default.TOKEN]: App_default.user.token });
+              let confirmed = false;
+              for (const delay of [450, 900]) {
+                await new Promise((resolve) => window.setTimeout(resolve, delay));
+                if (!sameAccount()) return;
+                const profile = await readOwnProfile();
+                if (!sameAccount()) return;
+                applyProfile(profile);
+                if (known === desired) {
+                  confirmed = true;
+                  break;
+                }
+              }
+              if (confirmed) {
+                App_default.user.sex = desired;
+                note("Пол изменён.");
+              } else note("Сервер не подтвердил смену пола.", true);
+            } catch {
+              if (sameAccount()) {
+                selected = known;
+                note("Сервер не подтвердил изменение. Откройте настройки снова, чтобы проверить.", true);
+              }
+            } finally {
+              if (sameAccount()) {
+                loading = false;
+                genderRequested = false;
+                renderGender();
+              }
+            }
+          };
+          const profileCleanup = App_default.on("screenChange", (next) => {
+            if (next !== this) {
+              alive = false;
+              cancelProfileRequest?.();
+              profileCleanup.remove();
+            }
+          });
+          window.setTimeout(() => {
+            if (sameAccount()) void loadProfile();
+          }, 0);
+          begin("УВЕДОМЛЕНИЯ", "notifications");
+          const poolInviteTransport = getBafiaPoolOnline(App_default);
+          const poolInviteCheck = addCheckbox("Приглашения в мини-игры", (v) => poolInviteTransport.setIncomingInvitesEnabled(v), poolInviteTransport.getIncomingInvitesEnabled());
+          poolInviteCheck.id = "bafia-pool-incoming-toggle";
+          poolInviteCheck.setAttribute("aria-label", "Приглашения в мини-игры");
+          poolInviteCheck.style.flexShrink = "0";
+          const poolInviteRow = poolInviteCheck.parentElement;
+          if (poolInviteRow) {
+            poolInviteRow.style.height = "auto";
           }
-          const poolInviteTransport=getBafiaPoolOnline(App_default);
-    const poolInviteCheck=addCheckbox('Приглашения в мини-игры',v=>poolInviteTransport.setIncomingInvitesEnabled(v),poolInviteTransport.getIncomingInvitesEnabled());
-    poolInviteCheck.id='bafia-pool-incoming-toggle';poolInviteCheck.setAttribute('aria-label','Приглашения в мини-игры');
-    poolInviteCheck.style.flexShrink='0';
-    const poolInviteRow=poolInviteCheck.parentElement;
-    if(poolInviteRow){poolInviteRow.style.height='auto';poolInviteRow.style.minHeight='30px';}
-    const poolInviteOff=poolInviteTransport.subscribe(()=>{poolInviteCheck.checked=poolInviteTransport.getIncomingInvitesEnabled();});
-    const poolInviteCleanup=App_default.on('screenChange',next=>{if(next!==this){poolInviteOff();poolInviteCleanup.remove();}});
-    
-    let notificationButton;
+          const poolInviteOff = poolInviteTransport.subscribe(() => {
+            poolInviteCheck.checked = poolInviteTransport.getIncomingInvitesEnabled();
+          });
+          const poolInviteCleanup = App_default.on("screenChange", (next) => {
+            if (next !== this) {
+              poolInviteOff();
+              poolInviteCleanup.remove();
+            }
+          });
+          let notificationButton;
           const refreshNotificationButton = () => {
             if (!notificationButton)
               return;
-            notificationButton.textContent = App_default.privateMessageNotificationsEnabled ? "\u0412\u044B\u043A\u043B\u044E\u0447\u0438\u0442\u044C" : "\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C";
+            notificationButton.textContent = App_default.privateMessageNotificationsEnabled ? "Выключить" : "Включить";
           };
           notificationButton = addButton(
-            "\u041B\u0438\u0447\u043D\u044B\u0435 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F",
-            App_default.privateMessageNotificationsEnabled ? "\u0412\u044B\u043A\u043B\u044E\u0447\u0438\u0442\u044C" : "\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C",
+            "Личные сообщения",
+            App_default.privateMessageNotificationsEnabled ? "Выключить" : "Включить",
             async () => {
               if (App_default.privateMessageNotificationsEnabled) {
                 App_default.disablePrivateMessageNotifications();
                 refreshNotificationButton();
                 await MessageBox_default(
-                  "\u0421\u0438\u0441\u0442\u0435\u043C\u043D\u044B\u0435 \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F \u043E \u043B\u0438\u0447\u043D\u044B\u0445 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F\u0445 \u0432\u044B\u043A\u043B\u044E\u0447\u0435\u043D\u044B."
+                  "Системные уведомления о личных сообщениях выключены."
                 );
                 return;
               }
@@ -35566,57 +36746,57 @@ if(vipVariant) {
               refreshNotificationButton();
               if (result === "enabled") {
                 await MessageBox_default(
-                  "\u0423\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F \u0432\u043A\u043B\u044E\u0447\u0435\u043D\u044B. \u041F\u043E\u043A\u0430 \u0411\u0430\u0444\u0438\u044F \u0437\u0430\u043F\u0443\u0449\u0435\u043D\u0430 \u0438\u043B\u0438 \u043E\u0441\u0442\u0430\u0451\u0442\u0441\u044F \u0436\u0438\u0432\u043E\u0439 \u0432 \u0444\u043E\u043D\u0435, \u0432\u0445\u043E\u0434\u044F\u0449\u0438\u0435 \u043B\u0438\u0447\u043D\u044B\u0435 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F \u0441\u043C\u043E\u0433\u0443\u0442 \u043F\u043E\u044F\u0432\u043B\u044F\u0442\u044C\u0441\u044F \u043A\u0430\u043A \u0441\u0438\u0441\u0442\u0435\u043C\u043D\u044B\u0435 \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F."
+                  "Уведомления включены. Пока Бафия запущена или остаётся живой в фоне, входящие личные сообщения смогут появляться как системные уведомления."
                 );
                 return;
               }
               if (result === "insecure") {
                 await MessageBox_default(
-                  "\u0414\u043B\u044F \u0441\u0438\u0441\u0442\u0435\u043C\u043D\u044B\u0445 \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u0439 \u043D\u0443\u0436\u0435\u043D HTTPS. \u041D\u0430 iPhone \u043F\u0440\u043E\u0432\u0435\u0440\u044F\u0439\u0442\u0435 \u0447\u0435\u0440\u0435\u0437 \u043E\u043F\u0443\u0431\u043B\u0438\u043A\u043E\u0432\u0430\u043D\u043D\u0443\u044E HTTPS-\u0432\u0435\u0440\u0441\u0438\u044E \u0411\u0430\u0444\u0438\u0438, \u0430 \u043D\u0435 \u0447\u0435\u0440\u0435\u0437 \u043E\u0431\u044B\u0447\u043D\u044B\u0439 http://IP:8080."
+                  "Для системных уведомлений нужен HTTPS. На iPhone проверяйте через опубликованную HTTPS-версию Бафии, а не через обычный http://IP:8080."
                 );
                 return;
               }
               if (result === "denied") {
                 await MessageBox_default(
-                  "\u0420\u0430\u0437\u0440\u0435\u0448\u0435\u043D\u0438\u0435 \u043D\u0430 \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F \u043D\u0435 \u0432\u044B\u0434\u0430\u043D\u043E. \u0415\u0441\u043B\u0438 \u0432\u044B \u0443\u0436\u0435 \u043D\u0430\u0436\u0430\u043B\u0438 \xAB\u041D\u0435 \u0440\u0430\u0437\u0440\u0435\u0448\u0430\u0442\u044C\xBB, \u0432\u043A\u043B\u044E\u0447\u0438\u0442\u0435 \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F \u0434\u043B\u044F \u0411\u0430\u0444\u0438\u0438 \u0432 \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0430\u0445 \u0441\u0438\u0441\u0442\u0435\u043C\u044B/\u0431\u0440\u0430\u0443\u0437\u0435\u0440\u0430 \u0438 \u043F\u043E\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0441\u043D\u043E\u0432\u0430."
+                  "Разрешение на уведомления не выдано. Если вы уже нажали «Не разрешать», включите уведомления для Бафии в настройках системы/браузера и попробуйте снова."
                 );
                 return;
               }
               if (result === "unsupported") {
                 await MessageBox_default(
-                  "\u042D\u0442\u043E\u0442 \u0440\u0435\u0436\u0438\u043C \u0431\u0440\u0430\u0443\u0437\u0435\u0440\u0430 \u043D\u0435 \u043F\u043E\u0434\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u0435\u0442 \u043D\u0443\u0436\u043D\u044B\u0435 \u0441\u0438\u0441\u0442\u0435\u043C\u043D\u044B\u0435 \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F. \u041D\u0430 iPhone \u0438\u0441\u043F\u043E\u043B\u044C\u0437\u0443\u0439\u0442\u0435 \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u043D\u0443\u044E \u043D\u0430 \u044D\u043A\u0440\u0430\u043D \xAB\u0414\u043E\u043C\u043E\u0439\xBB PWA-\u0432\u0435\u0440\u0441\u0438\u044E \u0411\u0430\u0444\u0438\u0438."
+                  "Этот режим браузера не поддерживает нужные системные уведомления. На iPhone используйте установленную на экран «Домой» PWA-версию Бафии."
                 );
                 return;
               }
               await MessageBox_default(
-                "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u043E\u0434\u0433\u043E\u0442\u043E\u0432\u0438\u0442\u044C \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 HTTPS \u0438 service worker."
+                "Не удалось подготовить уведомления. Проверьте HTTPS и service worker."
               );
             }
           );
           addButton(
-            "\u0422\u0435\u0441\u0442 \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F",
-            "\u041E\u0442\u043F\u0440\u0430\u0432\u0438\u0442\u044C",
+            "Тест уведомления",
+            "Отправить",
             async () => {
               if (!App_default.privateMessageNotificationsEnabled) {
                 await MessageBox_default(
-                  "\u0421\u043D\u0430\u0447\u0430\u043B\u0430 \u0432\u043A\u043B\u044E\u0447\u0438\u0442\u0435 \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F \u043E \u043B\u0438\u0447\u043D\u044B\u0445 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F\u0445."
+                  "Сначала включите уведомления о личных сообщениях."
                 );
                 return;
               }
               const shown = await App_default.showPrivateMessageNotification({
                 title: "Bafia Online",
-                body: "\u0422\u0435\u0441\u0442\u043E\u0432\u043E\u0435 \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u0435 \u0440\u0430\u0431\u043E\u0442\u0430\u0435\u0442."
+                body: "Тестовое уведомление работает."
               });
               if (!shown) {
                 await MessageBox_default(
-                  "\u0422\u0435\u0441\u0442\u043E\u0432\u043E\u0435 \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u0435 \u043D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u043E\u043A\u0430\u0437\u0430\u0442\u044C. \u0417\u043D\u0430\u0447\u0438\u0442 \u043F\u0440\u043E\u0431\u043B\u0435\u043C\u0430 \u043F\u043E\u043A\u0430 \u0432 Notification/Service Worker, \u0430 \u043D\u0435 \u0432 \u043B\u0438\u0447\u043D\u044B\u0445 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F\u0445."
+                  "Тестовое уведомление не удалось показать. Значит проблема пока в Notification/Service Worker, а не в личных сообщениях."
                 );
               }
             }
           );
-          addButton("\u041E\u0444\u043E\u0440\u043C\u043B\u0435\u043D\u0438\u0435", "\u041D\u0430\u0441\u0442\u0440\u043E\u0438\u0442\u044C", () => MessageBox_default("\u0421\u043A\u043E\u0440\u043E.. \u0421\u043A\u043E\u0440\u043E.. \u0421\u043A\u043E\u0440\u043E.. \u0421\u043A\u043E\u0440\u043E.. \u0421\u043A\u043E\u0440\u043E.. \u0421\u043A\u043E\u0440\u043E.. \u0421\u043A\u043E\u0440\u043E.."));
-          addButton("\u042F\u0437\u044B\u043A \u0441\u0435\u0440\u0432\u0435\u0440\u0430", "\u0412\u044B\u0431\u0440\u0430\u0442\u044C", () => {
-            const box = new Box({ title: "\u042F\u0417\u042B\u041A \u0421\u0415\u0420\u0412\u0415\u0420\u0410", width: 325, height: 255, canCloseAnywhere: true });
+          begin("СЕРВЕР", "account");
+          addButton("Язык сервера", "Выбрать", () => {
+            const box = new Box({ title: "ЯЗЫК СЕРВЕРА", width: 325, height: 255, canCloseAnywhere: true });
             const e2 = createElement("div", {
               css: {
                 display: "flex",
@@ -35635,13 +36815,13 @@ if(vipVariant) {
                 textAlign: "center",
                 padding: "5px"
               },
-              html: `\u0412\u043D\u0438\u043C\u0430\u043D\u0438\u0435!!!<br/>
-\u0421\u0438\u0441\u0442\u0435\u043C\u043E\u0439 \u0437\u0430\u043F\u0440\u0435\u0449\u0435\u043D\u043E \u043C\u0435\u043D\u044F\u0442\u044C \u044F\u0437\u044B\u043A \u0441\u0435\u0440\u0432\u0435\u0440\u0430 \u0447\u0430\u0441\u0442\u043E. \u0421\u043C\u0435\u043D\u0430 \u044F\u0437\u044B\u043A\u0430 \u0440\u0430\u0437\u0440\u0435\u0448\u0430\u0435\u0442\u0441\u044F \u043A\u0430\u0436\u0434\u044B\u0435 8 \u0447\u0430\u0441\u043E\u0432<br/>
-\u0411\u0443\u0434\u044C\u0442\u0435 \u0430\u043A\u043A\u0443\u0440\u0430\u0442\u043D\u044B \u0432 \u0441\u0432\u043E\u0435\u043C \u0432\u044B\u0431\u043E\u0440\u0435`
+              html: `Внимание!!!<br/>
+      Системой запрещено менять язык сервера часто. Смена языка разрешается каждые 8 часов<br/>
+      Будьте аккуратны в своем выборе`
             });
             e2.appendChild(info);
             const ru = createElement("button", {
-              text: "\u0420\u0443\u0441\u0441\u043A\u0438\u0439",
+              text: "Русский",
               css: {
                 width: "100%"
               }
@@ -35652,11 +36832,11 @@ if(vipVariant) {
                 [PacketDataKeys_default.TOKEN]: App_default.user.token,
                 [PacketDataKeys_default.USER_OBJECT_ID]: App_default.user.objectId
               });
-              const data2 = await App_default.server.awaitPacket([PacketDataKeys_default.SERVER_LANGUAGE, PacketDataKeys_default.SET_SERVER_LANGUAGE_TIME_ERROR]);
-              if (data2[PacketDataKeys_default.TYPE] == PacketDataKeys_default.SERVER_LANGUAGE)
-                await MessageBox_default("\u042F\u0437\u044B\u043A \u0441\u0435\u0440\u0432\u0435\u0440\u0430 \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\n\u0420\u0443\u0441\u0441\u043A\u0438\u0439");
-              else if (data2[PacketDataKeys_default.TYPE] == PacketDataKeys_default.SET_SERVER_LANGUAGE_TIME_ERROR)
-                await MessageBox_default("\u041D\u0435\u043B\u044C\u0437\u044F \u0447\u0430\u0441\u0442\u043E \u043C\u0435\u043D\u044F\u0442\u044C \u044F\u0437\u044B\u043A \u0441\u0435\u0440\u0432\u0435\u0440\u0430.\n\n\u0412\u044B \u043C\u043E\u0436\u0435\u0442\u0435 \u0438\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u044F\u0437\u044B\u043A \u0441\u0435\u0440\u0432\u0435\u0440\u0430 \u0447\u0435\u0440\u0435\u0437 " + format_default(data2[PacketDataKeys_default.DATA], "genitive"));
+              const data = await App_default.server.awaitPacket([PacketDataKeys_default.SERVER_LANGUAGE, PacketDataKeys_default.SET_SERVER_LANGUAGE_TIME_ERROR]);
+              if (data[PacketDataKeys_default.TYPE] == PacketDataKeys_default.SERVER_LANGUAGE)
+                await MessageBox_default("Язык сервера сохранен\nРусский");
+              else if (data[PacketDataKeys_default.TYPE] == PacketDataKeys_default.SET_SERVER_LANGUAGE_TIME_ERROR)
+                await MessageBox_default("Нельзя часто менять язык сервера.\n\nВы можете изменить язык сервера через " + format_default(data[PacketDataKeys_default.DATA], "genitive"));
               box.close();
             };
             e2.appendChild(ru);
@@ -35672,16 +36852,16 @@ if(vipVariant) {
                 [PacketDataKeys_default.TOKEN]: App_default.user.token,
                 [PacketDataKeys_default.USER_OBJECT_ID]: App_default.user.objectId
               });
-              const data2 = await App_default.server.awaitPacket([PacketDataKeys_default.SERVER_LANGUAGE, PacketDataKeys_default.SET_SERVER_LANGUAGE_TIME_ERROR]);
-              if (data2[PacketDataKeys_default.TYPE] == PacketDataKeys_default.SERVER_LANGUAGE)
-                await MessageBox_default("\u042F\u0437\u044B\u043A \u0441\u0435\u0440\u0432\u0435\u0440\u0430 \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\nEnglish");
-              else if (data2[PacketDataKeys_default.TYPE] == PacketDataKeys_default.SET_SERVER_LANGUAGE_TIME_ERROR)
-                await MessageBox_default("\u041D\u0435\u043B\u044C\u0437\u044F \u0447\u0430\u0441\u0442\u043E \u043C\u0435\u043D\u044F\u0442\u044C \u044F\u0437\u044B\u043A \u0441\u0435\u0440\u0432\u0435\u0440\u0430.\n\n\u0412\u044B \u043C\u043E\u0436\u0435\u0442\u0435 \u0438\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u044F\u0437\u044B\u043A \u0441\u0435\u0440\u0432\u0435\u0440\u0430 \u0447\u0435\u0440\u0435\u0437 " + format_default(data2[PacketDataKeys_default.DATA], "genitive"));
+              const data = await App_default.server.awaitPacket([PacketDataKeys_default.SERVER_LANGUAGE, PacketDataKeys_default.SET_SERVER_LANGUAGE_TIME_ERROR]);
+              if (data[PacketDataKeys_default.TYPE] == PacketDataKeys_default.SERVER_LANGUAGE)
+                await MessageBox_default("Язык сервера сохранен\nEnglish");
+              else if (data[PacketDataKeys_default.TYPE] == PacketDataKeys_default.SET_SERVER_LANGUAGE_TIME_ERROR)
+                await MessageBox_default("Нельзя часто менять язык сервера.\n\nВы можете изменить язык сервера через " + format_default(data[PacketDataKeys_default.DATA], "genitive"));
               box.close();
             };
             e2.appendChild(en);
             const cancel = createElement("button", {
-              text: "\u041E\u0442\u043C\u0435\u043D\u0430",
+              text: "Отмена",
               css: {
                 width: "100%"
               }
@@ -35691,31 +36871,36 @@ if(vipVariant) {
             };
             e2.appendChild(cancel);
           });
-          addSlider("\u041C\u0430\u0441\u0448\u0442\u0430\u0431", (v) => {
+          begin("ИНТЕРФЕЙС", "display");
+          addButton("Оформление", "Настроить", () => editLocalBanner(String(App_default.user.playerObjectId || "")));
+          addSlider("Масштаб", (v) => {
             App_default.settings.data.window.zoom = v;
             App_default.element.style.zoom = v + "";
           }, isMobile() ? 0.4 : 0.3, isMobile() ? 0.9 : 1.5, App_default.settings.data.window.zoom, 0.1);
-          addInput("\u041E\u043F\u044C\u044F\u043D\u0435\u043D\u0438\u0435 \u0441", (v) => {
+          addCheckbox("Скрывать никнейм", (v) => {
+            App_default.settings.data.hideUsername = v;
+            profileName.textContent = v ? "Скрыт" : String(App_default.user.username || "—");
+          }, App_default.settings.data.hideUsername);
+          begin("ИГРОВОЙ ПРОЦЕСС", "game");
+          addInput("Эффект опьянения", (v) => {
             App_default.settings.data.game.barmanEffect = v;
           }, App_default.settings.data.game.barmanEffect);
-          addCheckbox('\u041F\u043E\u043A\u0430\u0437\u044B\u0432\u0430\u0442\u044C \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0435 "\u0412\u044B \u0443\u043C\u0435\u0440\u043B\u0438"?', (v) => {
+          addCheckbox("Сообщение «Вы умерли»", (v) => {
             App_default.settings.data.game.showYouDiedMessage = v;
           }, App_default.settings.data.game.showYouDiedMessage);
-          addCheckbox("\u0423\u0434\u0430\u043B\u044F\u0442\u044C \u0432\u0441\u0435 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F \u043F\u043E\u0441\u043B\u0435 \u043D\u0430\u0447\u0430\u043B\u0430 \u0438\u0433\u0440\u044B?", (v) => {
+          addCheckbox("Очищать чат при начале игры", (v) => {
             App_default.settings.data.game.clearMessages = v;
           }, App_default.settings.data.game.clearMessages);
-          addCheckbox("\u0425\u0440\u0430\u043D\u0438\u0442\u044C \u0438\u0441\u0442\u043E\u0440\u0438\u044E \u043F\u043E\u0441\u043B\u0435 \u0438\u0433\u0440\u044B?", (v) => {
+          addCheckbox("Сохранять историю игр", (v) => {
             App_default.settings.data.game.saveHistory = v;
           }, App_default.settings.data.game.saveHistory);
-          addCheckbox("\u0421\u043A\u0440\u044B\u0432\u0430\u0442\u044C \u043D\u0438\u043A\u043D\u0435\u0439\u043C \u0432\u0435\u0437\u0434\u0435", (v) => {
-            App_default.settings.data.hideUsername = v;
-          }, App_default.settings.data.hideUsername);
-          addCheckbox("\u0420\u0435\u0436\u0438\u043C \u0440\u0430\u0437\u0440\u0430\u0431\u043E\u0442\u0447\u0438\u043A\u0430", (v) => {
+          begin("ДОПОЛНИТЕЛЬНО", "tech");
+          addCheckbox("Режим разработчика", (v) => {
             App_default.settings.data.developer = v;
           }, App_default.settings.data.developer);
-          addButton("\u041B\u043E\u0433\u0438", "\u041F\u043E\u043B\u0443\u0447\u0438\u0442\u044C", () => {
-            const box = new Box({ title: "\u041B\u041E\u0413\u0418", canCloseAnywhere: true, width: 350, height: 500 });
-            const div2 = createElement("div", {
+          addButton("Логи", "Получить", () => {
+            const box = new Box({ title: "ЛОГИ", canCloseAnywhere: true, width: 350, height: 500 });
+            const div = createElement("div", {
               css: {
                 padding: "5px",
                 height: "100%"
@@ -35728,7 +36913,7 @@ if(vipVariant) {
                 width: "100%",
                 height: "100%"
               },
-              appendTo: div2
+              appendTo: div
             });
             let copied = false;
             textbox.onclick = async () => {
@@ -35748,7 +36933,6 @@ if(vipVariant) {
               }
             };
           });
-          this.element.appendChild(e);
         }
       };
     }
@@ -40059,13 +41243,13 @@ ${format_default(timeout, "genitive")}`,
         };
         reader.onerror = () => reject(
           new Error(
-            "\u041E\u0448\u0438\u0431\u043A\u0430 \u0447\u0442\u0435\u043D\u0438\u044F \u0444\u0430\u0439\u043B\u0430"
+            "Ошибка чтения файла"
           )
         );
         image.onload = () => resolve(image);
         image.onerror = () => reject(
           new Error(
-            "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043E\u0442\u043A\u0440\u044B\u0442\u044C \u0438\u0437\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u0435"
+            "Не удалось открыть изображение"
           )
         );
         reader.readAsDataURL(file);
@@ -40084,58 +41268,81 @@ ${format_default(timeout, "genitive")}`,
       let offsetX = 0;
       let offsetY = 0;
       const overlay = document.createElement("div");
-      overlay.style.position = "fixed";
-      overlay.style.inset = "0";
-      overlay.style.zIndex = "2147483500";
-      overlay.style.background = "rgba(0,0,0,.88)";
-      overlay.style.display = "flex";
-      overlay.style.alignItems = "center";
-      overlay.style.justifyContent = "center";
-      overlay.style.padding = "10px";
-      overlay.style.boxSizing = "border-box";
-      overlay.style.touchAction = "none";
+      overlay.className = "bafia-avatar-crop-overlay";
+      Object.assign(overlay.style, {
+        position: "fixed",
+        top: "0",
+        left: "0",
+        right: "auto",
+        bottom: "auto",
+        zIndex: "2147483500",
+        background: "rgba(0,0,0,.78)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: "10px",
+        boxSizing: "border-box",
+        touchAction: "pan-y",
+        overscrollBehavior: "contain",
+        overflow: "hidden",
+        fontFamily: '-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif'
+      });
       const panel = document.createElement("div");
-      panel.style.width = "min(390px, 96vw)";
-      panel.style.maxHeight = "calc(100dvh - 20px)";
-      panel.style.overflowY = "auto";
-      panel.style.boxSizing = "border-box";
-      panel.style.padding = "14px";
-      panel.style.borderRadius = "16px";
-      panel.style.background = "linear-gradient(180deg, #d7d2cf 0%, #c6c0bc 100%)";
-      panel.style.boxShadow = "0 12px 40px rgba(0,0,0,.42)";
-      panel.style.color = "#151515";
+      panel.className = "bafia-avatar-crop-panel";
+      panel.setAttribute("role", "dialog");
+      panel.setAttribute("aria-modal", "true");
+      panel.setAttribute("aria-label", "Обрезать фото");
+      panel.tabIndex = -1;
+      Object.assign(panel.style, {
+        width: "100%",
+        maxWidth: "350px",
+        maxHeight: "100%",
+        minHeight: "0",
+        overflowY: "auto",
+        overflowX: "hidden",
+        overscrollBehavior: "contain",
+        WebkitOverflowScrolling: "touch",
+        boxSizing: "border-box",
+        padding: "11px 12px",
+        borderRadius: "13px",
+        background: "linear-gradient(180deg,#d7d2cf,#c6c0bc)",
+        boxShadow: "0 9px 28px rgba(0,0,0,.4)",
+        color: "#242021",
+        scrollbarWidth: "thin",
+        scrollbarColor: "#9c8d87 transparent"
+      });
       overlay.appendChild(panel);
       const title = document.createElement("div");
-      title.textContent = "\u041E\u0411\u0420\u0415\u0417\u0410\u0422\u042C \u0424\u041E\u0422\u041E";
+      title.textContent = "ОБРЕЗАТЬ ФОТО";
       title.style.textAlign = "center";
-      title.style.fontSize = "22px";
+      title.style.fontSize = "18px";
       title.style.fontWeight = "800";
-      title.style.marginBottom = "10px";
+      title.style.marginBottom = "6px";
       panel.appendChild(title);
       const hint = document.createElement("div");
-      hint.textContent = "\u0414\u0432\u0438\u0433\u0430\u0439 \u0444\u043E\u0442\u043E \u043F\u0430\u043B\u044C\u0446\u0435\u043C. \u041C\u0430\u0441\u0448\u0442\u0430\u0431 \u2014 \u043F\u043E\u043B\u0437\u0443\u043D\u043A\u043E\u043C \u0438\u043B\u0438 \u0434\u0432\u0443\u043C\u044F \u043F\u0430\u043B\u044C\u0446\u0430\u043C\u0438.";
+      hint.textContent = "Двигай фото пальцем. Масштаб — ползунком или щипком.";
       hint.style.textAlign = "center";
       hint.style.fontSize = "13px";
       hint.style.lineHeight = "1.25";
-      hint.style.margin = "0 auto 10px";
+      hint.style.margin = "0 auto 7px";
       hint.style.opacity = ".78";
       hint.style.maxWidth = "310px";
       panel.appendChild(hint);
       const shapeRow = document.createElement("div");
       shapeRow.style.display = "grid";
-      shapeRow.style.gridTemplateColumns = "1fr 1fr";
-      shapeRow.style.gap = "8px";
-      shapeRow.style.marginBottom = "12px";
+      shapeRow.style.gridTemplateColumns = "minmax(0,1fr) minmax(0,1fr)";
+      shapeRow.style.gap = "6px";
+      shapeRow.style.marginBottom = "8px";
       panel.appendChild(shapeRow);
       const circleBtn = document.createElement("button");
-      circleBtn.textContent = "\u041A\u0440\u0443\u0433";
+      circleBtn.textContent = "Круг";
       const squareBtn = document.createElement("button");
-      squareBtn.textContent = "\u041A\u0432\u0430\u0434\u0440\u0430\u0442";
+      squareBtn.textContent = "Квадрат";
       for (const button of [circleBtn, squareBtn]) {
-        button.style.height = "42px";
+        button.style.height = "36px";
         button.style.border = "1px solid #6d2c30";
         button.style.borderRadius = "10px";
-        button.style.fontSize = "16px";
+        button.style.fontSize = "14px";
         button.style.fontWeight = "750";
         button.style.cursor = "pointer";
         shapeRow.appendChild(button);
@@ -40144,8 +41351,8 @@ ${format_default(timeout, "genitive")}`,
       canvasWrap.style.display = "flex";
       canvasWrap.style.justifyContent = "center";
       canvasWrap.style.alignItems = "center";
-      canvasWrap.style.margin = "0 auto 12px";
-      canvasWrap.style.minHeight = "min(78vw, 320px)";
+      canvasWrap.style.margin = "0 auto 9px";
+      canvasWrap.style.minHeight = "0";
       panel.appendChild(canvasWrap);
       const canvas = document.createElement("canvas");
       const previewPixelRatio = Math.min(
@@ -40161,8 +41368,9 @@ ${format_default(timeout, "genitive")}`,
       canvas.height = Math.round(
         cropSize * previewPixelRatio
       );
-      canvas.style.width = "min(78vw, 320px)";
-      canvas.style.height = "min(78vw, 320px)";
+      canvas.className = "bafia-avatar-crop-canvas";
+      canvas.style.width = "240px";
+      canvas.style.height = "240px";
       canvas.style.display = "block";
       canvas.style.background = "#111";
       canvas.style.boxShadow = "0 5px 18px rgba(0,0,0,.28)";
@@ -40186,9 +41394,9 @@ ${format_default(timeout, "genitive")}`,
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
       const clampOffsets = () => {
-        const scale2 = baseScale * zoom;
-        const drawWidth = naturalWidth * scale2;
-        const drawHeight = naturalHeight * scale2;
+        const scale = baseScale * zoom;
+        const drawWidth = naturalWidth * scale;
+        const drawHeight = naturalHeight * scale;
         const maxX = Math.max(
           0,
           (drawWidth - cropSize) / 2
@@ -40213,14 +41421,14 @@ ${format_default(timeout, "genitive")}`,
         );
       };
       const getDrawRect = () => {
-        const scale2 = baseScale * zoom;
-        const width2 = naturalWidth * scale2;
-        const height2 = naturalHeight * scale2;
+        const scale = baseScale * zoom;
+        const width = naturalWidth * scale;
+        const height = naturalHeight * scale;
         return {
-          x: (cropSize - width2) / 2 + offsetX,
-          y: (cropSize - height2) / 2 + offsetY,
-          width: width2,
-          height: height2
+          x: (cropSize - width) / 2 + offsetX,
+          y: (cropSize - height) / 2 + offsetY,
+          width,
+          height
         };
       };
       const render = () => {
@@ -40247,35 +41455,41 @@ ${format_default(timeout, "genitive")}`,
           rect.height
         );
         canvas.style.borderRadius = shape === "circle" ? "50%" : "12px";
-        canvas.style.outline = "3px solid rgba(255,255,255,.92)";
+        canvas.style.outline = "2px solid rgba(255,255,255,.82)";
         circleBtn.style.background = shape === "circle" ? "var(--bafia-button-gradient,#d93d47)" : "#ece8e5";
         circleBtn.style.color = shape === "circle" ? "white" : "#202020";
         squareBtn.style.background = shape === "square" ? "var(--bafia-button-gradient,#d93d47)" : "#ece8e5";
         squareBtn.style.color = shape === "square" ? "white" : "#202020";
       };
+      circleBtn.setAttribute("aria-pressed", "true");
+      squareBtn.setAttribute("aria-pressed", "false");
       circleBtn.onclick = () => {
         shape = "circle";
+        circleBtn.setAttribute("aria-pressed", "true");
+        squareBtn.setAttribute("aria-pressed", "false");
         render();
       };
       squareBtn.onclick = () => {
         shape = "square";
+        circleBtn.setAttribute("aria-pressed", "false");
+        squareBtn.setAttribute("aria-pressed", "true");
         render();
       };
       const zoomLabel = document.createElement("div");
-      zoomLabel.textContent = "\u041C\u0430\u0441\u0448\u0442\u0430\u0431";
+      zoomLabel.textContent = "Масштаб";
       zoomLabel.style.fontSize = "14px";
       zoomLabel.style.fontWeight = "700";
       zoomLabel.style.marginBottom = "4px";
       panel.appendChild(zoomLabel);
       const zoomRow = document.createElement("div");
       zoomRow.style.display = "grid";
-      zoomRow.style.gridTemplateColumns = "34px 1fr 34px";
+      zoomRow.style.gridTemplateColumns = "26px minmax(0,1fr) 26px";
       zoomRow.style.alignItems = "center";
       zoomRow.style.gap = "8px";
-      zoomRow.style.marginBottom = "14px";
+      zoomRow.style.marginBottom = "8px";
       panel.appendChild(zoomRow);
       const zoomMinus = document.createElement("span");
-      zoomMinus.textContent = "\u2212";
+      zoomMinus.textContent = "−";
       zoomMinus.style.textAlign = "center";
       zoomMinus.style.fontSize = "24px";
       zoomMinus.style.fontWeight = "700";
@@ -40286,6 +41500,9 @@ ${format_default(timeout, "genitive")}`,
       zoomPlus.style.fontWeight = "700";
       const zoomInput = document.createElement("input");
       zoomInput.type = "range";
+      zoomInput.setAttribute("aria-label", "Масштаб аватарки");
+      zoomInput.style.minWidth = "0";
+      zoomInput.style.accentColor = "var(--bafia-button-border,#ae4957)";
       zoomInput.min = "100";
       zoomInput.max = "400";
       zoomInput.step = "1";
@@ -40408,39 +41625,97 @@ ${format_default(timeout, "genitive")}`,
       canvas.onpointercancel = releasePointer;
       const actions = document.createElement("div");
       actions.style.display = "grid";
-      actions.style.gridTemplateColumns = "1fr 1fr";
-      actions.style.gap = "10px";
+      actions.style.gridTemplateColumns = "minmax(0,1fr) minmax(0,1fr)";
+      actions.style.gap = "7px";
       panel.appendChild(actions);
       const cancelBtn = document.createElement("button");
-      cancelBtn.textContent = "\u041E\u0442\u043C\u0435\u043D\u0430";
-      cancelBtn.style.height = "48px";
+      cancelBtn.textContent = "Отмена";
+      cancelBtn.style.height = "42px";
       cancelBtn.style.borderRadius = "11px";
       cancelBtn.style.border = "1px solid #555";
       cancelBtn.style.background = "#e1ddda";
       cancelBtn.style.color = "#202020";
-      cancelBtn.style.fontSize = "17px";
+      cancelBtn.style.fontSize = "15px";
       cancelBtn.style.fontWeight = "750";
       actions.appendChild(cancelBtn);
       const useBtn = document.createElement("button");
-      useBtn.textContent = "\u0412\u044B\u0431\u0440\u0430\u0442\u044C";
-      useBtn.style.height = "48px";
+      useBtn.textContent = "Выбрать";
+      useBtn.style.height = "42px";
       useBtn.style.borderRadius = "11px";
       useBtn.style.border = "1px solid #6d252a";
       useBtn.classList.add("bfa-primary");
       useBtn.style.background = "#d93d47";
       useBtn.style.color = "white";
-      useBtn.style.fontSize = "17px";
+      useBtn.style.fontSize = "15px";
       useBtn.style.fontWeight = "800";
       actions.appendChild(useBtn);
+      let layoutFrame = 0;
+      const vv = window.visualViewport;
+      const zoomOf = (element) => {
+        const value = String(getComputedStyle(element).zoom || "1").trim();
+        const num = parseFloat(value);
+        return Number.isFinite(num) && num > 0 ? value.endsWith("%") ? num / 100 : num : 1;
+      };
+      const fitViewport = () => {
+        if (!overlay.isConnected) return;
+        const width = Math.max(1, vv?.width || window.innerWidth);
+        const height = Math.max(1, vv?.height || window.innerHeight);
+        const inheritedZoom = zoomOf(document.documentElement) * zoomOf(document.body);
+        let inverse = 1 / inheritedZoom;
+        Object.assign(overlay.style, {
+          zoom: String(inverse),
+          width: width + "px",
+          height: height + "px",
+          left: (vv?.offsetLeft || 0) + "px",
+          top: (vv?.offsetTop || 0) + "px"
+        });
+        const measured = overlay.getBoundingClientRect();
+        if (measured.width > 0 && Math.abs(measured.width - width) > 1) {
+          inverse *= width / measured.width;
+          overlay.style.zoom = String(inverse);
+        }
+        const inset = 20, panelPad = 24;
+        const maxWidth = Math.max(64, panel.clientWidth - panelPad - 4);
+        const setCanvasSide = (side) => {
+          canvas.style.width = Math.floor(side) + "px";
+          canvas.style.height = Math.floor(side) + "px";
+        };
+        const provisional = Math.max(72, Math.min(270, maxWidth, height - inset - 205));
+        setCanvasSide(provisional);
+        const chrome = Math.max(0, panel.scrollHeight - canvasWrap.offsetHeight);
+        const available = Math.max(72, height - inset - chrome - 3);
+        setCanvasSide(Math.max(72, Math.min(270, maxWidth, available)));
+      };
+      const scheduleViewport = () => {
+        if (layoutFrame) cancelAnimationFrame(layoutFrame);
+        layoutFrame = requestAnimationFrame(() => {
+          layoutFrame = 0;
+          fitViewport();
+        });
+      };
+      const unbindViewport = () => {
+        if (layoutFrame) cancelAnimationFrame(layoutFrame);
+        window.removeEventListener("resize", scheduleViewport);
+        vv?.removeEventListener("resize", scheduleViewport);
+        vv?.removeEventListener("scroll", scheduleViewport);
+      };
       let finished = false;
-      const finish = (value2) => {
+      const finish = (value) => {
         if (finished)
           return;
         finished = true;
+        unbindViewport();
         overlay.remove();
-        resolve(value2);
+        resolve(value);
       };
       cancelBtn.onclick = () => finish(null);
+      overlay.onkeydown = (event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          finish(null);
+        }
+      };
       overlay.onclick = (event) => {
         if (event.target === overlay) {
           finish(null);
@@ -40527,9 +41802,12 @@ ${format_default(timeout, "genitive")}`,
         });
       };
       render();
-      document.body.appendChild(
-        overlay
-      );
+      document.body.appendChild(overlay);
+      fitViewport();
+      window.addEventListener("resize", scheduleViewport);
+      vv?.addEventListener("resize", scheduleViewport);
+      vv?.addEventListener("scroll", scheduleViewport);
+      scheduleViewport();
     });
   }
   var Dashboard;
@@ -42243,6 +43521,7 @@ ${e2}`
           return true;
         }
         async auth(auth) {
+ const authSocket=this.server.webSocket;
           if (!auth) auth = App_default.config.auth;
           if (App_default.screen.name == "Loading") App_default.screen.title = "\u0410\u0432\u0442\u043E\u0440\u0438\u0437\u0430\u0446\u0438\u044F..";
           if (auth) {
@@ -42319,6 +43598,7 @@ ${e2}`
                   photo
                 });
               }
+              if(this.server.webSocket===authSocket&&authSocket.readyState===WebSocket.OPEN)this.server.roomRecoveryReadySocket=authSocket;
               App_default.user.bToken = generateRandomToken();
               if (isReconnect) {
                 App_default.screen.reconnect();
@@ -42392,6 +43672,54 @@ ${e2}`
   });
 
   // game/src/server/Server.ts
+// These are the three encrypted game-server addresses in upstream Bafia's common/constants.ts.
+// Never fall back to its separate unencrypted statistics server.
+const MAFIA_GAME_ENDPOINTS = [
+  'wss://dottap.com:7091',
+  'wss://dottap.ru:7091',
+  'wss://wap-engine.ru:7091'
+]         ;
+const MAFIA_OPEN_TIMEOUT = 10_000;
+const MAFIA_RETRY_DELAYS = [500, 1000, 2000, 5000, 10000]         ;
+
+class MafiaEndpointRotation {
+          base = '';
+          urls                    = [];
+          preferred = 0;
+          failures = 0;
+          retry = 0;
+          current = 0;
+
+  pick(configured        )         {
+    const normalized = String(configured).trim().replace(/\/$/, '');
+    if (normalized !== this.base || !this.urls.length) {
+      this.base = normalized;
+      const index = MAFIA_GAME_ENDPOINTS.findIndex(url => url === normalized);
+      // A user's explicit custom override remains a single address; don't send its
+      // credentials to the public list or replace it behind the user's back.
+      this.urls = index >= 0 ? MAFIA_GAME_ENDPOINTS : [configured];
+      this.preferred = Math.max(0, index);
+      this.failures = this.retry = 0;
+    }
+    this.current = (this.preferred + this.failures) % this.urls.length;
+    return this.urls[this.current];
+  }
+
+  opened() {
+    this.preferred = this.current;
+    this.failures = this.retry = 0;
+  }
+
+  failedToOpen() {
+    this.failures++;
+  }
+
+  nextDelay() {
+    return MAFIA_RETRY_DELAYS[Math.min(this.retry++, MAFIA_RETRY_DELAYS.length - 1)];
+  }
+}
+
+
   var Server;
   var init_Server = __esm({
     "game/src/server/Server.ts"() {
@@ -42410,6 +43738,7 @@ ${e2}`
       Server = class extends Events {
         logger = new Logger(this.constructor.name);
         webSocket;
+        roomRecoveryReadySocket;
         isReconnectingEnabled = true;
         auth = new Auth(this);
         config = {
@@ -42469,24 +43798,73 @@ ${e2}`
             wake our service worker even while the screen is locked.
           */
         officialCloudMessagingProbeReported = false;
+        endpointRotation = new MafiaEndpointRotation();
+        openingTimer;
         constructor() {
           super();
-          this.on("close", async (ip) => {
-            this.stopPrivateMessageUnreadPolling();
-            if (!this.isReconnectingEnabled) return;
-            this.logger.info(`Connection is closed.. Reconnecting in 1 second..`);
-            await wait(50);
-            this.connect();
-          });
-          this.connect();
-        }
-        connect(url) {
-          const ip = localStorage.ip || url || App_default.config.uriServer;
-          this.logger.info(`Connecting to server.. ${ip}`);
-          this.webSocket = new WebSocket(ip);
-          this.webSocket.addEventListener("open", this.#init.bind(this));
-          this.webSocket.addEventListener("error", (e) => console.error(e));
-          this.webSocket.addEventListener("close", () => this.emit("close", ip));
+    this.on('close', async(ip) => {
+      this.stopPrivateMessageUnreadPolling();
+      if(!this.isReconnectingEnabled) return;
+      const closedSocket=this.webSocket;
+      const delay=this.endpointRotation.nextDelay();
+      this.logger.info('[Связь] Повторное подключение через '+delay+' мс');
+      await wait(delay);
+      if(!this.isReconnectingEnabled||this.webSocket!==closedSocket)return;
+      this.connect();
+    });
+
+    this.connect();
+  }
+
+  reconnectNow() {
+    if(!this.isReconnectingEnabled)return;
+    if(this.webSocket && (this.webSocket.readyState===WebSocket.OPEN || this.webSocket.readyState===WebSocket.CONNECTING)) {
+      this.webSocket.close();
+    } else if(!this.webSocket || this.webSocket.readyState===WebSocket.CLOSED) {
+      this.connect();
+    }
+  }
+
+  connect(url) {
+    if(!this.isReconnectingEnabled)return;
+    if(this.webSocket && this.webSocket.readyState!==WebSocket.CLOSED)return;
+    const configured = localStorage.ip || url || App_default.config.uriServer;
+    const ip = this.endpointRotation.pick(configured);
+    this.logger.info('[Связь] Подключение: '+ip);
+    this.roomRecoveryReadySocket=undefined;
+    try{this.webSocket = new WebSocket(ip);}catch(error){
+      this.endpointRotation.failedToOpen();
+      this.logger.info('[Связь] Не удалось открыть адрес');
+      this.emit('close',ip);
+      return;
+    }
+    const socket=this.webSocket;
+    let opened=false,openedAt=0;
+    const timer=setTimeout(()=>{
+      if(this.webSocket===socket && socket.readyState===WebSocket.CONNECTING) {
+        this.logger.info('[Связь] Тайм-аут открытия: '+ip);
+        socket.close();
+      }
+    },MAFIA_OPEN_TIMEOUT);
+    this.openingTimer=timer;
+    const clearOpening=()=>{clearTimeout(timer);if(this.openingTimer===timer)this.openingTimer=undefined;};
+    socket.addEventListener('open',()=>{
+      clearOpening();
+      if(this.webSocket!==socket||!this.isReconnectingEnabled)return;
+      opened=true;openedAt=Date.now();this.endpointRotation.opened();
+      this.logger.info('[Связь] Соединение открыто: '+ip);
+      void this.#init();
+    });
+    socket.addEventListener('error', (e) => console.error(e));
+    socket.addEventListener('close', e=>{
+      clearOpening();
+      if(this.webSocket!==socket)return;
+      this.roomRecoveryReadySocket=undefined;
+      if(!opened)this.endpointRotation.failedToOpen();
+      this.logger.info('[Связь] Соединение закрыто. Код: '+e.code+'. Время: '+(opened?Math.round((Date.now()-openedAt)/1000):0)+' с');
+      this.emit('close',ip);
+    });
+
           const ReversePacketDataKeys = Object.fromEntries(Object.entries(PacketDataKeys_default).map(([k, v]) => [v, k]));
           function decodePacket(value2) {
             if (value2 === null || typeof value2 != "object") {
@@ -42502,9 +43880,17 @@ ${e2}`
             }
             return result;
           }
-          this.webSocket.addEventListener("message", (e) => {
+          socket.addEventListener("message", (e) => {
+ if(this.webSocket!==socket)return;
             let json = JSON.parse(e.data);
             let log = JSON.parse(e.data);
+            const config = json[PacketDataKeys_default.SERVER_CONFIG];
+            const price = config?.[PacketDataKeys_default.PRICE_USERNAME_SET] ??
+              (json[PacketDataKeys_default.TYPE] === PacketDataKeys_default.SERVER_CONFIG ? json[PacketDataKeys_default.PRICE_USERNAME_SET] : undefined);
+            if (price !== null && price !== undefined && price !== '') {
+              const value = Number(price);
+              if (Number.isSafeInteger(value) && value > 0) this.config.PRICE_USERNAME_SET = value;
+            }
             this.call("message", json);
             if (json[PacketDataKeys_default.TIMER] && Object.keys(json).length == 1) return;
             if (json[PacketDataKeys_default.TYPE] == "usi" || PacketDataKeys_default.TOKEN in json && PacketDataKeys_default.USER_OBJECT_ID in json) delete log[PacketDataKeys_default.USER_ID][PacketDataKeys_default.TOKEN];
@@ -42997,7 +44383,7 @@ ${e2}`
             return;
           }
           const serverUrl = String(
-            localStorage.ip || App_default.config.uriServer || ""
+            this.webSocket?.url || localStorage.ip || App_default.config.uriServer || ""
           ).trim();
           if (!serverUrl)
             return;
@@ -43146,6 +44532,7 @@ ${message}
             App_default.screen = new Authorization();
           }
           this.stopPrivateMessageUnreadPolling();
+ this.removeByKey("bafia-global-server-handler");
           this.on("message", async (data2) => {
             this.lastPacket = null;
             this.lastPacket = data2;
@@ -43227,7 +44614,7 @@ ${format_default(tsr, "genitive")}`, { height: 250 });
                 const e2 = prompt("\u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u043D\u043E\u0432\u044B\u0439 email");
               }
             }
-          });
+          }).key("bafia-global-server-handler");
           if (App_default.config.auth) {
             window.setTimeout(
               () => {
@@ -43274,9 +44661,11 @@ ${format_default(tsr, "genitive")}`, { height: 250 });
           });
         }
         destroy() {
+          this.isReconnectingEnabled=false;
+          clearTimeout(this.openingTimer);
           this.stopPrivateMessageUnreadPolling();
           this.removeAllEvents();
-          this.webSocket.close();
+          this.webSocket?.close();
         }
       };
     }
