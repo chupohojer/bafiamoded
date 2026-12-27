@@ -324,6 +324,7 @@ export default async function(
         }
       });
 
+    avatar.dataset.bafiaAvatarPhoto = String(pl[PacketDataKeys.PHOTO] ?? pl.photo ?? '').trim();
     avatar.dataset.bafiaAvatarId =
       playerObjectId;
 
@@ -353,7 +354,7 @@ export default async function(
 
     getAvatarImg(
       pl,
-      { foreground: true }
+      { foreground: true, target: avatar }
     )
       .then(src => {
         if(src)

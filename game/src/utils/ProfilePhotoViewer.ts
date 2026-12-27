@@ -54,6 +54,7 @@ export function openProfilePhotoViewer(
     boxSizing:'border-box',padding:'9px',overflow:'hidden',background:'#1c191d',flex:'0 0 auto'
   });
   const img=document.createElement('img');img.className='bafia-photo-full';img.alt='Фото профиля';img.dataset.bafiaAvatarId=avatarIdentity;
+  img.dataset.bafiaAvatarPhoto=avatar.dataset.bafiaAvatarPhoto ?? '';
   Object.assign(img.style,{display:'block',width:'100%',height:'100%',maxWidth:'100%',maxHeight:'100%',objectFit:'contain',visibility:'hidden',userSelect:'none'});
   img.draggable=false;img.hidden=true;
   const status=document.createElement('span');status.className='bafia-photo-status';status.setAttribute('role','status');status.textContent='Загрузка фото…';

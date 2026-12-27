@@ -2508,101 +2508,144 @@ function openBafiaAppearance(host,makeBox,openBanner,prepareImage,initialMode='w
   });
 
   // game/src/utils/Resources.ts
-let activeRequests = 0;
-const foregroundImageQueue = [];
-const imageQueue = [];
-const MAX_CONCURRENT_REQUESTS = 8;
-const IMAGE_TIMEOUT_MS = 3000;
-const PRIORITY_IMAGE_TIMEOUT_MS = 8000;
-const VISIBLE_IMAGE_TIMEOUT_MS = 8000;
-const pendingUrlPromises = new Map();
-const pendingVisibleUrlPromises = new Map();
-const pendingAvatarPromises = new Map();
+const MAX_BACKGROUND_REQUESTS = 8;
+const MAX_AVATAR_URLS = 256;
+const AVATAR_RETRY_DELAYS = [1000, 4000, 10000];
 const avatarRetryTimers = new Map();
 const avatarRetryAttempts = new Map();
-const AVATAR_RETRY_DELAYS = [
-    1000,
-    4000,
-    10000
-];
+const avatarKeys = new Set();
+const pendingAvatarPromises = new Map();
+const pendingUrlPromises = new Map();
+const queues = [[], [], []];
+let activeBackgroundRequests = 0;
+let watchingClose = false;
+function rememberAvatar(key, src) {
+    if (!App_default.isAlive)
+        return;
+    avatarKeys.delete(key);
+    avatarKeys.add(key);
+    App_default.resources[key] = src;
+    if (avatarKeys.size > MAX_AVATAR_URLS) {
+        const oldest = avatarKeys.values().next().value;
+        avatarKeys.delete(oldest);
+        delete App_default.resources[oldest];
+    }
+}
+function stopAvatars() {
+    for (const timer of avatarRetryTimers.values())
+        window.clearTimeout(timer);
+    avatarRetryTimers.clear();
+    avatarRetryAttempts.clear();
+    for (const queue of queues)
+        queue.length = 0;
+    for (const request of pendingUrlPromises.values()) {
+        if (request.cancel)
+            request.cancel();
+        else
+            request.resolve(null);
+    }
+    pendingUrlPromises.clear();
+    pendingAvatarPromises.clear();
+    avatarKeys.clear();
+}
 function processQueue() {
-    while((foregroundImageQueue.length > 0 || imageQueue.length > 0) && activeRequests < MAX_CONCURRENT_REQUESTS){
-        const request = foregroundImageQueue.shift() ?? imageQueue.shift();
-        if (!request) return;
-        activeRequests++;
+    while (App_default.isAlive) {
+        const request = queues[2].shift() ?? queues[1].shift() ??
+          (activeBackgroundRequests < MAX_BACKGROUND_REQUESTS ? queues[0].shift() : undefined);
+        if (!request)
+            return;
+        if (!request.needed.some(check => check())) {
+            pendingUrlPromises.delete(request.url);
+            request.resolve(null);
+            continue;
+        }
+        const background=request.priority===0;
+        if(background)activeBackgroundRequests++;
         const img = new Image();
-        let finished = false;
-        const finish = (result)=>{
-            if (finished) return;
-            finished = true;
-            window.clearTimeout(timeoutId);
-            img.onload = null;
-            img.onerror = null;
-            activeRequests--;
+        const finish = (result) => {
+            if (!request.cancel)
+                return;
+            request.cancel = undefined;
+            window.clearTimeout(timer);
+            img.onload = img.onerror = null;
+            if (!result)
+                img.removeAttribute?.('src');
+            if(background)activeBackgroundRequests--;
+            pendingUrlPromises.delete(request.url);
             request.resolve(result);
             processQueue();
         };
-        const timeoutId = window.setTimeout(()=>finish(null), IMAGE_TIMEOUT_MS);
-        img.onload = ()=>finish(request.url);
-        img.onerror = ()=>finish(null);
+        request.cancel = () => finish(null);
+        const timer = window.setTimeout(request.cancel, request.priority ? 8000 : 3000);
+        img.onload = () => finish(request.url);
+        img.onerror = request.cancel;
         img.src = request.url;
     }
 }
-function loadImageWithQueue(url, foreground = false) {
-    const visible = pendingVisibleUrlPromises.get(url);
-    if (visible) return visible;
+function promoteAvatar(url, priority) {
+    const entry = pendingUrlPromises.get(url);
+    if (!entry || entry.cancel || priority <= entry.priority)
+        return;
+    const queue = queues[entry.priority];
+    const index = queue.indexOf(entry);
+    if (index === -1)
+        return;
+    queue.splice(index, 1);
+    entry.priority = priority;
+    queues[priority].push(entry);
+    processQueue();
+}
+function loadImageWithQueue(url, priority, needed) {
+    if (!App_default.isAlive)
+        return Promise.resolve(null);
+    if (!watchingClose) {
+        watchingClose = true;
+        App_default.closeSignal.addEventListener('abort', stopAvatars, { once: true });
+    }
     const existing = pendingUrlPromises.get(url);
     if (existing) {
-        if (foreground) {
-            const queuedIndex = imageQueue.findIndex((request)=>request.url === url);
-            if (queuedIndex >= 0) {
-                const [request] = imageQueue.splice(queuedIndex, 1);
-                foregroundImageQueue.push(request);
-                processQueue();
-            }
-        }
-        return existing;
+        if (!existing.cancel)
+            existing.needed.push(needed);
+        promoteAvatar(url, priority);
+        return existing.promise;
     }
-    const promise = new Promise((resolve)=>{
-        const request = {
-            url,
-            resolve
-        };
-        if (foreground) {
-            foregroundImageQueue.push(request);
-        } else {
-            imageQueue.push(request);
-        }
-        processQueue();
-    }).finally(()=>{
-        pendingUrlPromises.delete(url);
-    });
-    pendingUrlPromises.set(url, promise);
+    let resolve;
+    const promise = new Promise(done => { resolve = done; });
+    const entry = { url, priority, promise, resolve, needed: [needed] };
+    pendingUrlPromises.set(url, entry);
+    queues[priority].push(entry);
+    processQueue();
     return promise;
 }
 function normalizeValue(value) {
-    if (value === undefined || value === null) {
+    if (value === undefined ||
+        value === null) {
         return "";
     }
     return String(value).trim();
 }
+function avatarSelector(identity, photo) {
+    return 'img[data-bafia-avatar-id="' + CSS.escape(identity) + '"][data-bafia-avatar-photo="' + CSS.escape(photo) + '"]';
+}
 function syncAvatarElements(identity, src, photo) {
-    if (!identity || !src || typeof document === "undefined") {
+    if (!identity || !src || !App_default.isAlive)
         return;
-    }
-    const images = document.querySelectorAll("img[data-bafia-avatar-id]");
-    images.forEach((img)=>{
-        if (img.dataset.bafiaAvatarId === identity && (img.dataset.bafiaAvatarPhoto === undefined || img.dataset.bafiaAvatarPhoto === photo) && img.src !== src) {
+    document.querySelectorAll(avatarSelector(identity, photo)).forEach(img => {
+        if (img.src !== src)
             img.src = src;
-        }
     });
 }
 function scheduleAvatarRetry(identity, cacheKey, candidates, photo) {
-    if (!identity || !candidates.length || App_default.resources[cacheKey] || avatarRetryTimers.has(cacheKey)) return;
+    if (!App_default.isAlive || !identity || !candidates.length || App_default.resources[cacheKey] || avatarRetryTimers.has(cacheKey))
+        return;
     const attempt = avatarRetryAttempts.get(cacheKey) ?? 0;
-    if (attempt >= AVATAR_RETRY_DELAYS.length) return;
-    const visible = ()=>Array.from(document.querySelectorAll('img[data-bafia-avatar-id]')).some((img)=>img.dataset.bafiaAvatarId === identity && (img.dataset.bafiaAvatarPhoto === undefined || img.dataset.bafiaAvatarPhoto === photo));
-    const timer = window.setTimeout(async ()=>{
+    if (attempt >= AVATAR_RETRY_DELAYS.length) {
+        avatarRetryAttempts.delete(cacheKey);
+        return;
+    }
+    const selector = avatarSelector(identity, photo);
+    const visible = () => App_default.isAlive && !!document.querySelector(selector);
+    const timer = window.setTimeout(async () => {
         let retry = false;
         try {
             if (!visible()) {
@@ -2610,24 +2653,31 @@ function scheduleAvatarRetry(identity, cacheKey, candidates, photo) {
                 return;
             }
             avatarRetryAttempts.set(cacheKey, attempt + 1);
-            for (const url of candidates){
+            for (const url of candidates) {
                 if (!visible()) {
                     avatarRetryAttempts.delete(cacheKey);
                     return;
                 }
-                const loaded = App_default.resources[cacheKey] || await loadImageWithQueue(url);
-                if (!loaded) continue;
+                const loaded = App_default.resources[cacheKey] || await loadImageWithQueue(url, 0, visible);
+                if (!loaded)
+                    continue;
                 const accepted = App_default.resources[cacheKey] || loaded;
-                App_default.resources[cacheKey] = accepted;
+                if (!visible()) {
+                    avatarRetryAttempts.delete(cacheKey);
+                    return;
+                }
+                rememberAvatar(cacheKey, accepted);
                 syncAvatarElements(identity, accepted, photo);
                 avatarRetryAttempts.delete(cacheKey);
                 return;
             }
             retry = true;
-        } finally{
+        }
+        finally {
             if (avatarRetryTimers.get(cacheKey) === timer) {
                 avatarRetryTimers.delete(cacheKey);
-                if (retry) scheduleAvatarRetry(identity, cacheKey, candidates, photo);
+                if (retry)
+                    scheduleAvatarRetry(identity, cacheKey, candidates, photo);
             }
         }
     }, AVATAR_RETRY_DELAYS[attempt]);
@@ -2637,84 +2687,95 @@ function isDefaultPhotoId(photo) {
     return /^[mw]\d+$/i.test(photo);
 }
 function addCandidate(list, url) {
-    if (url && !list.includes(url)) {
+    if (url &&
+        !list.includes(url)) {
         list.push(url);
     }
 }
-function loadImageDirect(url, timeoutMs = 5000) {
-    return new Promise((resolve)=>{
-        const img = new Image();
-        let finished = false;
-        const finish = (result)=>{
-            if (finished) return;
-            finished = true;
-            window.clearTimeout(timeoutId);
-            img.onload = null;
-            img.onerror = null;
-            resolve(result);
-        };
-        const timeoutId = window.setTimeout(()=>finish(null), timeoutMs);
-        img.onload = ()=>finish(url);
-        img.onerror = ()=>finish(null);
-        img.src = url;
-    });
-}
-function loadVisibleImage(url, timeoutMs) {
-    const background = pendingUrlPromises.get(url);
-    if (background) return loadImageWithQueue(url, true);
-    const existing = pendingVisibleUrlPromises.get(url);
-    if (existing) return existing;
-    const promise = loadImageDirect(url, timeoutMs).finally(()=>{
-        pendingVisibleUrlPromises.delete(url);
-    });
-    pendingVisibleUrlPromises.set(url, promise);
-    return promise;
-}
-function loadAvatarUrl(url, options) {
-    return loadVisibleImage(url, options.priority ? PRIORITY_IMAGE_TIMEOUT_MS : VISIBLE_IMAGE_TIMEOUT_MS);
-}
 async function getAvatarImg(user, options = {}) {
-    if (user == 'Бармен') return App_default.resources['barmanChat'];
-    if (user == 'Информатор') return App_default.resources['unknownChat'];
-    if (user == 'Мафия') return App_default.resources['mafiaChat'];
-    if (!user || typeof user == 'string') {
-        return App_default.resources['unknownChat'] ?? await getDefaultAvatar();
+    if (!App_default.isAlive)
+        return '';
+    if (user == 'Бармен')
+        return App_default.resources['barmanChat'];
+    if (user == 'Информатор')
+        return App_default.resources['unknownChat'];
+    if (user == 'Мафия')
+        return App_default.resources['mafiaChat'];
+    if (!user ||
+        typeof user == 'string') {
+        return (App_default.resources['unknownChat'] ??
+            await getDefaultAvatar());
     }
-    const photo = normalizeValue(user[PacketDataKeys_default.PHOTO] ?? user.photo);
-    const playerObjectId = normalizeValue(user[PacketDataKeys_default.PLAYER_OBJECT_ID] ?? user.playerObjectId ?? user.puo);
-    const objectId = normalizeValue(user[PacketDataKeys_default.OBJECT_ID] ?? user.objectId);
-    const identity = playerObjectId || objectId || "unknown";
+    const photo = normalizeValue(user[PacketDataKeys_default.PHOTO] ??
+        user.photo);
+    const playerObjectId = normalizeValue(user[PacketDataKeys_default.PLAYER_OBJECT_ID] ??
+        user.playerObjectId ??
+        user.puo);
+    const objectId = normalizeValue(user[PacketDataKeys_default.OBJECT_ID] ??
+        user.objectId);
+    const identity = playerObjectId ||
+        objectId ||
+        "unknown";
     const cacheKey = `avatars_${identity}_${photo || "no-photo"}`;
     const cached = App_default.resources[cacheKey];
-    if (cached && !(options.priority && String(cached).startsWith("data:"))) {
-        syncAvatarElements(identity, cached, photo);
+    if (cached &&
+        !(options.priority &&
+            String(cached).startsWith("data:"))) {
+        if (avatarKeys.delete(cacheKey))
+            avatarKeys.add(cacheKey);
         return cached;
     }
     const pendingKey = `${identity}|${photo}`;
     const existing = pendingAvatarPromises.get(pendingKey);
-    if (existing) return existing;
-    const avatarPromise = (async ()=>{
+    if (existing) {
+        if (!options.target)
+            existing.targets = undefined;
+        else
+            existing.targets?.add(options.target);
+        if (options.priority) {
+            existing.priority = true;
+            if (existing.url)
+                promoteAvatar(existing.url, 2);
+        }
+        return existing.promise;
+    }
+    const demand = {
+        priority: !!options.priority,
+        targets: options.target ? new Set([options.target]) : undefined
+    };
+    let initial = true;
+    const wanted = () => initial || !demand.targets || Array.from(demand.targets).some(img => img.isConnected && img.dataset.bafiaAvatarId === identity && img.dataset.bafiaAvatarPhoto === photo);
+    queueMicrotask(() => { initial = false; });
+    const avatarPromise = (async () => {
         const candidates = [];
-        if (photo.startsWith("http://") || photo.startsWith("https://") || photo.startsWith("data:")) {
+        if (photo.startsWith("http://") ||
+            photo.startsWith("https://") ||
+            photo.startsWith("data:")) {
             addCandidate(candidates, photo);
-        } else {
-            if (photo && isDefaultPhotoId(photo)) {
+        }
+        else {
+            if (photo &&
+                isDefaultPhotoId(photo)) {
                 addCandidate(candidates, `https://dottap.com/mafia/profile_photo/default/${encodeURIComponent(photo)}.jpg`);
             }
             if (photo) {
                 addCandidate(candidates, `https://dottap.com/mafia/profile_photo/${encodeURIComponent(photo)}`);
             }
-            const version = photo ? `?v=${encodeURIComponent(photo)}` : "";
+            const version = photo
+                ? `?v=${encodeURIComponent(photo)}`
+                : "";
             if (playerObjectId) {
                 addCandidate(candidates, `https://dottap.com/mafia/profile_photo/${encodeURIComponent(playerObjectId)}${version}`);
             }
-            if (objectId && objectId !== playerObjectId) {
+            if (objectId &&
+                objectId !== playerObjectId) {
                 addCandidate(candidates, `https://dottap.com/mafia/profile_photo/${encodeURIComponent(objectId)}${version}`);
             }
         }
-        const acceptLoadedAvatar = (loaded)=>{
-            if (!loaded) return null;
-            App_default.resources[cacheKey] = loaded;
+        const acceptLoadedAvatar = (loaded) => {
+            if (!loaded)
+                return null;
+            rememberAvatar(cacheKey, loaded);
             const retryTimer = avatarRetryTimers.get(cacheKey);
             if (retryTimer !== undefined) {
                 window.clearTimeout(retryTimer);
@@ -2724,12 +2785,19 @@ async function getAvatarImg(user, options = {}) {
             syncAvatarElements(identity, loaded, photo);
             return loaded;
         };
-        for(let i = 0; i < candidates.length; i++){
-            const loaded = await loadAvatarUrl(candidates[i], options);
+        for (let i = 0; i < candidates.length; i++) {
+            demand.url = candidates[i];
+            const loaded = await loadImageWithQueue(demand.url, demand.priority ? 2 : 1, wanted);
+            if (!App_default.isAlive)
+                return '';
+            if (!loaded && !wanted())
+                return '';
             const accepted = acceptLoadedAvatar(loaded);
-            if (accepted) return accepted;
+            if (accepted)
+                return accepted;
             const siblingLoaded = App_default.resources[cacheKey];
-            if (siblingLoaded && !String(siblingLoaded).startsWith("data:")) {
+            if (siblingLoaded &&
+                !String(siblingLoaded).startsWith("data:")) {
                 syncAvatarElements(identity, siblingLoaded, photo);
                 return siblingLoaded;
             }
@@ -2737,29 +2805,40 @@ async function getAvatarImg(user, options = {}) {
         scheduleAvatarRetry(identity, cacheKey, candidates, photo);
         const fallback = await getDefaultAvatar();
         const loadedMeanwhile = App_default.resources[cacheKey];
-        if (loadedMeanwhile && !String(loadedMeanwhile).startsWith("data:")) {
+        if (loadedMeanwhile &&
+            !String(loadedMeanwhile).startsWith("data:")) {
             syncAvatarElements(identity, loadedMeanwhile, photo);
             return loadedMeanwhile;
         }
         return fallback;
-    })().finally(()=>{
+    })().finally(() => {
         pendingAvatarPromises.delete(pendingKey);
     });
-    pendingAvatarPromises.set(pendingKey, avatarPromise);
+    demand.promise = avatarPromise;
+    pendingAvatarPromises.set(pendingKey, demand);
     return avatarPromise;
 }
 function bindChatAvatar(img, user) {
     if (user && typeof user === 'object') {
-        const identity = normalizeValue(user[PacketDataKeys_default.PLAYER_OBJECT_ID] ?? user.playerObjectId ?? user.puo) || normalizeValue(user[PacketDataKeys_default.OBJECT_ID] ?? user.objectId);
-        if (identity) img.dataset.bafiaAvatarId = identity;
+        const identity = normalizeValue(user[PacketDataKeys_default.PLAYER_OBJECT_ID] ?? user.playerObjectId ?? user.puo) ||
+            normalizeValue(user[PacketDataKeys_default.OBJECT_ID] ?? user.objectId);
+        img.dataset.bafiaAvatarId = identity;
         img.dataset.bafiaAvatarPhoto = normalizeValue(user[PacketDataKeys_default.PHOTO] ?? user.photo);
     }
-    getDefaultAvatar().then((src)=>{
-        if (src && !img.getAttribute('src')) img.src = src;
-    }).catch(()=>{});
-    getAvatarImg(user).then((src)=>{
-        if (src) img.src = src;
-    }).catch(()=>{});
+    else {
+        delete img.dataset.bafiaAvatarId;
+        delete img.dataset.bafiaAvatarPhoto;
+    }
+    const id = img.dataset.bafiaAvatarId, photo = img.dataset.bafiaAvatarPhoto;
+    const current = () => App_default.isAlive && img.dataset.bafiaAvatarId === id && img.dataset.bafiaAvatarPhoto === photo;
+    getDefaultAvatar().then(src => {
+        if (current() && src && !img.getAttribute('src'))
+            img.src = src;
+    }).catch(() => { });
+    getAvatarImg(user, { target: id ? img : undefined }).then(src => {
+        if (current() && src)
+            img.src = src;
+    }).catch(() => { });
 }
 let pendingDefaultAvatar = null;
 async function getDefaultAvatar(ph = "") {
@@ -21687,6 +21766,125 @@ function missingRoomSnapshotMessages(existing, snapshot) {
   });
 }
 
+  // game/src/utils/KeyboardFocusAnchor.ts
+// UIKit may reveal the caret as keyboard frames change, separately from the
+// initial focus({preventScroll:true}). Keep the real input in a safe area
+// during that handoff; a non-interactive mirror occupies its normal flex slot.
+function keyboardFocusAnchor(field                  , eligible               ) {
+  const viewport = window.visualViewport;
+  let mirror                              ;
+  let initialHeight = 0, initialWidth = 0, deadline = 0;
+  const properties = ['position','top','bottom','left','right','width','max-width',
+    'margin','opacity','pointer-events','transition','transform']         ;
+  let saved                           = [];
+
+  function reset() {
+    if (deadline) { window.clearTimeout(deadline); deadline = 0; }
+    if (!mirror) return;
+    const oldMirror = mirror;
+    mirror = undefined;
+    for (const [property,value,priority] of saved) {
+      if (value) field.style.setProperty(property,value,priority);
+      else field.style.removeProperty(property);
+    }
+    saved = [];
+    oldMirror.remove();
+  }
+
+  function prepare() {
+    if (mirror || !viewport || !eligible() || !field.isConnected ||
+        field.disabled || field.readOnly || !field.parentElement ||
+        Math.abs(viewport.scale-1)>.02) return;
+    const original = field.getBoundingClientRect();
+    if (original.width<20 || original.height<8 ||
+        original.bottom<viewport.offsetTop+viewport.height*.48) return;
+    initialHeight=viewport.height;
+    initialWidth=window.innerWidth;
+    mirror=field.cloneNode(false)                    ;
+    for (const attr of ['id','name','form','required','autofocus','aria-labelledby','aria-describedby'])
+      mirror.removeAttribute(attr);
+    mirror.inert=true;
+    mirror.readOnly=true;
+    mirror.tabIndex=-1;
+    mirror.setAttribute('aria-hidden','true');
+    mirror.setAttribute('autocomplete','off');
+    mirror.style.setProperty('pointer-events','none','important');
+    mirror.value=field.value;
+    saved=properties.map(key=>[key,field.style.getPropertyValue(key),field.style.getPropertyPriority(key)]);
+    try {
+      field.after(mirror);
+      const values=['fixed','8px','auto','8px','auto','96px','96px',
+        '0','0','none','none','none'];
+      properties.forEach((key,i)=>field.style.setProperty(key,values[i],'important'));
+      const anchored=field.getBoundingClientRect();
+      // Unexpected containing block or zoom: use the unchanged native path.
+      if (anchored.height<1 || anchored.top<viewport.offsetTop-1 ||
+          anchored.bottom>viewport.offsetTop+initialHeight*.4) { reset(); return; }
+      // Hardware keyboards don't resize VisualViewport. This is a failsafe,
+      // never the normal release path. First input/blur also releases at once.
+      deadline=window.setTimeout(reset,650);
+    } catch { reset(); }
+  }
+
+  function settle() {
+    if (!mirror || !viewport) return;
+    if (initialWidth!==window.innerWidth || !field.isConnected) { reset(); return; }
+    if (initialHeight-viewport.height<48) return;
+    const slot=mirror.getBoundingClientRect();
+    // Release after the real composer layout is visible above the keyboard.
+    if (slot.top>=viewport.offsetTop && slot.bottom<=viewport.offsetTop+viewport.height-2)
+      reset();
+  }
+
+  field.addEventListener('blur',reset,true);
+  field.addEventListener('beforeinput',reset,true);
+  field.addEventListener('compositionstart',reset,true);
+  const dispose=()=>{
+    reset();
+    field.removeEventListener('blur',reset,true);
+    field.removeEventListener('beforeinput',reset,true);
+    field.removeEventListener('compositionstart',reset,true);
+  };
+  return {prepare,settle,reset,dispose};
+}
+
+// An iOS keyboard can be dismissed by the system while the DOM input keeps
+// focus. If its viewport really returns to the closed size (or only the native
+// accessory remains), release that stale focus. Never blur during opening,
+// momentary geometry changes, rotation, or hardware-keyboard-only use.
+function keyboardDismissalGuard(field                  , enabled               ) {
+  let opened=false, width=0, baseline=0, timer=0;
+  const clear=()=>{if(timer)window.clearTimeout(timer);timer=0;};
+  const reset=()=>{clear();opened=false;width=0;baseline=0;};
+  const nearClosed=(height       )=>baseline-height<=Math.min(90,baseline*.14);
+  const observe=(closed       )=>{
+    const viewport=window.visualViewport;
+    if(!enabled() || !viewport || !field.isConnected || document.activeElement!==field ||
+      Math.abs(viewport.scale-1)>.02){reset();return;}
+    if(opened && (Math.abs(window.innerWidth-width)>2 || Math.abs(closed-baseline)>8)){reset();return;}
+    if(Math.abs(viewport.offsetTop)>1 || Math.abs(window.scrollY)>1){clear();return;}
+    if(!opened){
+      if(closed-viewport.height>=Math.min(140,closed*.30)){
+        opened=true;width=window.innerWidth;baseline=closed;
+      }
+      return;
+    }
+    if(!nearClosed(viewport.height)){clear();return;}
+    if(timer)return;
+    timer=window.setTimeout(()=>{
+      timer=0;
+      const current=window.visualViewport;
+      if(!opened || !enabled() || !current || !field.isConnected ||
+        document.activeElement!==field || Math.abs(window.innerWidth-width)>2 ||
+        Math.abs(current.scale-1)>.02 || Math.abs(current.offsetTop)>1 ||
+        Math.abs(window.scrollY)>1 || !nearClosed(current.height))return;
+      reset();
+      field.blur();
+    },320);
+  };
+  return {observe,reset};
+}
+
   // game/src/screen/Room.ts
   function isMafia(role) {
     return [4 /* MAFIA */, 9 /* BARMAN */, 6 /* TERRORIST */, 11 /* INFORMER */].includes(role);
@@ -21766,6 +21964,7 @@ function missingRoomSnapshotMessages(existing, snapshot) {
     if(!isMobile())this.element.classList.add('brc-compact');
     const roomChatStyle=document.createElement('style');roomChatStyle.textContent=`#bafia-room .brc-messages{box-sizing:border-box;padding:6px 8px;scrollbar-width:thin;scrollbar-color:#bba7a1 transparent;border-radius:9px;overscroll-behavior:contain;text-align:left}
 #bafia-room .brc-row{flex:0 0 auto;gap:6px;margin:5px 0 4px;min-width:0}
+#bafia-room.brc-registration-keyboard:not(.brc-active) .brc-roster-panel{display:none!important}
 #bafia-room .brc-avatar{margin:0;display:block;object-fit:cover;border:1px solid #c8afa5;box-sizing:border-box;background:#d9cbc4;cursor:pointer}
 #bafia-room .brc-column{gap:3px;max-width:85%;min-width:0;align-items:flex-start;line-height:1.3}
 #bafia-room.brc-active .brc-column{max-width:100%}
@@ -21957,6 +22156,22 @@ function missingRoomSnapshotMessages(existing, snapshot) {
     }
   }
 
+prepareOrientationLayout() {
+        if (!this.element.isConnected || this.lifecycleClosed || document.activeElement === this.input) return;
+        this.restorePrivateViewportHost();
+        this.element.style.transform = 'none';
+        this.element.style.height = '100%';
+        this.element.style.maxHeight = '100%';
+        void this.element.offsetHeight;
+    }
+
+
+  dismissKeyboardForOrientation() {
+    if(!this.element.isConnected || this.lifecycleClosed)return;
+    if(document.activeElement===this.input)this.input.blur();
+  }
+
+
   normalizePrivateViewportHost() {
     if(!isIOS()||!this.element.isConnected||
       !(window.matchMedia('(display-mode: standalone)').matches||navigator.standalone===true))return;
@@ -21996,13 +22211,19 @@ function missingRoomSnapshotMessages(existing, snapshot) {
 
   initialTouchFocusCleanup;
 
+  settleTouchFocus;
+
   installInitialTouchFocus() {
     this.initialTouchFocusCleanup?.();
     const field = this.input;
     if(!isIOS() || !field.isConnected ||
       !(window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true))return;
 
+    const anchor=keyboardFocusAnchor(field,()=>!this.isHistory && (this.status===0 || this.status===2));
+    this.settleTouchFocus=anchor.settle;
     let tap = null;
+    const onEarlyFocus=()=>{ if(tap && performance.now()-tap.time<=450)anchor.prepare(); };
+    field.addEventListener('focus',onEarlyFocus,true);
     const onTouchStart = (event) => {
       tap = null;
       if(event.target !== field || !event.isTrusted || event.touches.length !== 1 ||
@@ -22032,9 +22253,10 @@ function missingRoomSnapshotMessages(existing, snapshot) {
       // Drafts and inserted mentions need the same protected focus as an empty field.
       // Selection gestures on an active field, long presses and failed focus stay native.
       try {
+        anchor.prepare();
         field.focus({preventScroll:true});
         if(document.activeElement === field)event.preventDefault();
-      } catch {}
+      } catch {} finally { if(document.activeElement!==field)anchor.reset(); }
     };
     const passive = {capture:true,passive:true};
     document.addEventListener('touchstart',onTouchStart,passive);
@@ -22043,6 +22265,9 @@ function missingRoomSnapshotMessages(existing, snapshot) {
     document.addEventListener('touchend',onTouchEnd,{capture:true,passive:false});
 
     this.initialTouchFocusCleanup = () => {
+      field.removeEventListener('focus',onEarlyFocus,true);
+      anchor.dispose();
+      this.settleTouchFocus=undefined;
       tap = null;
       document.removeEventListener('touchstart',onTouchStart,true);
       document.removeEventListener('touchmove',onTouchMove,true);
@@ -23255,6 +23480,20 @@ function missingRoomSnapshotMessages(existing, snapshot) {
           let keyboardOpenTransitionTimer = 0;
           let stableKeyboardInset = 0;
           let restoringKeyboardScroll = false;
+    const keyboardSettleTimers=new Set();
+    const clearKeyboardSettle=()=>{
+      for(const id of keyboardSettleTimers)window.clearTimeout(id);
+      keyboardSettleTimers.clear();
+    };
+    const scheduleKeyboardSettle=(fn,delay)=>{
+      const id=window.setTimeout(()=>{
+        keyboardSettleTimers.delete(id);
+        if(!this.lifecycleClosed && this.element.isConnected)fn();
+      },delay);
+      keyboardSettleTimers.add(id);
+    };
+    const launcherScroller=App_default.element.parentElement?.classList.contains('content') ? App_default.element.parentElement : null;
+
           const pinMessagesToBottom = () => {
             const maxScroll = Math.max(
               0,
@@ -23265,6 +23504,7 @@ function missingRoomSnapshotMessages(existing, snapshot) {
           const iosAccessoryGapLogical = () => {
             if (!isIOS())
               return 0;
+      if(isStandaloneMode && !this.isHistory && (this.status===0 || this.status===2))return 0;
             const visualGapPx = isStandaloneMode ? 20 : 30;
             const zoom = Number(App_default.zoom);
             const safeZoom = Number.isFinite(zoom) && zoom > 0.05 ? zoom : 1;
@@ -23283,16 +23523,28 @@ function missingRoomSnapshotMessages(existing, snapshot) {
             );
             return offsetTop + height2;
           };
-          let closedVisibleBottom = readVisibleBottom();
+                    let closedVisibleBottom = readVisibleBottom();
+          let closedViewportWidth = window.innerWidth;
+          const dismissalGuard=keyboardDismissalGuard(this.input,()=>isStandaloneMode && isIOS() && isMobile() && !this.isHistory && (this.status===0 || this.status===2));
+
           const refreshClosedBaseline = () => {
-            if (keyboardFocused)
-              return;
-            const value2 = readVisibleBottom();
-            if (Number.isFinite(value2) && value2 > 300) {
-              closedVisibleBottom = value2;
+            if(keyboardFocused || document.activeElement===this.input)return;
+            const value=readVisibleBottom();
+            if(!Number.isFinite(value) || value<=300)return;
+            if(isMobile() && viewport) {
+              // While iOS is still dismissing the previous keyboard, its
+              // reduced VisualViewport must not become the new closed baseline.
+              if(Math.abs(Number(viewport.offsetTop)||0)>1 || Math.abs(window.scrollY||0)>1 ||
+                Math.abs(document.scrollingElement?.scrollTop||0)>1)return;
+              const width=window.innerWidth;
+              const rotated=Math.abs(width-closedViewportWidth)>20;
+              if(value<window.innerHeight-48 || (!rotated && value<closedVisibleBottom-48))return;
+              closedViewportWidth=width;
             }
+            closedVisibleBottom=value;
           };
-          const startKeyboardOpenTransition = () => {
+
+const startKeyboardOpenTransition = () => {
             if (isStandaloneMode)
               return;
             window.clearTimeout(
@@ -23327,6 +23579,7 @@ function missingRoomSnapshotMessages(existing, snapshot) {
             }
             document.documentElement.scrollTop = 0;
             document.body.scrollTop = 0;
+            if(launcherScroller)launcherScroller.scrollTop=0;
           };
           const normalLayout = () => {
       if((keyboardFocused&&viewport)||!this.element.isConnected)return;
@@ -23346,7 +23599,9 @@ function missingRoomSnapshotMessages(existing, snapshot) {
             this.element.style.willChange = "";
             this.keyboardInsetLogical = Math.ceil(stableKeyboardInset);
             this.#changeHeightMessagesElem();
+            this.settleTouchFocus?.();
           };
+
           const restoreKeyboardScrollOrigin = () => {
             if (!keyboardFocused || restoringKeyboardScroll) {
               return;
@@ -23354,7 +23609,8 @@ function missingRoomSnapshotMessages(existing, snapshot) {
             const scrollingElement = document.scrollingElement;
             const currentScroll = Math.max(
               window.scrollY || 0,
-              scrollingElement?.scrollTop || 0
+              scrollingElement?.scrollTop || 0,
+              launcherScroller?.scrollTop || 0
             );
             if (currentScroll <= 0)
               return;
@@ -23363,12 +23619,14 @@ function missingRoomSnapshotMessages(existing, snapshot) {
               scrollingElement.scrollTop = 0;
             document.documentElement.scrollTop = 0;
             document.body.scrollTop = 0;
+            if(launcherScroller)launcherScroller.scrollTop=0;
             window.scrollTo(0, 0);
             queueMicrotask(() => {
               restoringKeyboardScroll = false;
             });
           };
           const keyboardLayout = () => {
+      dismissalGuard.observe(closedVisibleBottom);
             if (!keyboardFocused || !viewport) {
               normalLayout();
               return;
@@ -23426,8 +23684,7 @@ function missingRoomSnapshotMessages(existing, snapshot) {
             });
           };
           const onViewportChange = () => {
-            if (!keyboardFocused)
-              return;
+            if(!keyboardFocused){refreshClosedBaseline();return;}
             if ((window.scrollY || 0) > 1 || (Number(viewport?.offsetTop) || 0) > 1) {
               restoreKeyboardScrollOrigin();
               applyStableKeyboardInset();
@@ -23459,21 +23716,28 @@ function missingRoomSnapshotMessages(existing, snapshot) {
           this.input.addEventListener(
             "focus",
             () => {
+              clearKeyboardSettle();
+              window.clearTimeout(baselineRefreshTimer);
+              cancelAnimationFrame(viewportRaf);
               refreshClosedBaseline();
               keyboardFocused = true;
+        dismissalGuard.reset();
               stableKeyboardInset = 0;
               startKeyboardOpenTransition();
               keyboardLayout();
-              window.setTimeout(keyboardLayout, 60);
-              window.setTimeout(keyboardLayout, 180);
-              window.setTimeout(keyboardLayout, 320);
+              scheduleKeyboardSettle(keyboardLayout,60);
+              scheduleKeyboardSettle(keyboardLayout,180);
+              scheduleKeyboardSettle(keyboardLayout,320);
             }
           );
           this.input.addEventListener(
             "blur",
             () => {
+              clearKeyboardSettle();
+              cancelAnimationFrame(viewportRaf);
               keyboardFocused = false;
               stableKeyboardInset = 0;
+        dismissalGuard.reset();
               restoringKeyboardScroll = false;
               stopKeyboardOpenTransition();
               this.emojiPanel.style.display = "none";
@@ -23488,10 +23752,7 @@ function missingRoomSnapshotMessages(existing, snapshot) {
                 480,
                 750
               ]) {
-                window.setTimeout(
-                  normalLayout,
-                  delay
-                );
+                scheduleKeyboardSettle(normalLayout,delay);
               }
               baselineRefreshTimer = window.setTimeout(
                 () => {
@@ -23537,6 +23798,8 @@ function missingRoomSnapshotMessages(existing, snapshot) {
             onVisibilityChange
           );
           this.keyboardCleanup = () => {
+      dismissalGuard.reset();
+              clearKeyboardSettle();
       this.initialTouchFocusCleanup?.();
             cancelAnimationFrame(viewportRaf);
             window.clearTimeout(
@@ -23585,6 +23848,9 @@ function missingRoomSnapshotMessages(existing, snapshot) {
         }
         #changeHeightMessagesElem() {
           const keyboardInset = this.keyboardInsetLogical;
+          const hideRoster=isMobile() && !this.isHistory && (this.status===0 || this.status===2) &&
+            keyboardInset>24 && document.activeElement===this.input;
+          this.element.classList.toggle('brc-registration-keyboard',hideRoster);
           if (this.isGame) {
             this.messagesElem.style.height = Math.max(
               120,
@@ -23599,6 +23865,38 @@ function missingRoomSnapshotMessages(existing, snapshot) {
               App_default.height - (isMobile() ? 116 : 97) - keyboardInset
             ) + "px";
           } else {
+      // On a short landscape viewport, fit the registration roster and chat
+      // into the measured available space instead of forcing a 120px chat.
+      const roster=this.gamePlayersListElem;
+      const footer=this.element.querySelector('.brc-footer');
+      if(isMobile() && (this.status===0 || this.status===2) && App_default.width>App_default.height &&
+        keyboardInset===0 && roster && footer && this.messagesElem.offsetParent===this.element) {
+        const base=166;
+        roster.dataset.brcLandscape='1';
+        roster.style.height=base+'px';
+        const margin=Number.parseFloat(getComputedStyle(this.messagesElem).marginBottom)||0;
+        const remaining=()=>Math.floor(App_default.height-this.messagesElem.offsetTop-footer.offsetHeight-margin);
+        const space=remaining();
+        if(space<72)roster.style.height=Math.max(64,base-(72-space))+'px';
+        this.messagesElem.style.height=Math.max(48,remaining())+'px';
+        return;
+      }
+      if(roster?.dataset.brcLandscape==='1') {
+        delete roster.dataset.brcLandscape;
+        if(this.status===0||this.status===2)roster.style.height='166px';
+      }
+
+      // Only mobile registration/preparation loses the roster while typing.
+      // Keep the same room and live player list; merely hide the panel.
+      if(hideRoster) {
+        const margin=Number.parseFloat(getComputedStyle(this.messagesElem).marginBottom)||0;
+        const available=footer && this.messagesElem.offsetParent===this.element
+          ? Math.floor(App_default.height-keyboardInset-this.messagesElem.offsetTop-footer.offsetHeight-margin)
+          : App_default.height-keyboardInset-130;
+        this.messagesElem.style.height=Math.max(48,available)+'px';
+        return;
+      }
+
             const waitingRosterHeight = Number.parseFloat(
               this.gamePlayersListElem?.style.height || ""
             ) || 155;
@@ -25124,7 +25422,7 @@ function missingRoomSnapshotMessages(existing, snapshot) {
               const requestedPhoto = avatarPhoto;
               getAvatarImg(
                 playerUser,
-                { foreground: true }
+                { foreground: true, target: avatar }
               ).then((src) => {
                 if (!src || avatar.dataset.bafiaAvatarId !== requestedIdentity || avatar.dataset.bafiaAvatarPhoto !== requestedPhoto) {
                   return;
@@ -26130,6 +26428,7 @@ function getRoomStatusText(status) {
           boxSizing: "border-box"
         }
       });
+      avatar.dataset.bafiaAvatarPhoto = String(pl[PacketDataKeys_default.PHOTO] ?? pl.photo ?? '').trim();
       avatar.dataset.bafiaAvatarId = playerObjectId;
       const decorations = pl?.[PacketDataKeys_default.DECORATIONS] ?? pl?.dcrs ?? {};
       applyPhotoBorder(
@@ -26144,7 +26443,7 @@ function getRoomStatusText(status) {
       });
       getAvatarImg(
         pl,
-        { foreground: true }
+        { foreground: true, target: avatar }
       ).then((src) => {
         if (src)
           avatar.src = src;
@@ -28343,7 +28642,8 @@ const rowCache = new Map();
               [PacketDataKeys_default.PLAYER_OBJECT_ID]: f[PacketDataKeys_default.PLAYER_OBJECT_ID],
               [PacketDataKeys_default.OBJECT_ID]: objectId
             } : user;
-            getAvatarImg(avatarUser).then((src) => {
+            avatar.dataset.bafiaAvatarPhoto = String(avatarUser[PacketDataKeys_default.PHOTO] ?? avatarUser.photo ?? '').trim();
+            getAvatarImg(avatarUser,{target:avatar}).then((src) => {
               if (src) {
                 avatarFallbackApplied = false;
                 avatar.src = src;
@@ -28789,6 +29089,22 @@ const rowCache = new Map();
     }
   }
 
+prepareOrientationLayout() {
+        if (!this.element.isConnected || this.lifecycleClosed || document.activeElement === this.input) return;
+        this.restorePrivateViewportHost();
+        this.element.style.transform = 'none';
+        this.element.style.height = '100%';
+        this.element.style.maxHeight = '100%';
+        void this.element.offsetHeight;
+    }
+
+
+  dismissKeyboardForOrientation() {
+    if(!this.element.isConnected || this.lifecycleClosed)return;
+    if(document.activeElement===this.input)this.input.blur();
+  }
+
+
   normalizePrivateViewportHost() {
     if(!isIOS()||!this.element.isConnected||
       !(window.matchMedia('(display-mode: standalone)').matches||navigator.standalone===true))return;
@@ -28828,13 +29144,19 @@ const rowCache = new Map();
 
   initialTouchFocusCleanup;
 
+  settleTouchFocus;
+
   installInitialTouchFocus() {
     this.initialTouchFocusCleanup?.();
     const field = this.input;
     if(!isIOS() || !field.isConnected ||
       !(window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true))return;
 
+    const anchor=keyboardFocusAnchor(field,()=>true);
+    this.settleTouchFocus=anchor.settle;
     let tap = null;
+    const onEarlyFocus=()=>{ if(tap && performance.now()-tap.time<=450)anchor.prepare(); };
+    field.addEventListener('focus',onEarlyFocus,true);
     const onTouchStart = (event) => {
       tap = null;
       if(event.target !== field || !event.isTrusted || event.touches.length !== 1 ||
@@ -28864,9 +29186,10 @@ const rowCache = new Map();
       // Drafts and inserted mentions need the same protected focus as an empty field.
       // Selection gestures on an active field, long presses and failed focus stay native.
       try {
+        anchor.prepare();
         field.focus({preventScroll:true});
         if(document.activeElement === field)event.preventDefault();
-      } catch {}
+      } catch {} finally { if(document.activeElement!==field)anchor.reset(); }
     };
     const passive = {capture:true,passive:true};
     document.addEventListener('touchstart',onTouchStart,passive);
@@ -28875,6 +29198,9 @@ const rowCache = new Map();
     document.addEventListener('touchend',onTouchEnd,{capture:true,passive:false});
 
     this.initialTouchFocusCleanup = () => {
+      field.removeEventListener('focus',onEarlyFocus,true);
+      anchor.dispose();
+      this.settleTouchFocus=undefined;
       tap = null;
       document.removeEventListener('touchstart',onTouchStart,true);
       document.removeEventListener('touchmove',onTouchMove,true);
@@ -29537,16 +29863,28 @@ notificationReadBefore = 0;
             );
             return offsetTop + height2;
           };
-          let closedVisibleBottom = readVisibleBottom();
+                    let closedVisibleBottom = readVisibleBottom();
+          let closedViewportWidth = window.innerWidth;
+          const dismissalGuard=keyboardDismissalGuard(this.input,()=>isStandaloneMode && isIOS() && isMobile());
+
           const refreshClosedBaseline = () => {
-            if (keyboardFocused)
-              return;
-            const value2 = readVisibleBottom();
-            if (Number.isFinite(value2) && value2 > 300) {
-              closedVisibleBottom = value2;
+            if(keyboardFocused || document.activeElement===this.input)return;
+            const value=readVisibleBottom();
+            if(!Number.isFinite(value) || value<=300)return;
+            if(isMobile() && viewport) {
+              // While iOS is still dismissing the previous keyboard, its
+              // reduced VisualViewport must not become the new closed baseline.
+              if(Math.abs(Number(viewport.offsetTop)||0)>1 || Math.abs(window.scrollY||0)>1 ||
+                Math.abs(document.scrollingElement?.scrollTop||0)>1)return;
+              const width=window.innerWidth;
+              const rotated=Math.abs(width-closedViewportWidth)>20;
+              if(value<window.innerHeight-48 || (!rotated && value<closedVisibleBottom-48))return;
+              closedViewportWidth=width;
             }
+            closedVisibleBottom=value;
           };
-          const startKeyboardOpenTransition = () => {
+
+const startKeyboardOpenTransition = () => {
             if (isStandaloneMode)
               return;
             this.clearChatDelay(
@@ -29592,7 +29930,9 @@ notificationReadBefore = 0;
             this.element.style.paddingBottom = `${Math.ceil(
               stableKeyboardInset
             )}px`;
+            this.settleTouchFocus?.();
           };
+
           const restoreKeyboardScrollOrigin = () => {
             if (!keyboardFocused || restoringKeyboardScroll) {
               return;
@@ -29618,6 +29958,7 @@ notificationReadBefore = 0;
             });
           };
           const keyboardLayout = () => {
+      dismissalGuard.observe(closedVisibleBottom);
             if (!keyboardFocused || !viewport) {
               normalLayout();
               return;
@@ -29684,8 +30025,7 @@ notificationReadBefore = 0;
             });
           };
           const onViewportChange = () => {
-            if (!keyboardFocused)
-              return;
+            if(!keyboardFocused){refreshClosedBaseline();return;}
             if ((window.scrollY || 0) > 1 || (Number(viewport?.offsetTop) || 0) > 1) {
               restoreKeyboardScrollOrigin();
               applyStableKeyboardInset();
@@ -29719,6 +30059,7 @@ notificationReadBefore = 0;
             () => {
               refreshClosedBaseline();
               keyboardFocused = true;
+        dismissalGuard.reset();
               stableKeyboardInset = 0;
               startKeyboardOpenTransition();
               keyboardLayout();
@@ -29741,6 +30082,7 @@ notificationReadBefore = 0;
             () => {
               keyboardFocused = false;
               stableKeyboardInset = 0;
+        dismissalGuard.reset();
               restoringKeyboardScroll = false;
               stopKeyboardOpenTransition();
               this.emojiPanel.style.display = "none";
@@ -29800,6 +30142,7 @@ notificationReadBefore = 0;
             onVisibilityChange
           );
           this.keyboardCleanup = () => {
+      dismissalGuard.reset();
             this.initialTouchFocusCleanup?.();
             this.clearChatFrame(
               viewportRaf
@@ -31362,6 +31705,31 @@ function isBafiaPoolBlocked(screen) {
 function getBafiaPoolGame(app, mode) {
   return BafiaPoolSessions.get(app?.element)?.[mode] ?? null;
 }
+// A slow transaction is still pending. Only its result or a closed
+// snapshot for this match authorizes cleanup, never the UI timeout.
+function watchBafiaLeave(label, onDelay) {
+  const original = label.textContent;
+  let timer = 0;
+  let delayed = false;
+  return {
+    start() {
+      timer = window.setTimeout(() => {
+        timer = 0;
+        delayed = true;
+        label.textContent = 'Ждём подтверждения выхода…';
+        onDelay();
+      }, 8000);
+    },
+    delayed: () => delayed,
+    clear() {
+      window.clearTimeout(timer);
+      timer = 0;
+      if(delayed) label.textContent = original;
+      delayed = false;
+    }
+  };
+}
+
 function openBafiaBilliards(app, online = null) {
   const host = app?.element;
   if (!(host instanceof HTMLElement) || !host.isConnected || app.isAlive === false) return;
@@ -31521,6 +31889,9 @@ function openBafiaBilliards(app, online = null) {
   overlay.appendChild(panel);
   const pill = button('bfp-pill','','Вернуться в бильярд');
   const pillLabel = el('span','',online?'● Бильярд онлайн':'● Бильярд'), pillScore = el('small','','0:0');
+  const leaveWait = watchBafiaLeave(pillLabel, () => {
+    if(shown) minimized(true);
+  });
   pill.append(pillLabel,pillScore);pill.hidden = true;
   ui.append(overlay,pill);
   host.appendChild(ui);
@@ -31721,6 +32092,7 @@ function openBafiaBilliards(app, online = null) {
       stopPlayback();update();return;
     }
     if(m.status==='closed'){
+      if(leaving){dispose(shown);return;}
       stopPlayback();state=copyState(m.state);seenRev=m.rev;update();scheduleBusy();return;
     }
     if(m.rev>seenRev){
@@ -31757,7 +32129,7 @@ function openBafiaBilliards(app, online = null) {
     if(status.textContent!==text)status.textContent=text;
     const scoreText=(state.scores[scoreOrder[0]]||0)+':'+(state.scores[scoreOrder[1]]||0)+(state.moving?' · удар':ended?' · конец':'');if(pillScore.textContent!==scoreText)pillScore.textContent=scoreText;
     if(online){
-      const detail=onlineError||online.transport.getError?.()||(ended?'Матч закрыт':winning?'Новая партия — через приглашение':sending?'Отправляем удар…':state.moving?'Удар выполняется…':onlineBusy()?'Синхронизация удара…':state.turn===slot?'Ваш ход':'Ход: '+peerLabel());
+      const detail=leaving?'Ждём подтверждения выхода…':onlineError||online.transport.getError?.()||(ended?'Матч закрыт':winning?'Новая партия — через приглашение':sending?'Отправляем удар…':state.moving?'Удар выполняется…':onlineBusy()?'Синхронизация удара…':state.turn===slot?'Ваш ход':'Ход: '+peerLabel());
       if(netNote.textContent!==detail)netNote.textContent=detail;
     }
     strike.disabled=!canAim();
@@ -31850,6 +32222,7 @@ function openBafiaBilliards(app, online = null) {
   }
   function ask(kind) {
     if(!shown)return;
+    if(leaving){if(leaveWait.delayed()) minimized(true);return;}
     request=kind;confirm.hidden=false;
     confirmTitle.textContent=kind==='close'?'Закрыть бильярд?':'Начать партию заново?';
     confirmBody.textContent=online?'Вы покинете онлайн-партию. Соперник увидит, что матч завершён.':'Текущий счёт и положение шаров будут сброшены.';
@@ -31869,12 +32242,13 @@ function openBafiaBilliards(app, online = null) {
     if(request==='close'){
       const m=onlineMatch();
       if(online&&m&&m.status!=='closed'){
+        leaveWait.start();
         leaving=true;accept.disabled=true;cancel.disabled=true;confirmBody.textContent='Завершаем матч…';update();
         try{const next=await online.transport.leave(m.id);if(!disposed)sync(next);}
-        catch(error){if(!disposed){confirmBody.textContent=String(error?.message||error||'Не удалось завершить матч');leaving=false;accept.disabled=false;cancel.disabled=false;update();}return;}
+        catch(error){if(!disposed){leaveWait.clear();if(!shown)onlineError=String(error?.message||error);confirmBody.textContent=String(error?.message||error||'Не удалось завершить матч');leaving=false;accept.disabled=false;cancel.disabled=false;update();}return;}
         leaving=false;
       }
-      dispose(true);return;
+      dispose(shown);return;
     }
     if(request==='restart'&&!online){
       if(frame)cancelAnimationFrame(frame);frame=0;last=0;
@@ -31940,6 +32314,7 @@ function openBafiaBilliards(app, online = null) {
   function dispose(restore) {
     if(disposed)return;
     disposed=true;shown=false;
+    leaveWait.clear();
     if(frame)cancelAnimationFrame(frame);frame=0;
     observer?.disconnect();window.removeEventListener('resize',resizeWindow);
     document.removeEventListener('keydown',keydown,true);
@@ -32104,6 +32479,13 @@ function openBafiaDarts(app, online = null) {
   if(origin!==location.origin)return;
   iframe.src=url.href;
   const pill=document.createElement('button');pill.type='button';pill.className='bfd-pill';pill.textContent=online?'◆ Дартс · Онлайн':'◆ Дартс';pill.hidden=true;
+  function showPendingExit() {
+    // Release the disabled confirmation controls inside the darts iframe.
+    post('error',{message:'Ждём подтверждения выхода…'});
+    if(shown) minimize(true);
+    else snapshot();
+  }
+  const leaveWait = watchBafiaLeave(pill, showPendingExit);
   overlay.appendChild(iframe);ui.append(css,overlay,pill);
   function anchor(){
     if(disposed||!host.isConnected)return;
@@ -32138,6 +32520,7 @@ function openBafiaDarts(app, online = null) {
     if(next.match?.id!==matchId||next.match.game!=='darts'){dispose(false);return;}
     if(current()&&next.match.rev<current().rev)return;
     view=next;connected=true;
+    if(leaving && next.match.status==='closed'){dispose(shown);return;}
     // Name-cache and UI refreshes can repeat the exact same server sample.
     // Never rewind the clock or resurrect a completed throw.
     if(Number.isFinite(next.serverNow)&&next.serverNow>serverSample){serverSample=next.serverNow;sampledAt=performance.now();}
@@ -32163,6 +32546,7 @@ function openBafiaDarts(app, online = null) {
   }
   function dispose(restore=false){
     if(disposed)return;disposed=true;shown=false;
+    leaveWait.clear();
     observer?.disconnect();window.removeEventListener('resize',anchor);window.visualViewport?.removeEventListener('resize',anchor);window.visualViewport?.removeEventListener('scroll',anchor);window.removeEventListener('message',onMessage);
     app.closeSignal?.removeEventListener('abort',onAppClose);screenHandle?.remove();clearInterval(timer);ui.remove();
     if(games[mode]===session)delete games[mode];
@@ -32179,11 +32563,12 @@ function openBafiaDarts(app, online = null) {
     finally{sending=false;if(!disposed)snapshot();}
   }
   async function close(){
-    if(disposed||!shown||leaving)return;
+    if(disposed||!shown)return;
+    if(leaving){if(leaveWait.delayed()) showPendingExit();return;}
     if(!online||current()?.status==='closed'){dispose(true);return;}
-    leaving=true;snapshot();
-    try{await online.transport.leave(matchId);dispose(true);}
-    catch(error){if(!disposed){leaving=false;post('error',{message:String(error?.message||'Не удалось завершить матч.')});snapshot();}}
+    leaving=true;leaveWait.start();snapshot();
+    try{await online.transport.leave(matchId);dispose(shown);}
+    catch(error){if(!disposed){leaveWait.clear();leaving=false;post('error',{message:String(error?.message||'Не удалось завершить матч.')});snapshot();}}
   }
   function onMessage(event){
     if(disposed||event.origin!==origin||event.source!==iframe.contentWindow||event.data?.channel!=='bafia-darts-v1')return;
@@ -32257,6 +32642,10 @@ function openBafiaMatch3(app, online = null) {
   if(origin!==location.origin)return;
   iframe.src=url.href;
   const pill=document.createElement('button');pill.type='button';pill.className='bfm3-pill';pill.textContent=online?'◆ Три в ряд · Онлайн':'◆ Три в ряд';pill.hidden=true;
+  const leaveWait = watchBafiaLeave(pill, () => {
+    if(shown) minimize(true);
+    else snapshot();
+  });
   const nativeMin=document.createElement('button');nativeMin.type='button';nativeMin.className='bfm3-native-min';nativeMin.textContent='−';nativeMin.setAttribute('aria-label','Свернуть');nativeMin.hidden=true;
   overlay.appendChild(iframe);if(iosPortal)overlay.appendChild(nativeMin);ui.append(css,overlay,pill);
   // Keep the minimize tap in the unzoomed parent document, not inside the embedded game.
@@ -32312,6 +32701,7 @@ function openBafiaMatch3(app, online = null) {
     if(next.match?.id!==matchId||next.match.game!=='match3'){dispose(false);return;}
     if(current()&&next.match.rev<current().rev)return;
     view=next;connected=online.transport.canInvite!==false;
+    if(leaving && next.match.status==='closed'){dispose(shown);return;}
     // Name-cache and UI refreshes can repeat the exact same server sample.
     // Never rewind the clock or resurrect a completed throw.
     if(Number.isFinite(next.serverNow)&&next.serverNow>serverSample){serverSample=next.serverNow;sampledAt=performance.now();}
@@ -32339,6 +32729,7 @@ function openBafiaMatch3(app, online = null) {
   }
   function dispose(restore=false){
     if(disposed)return;disposed=true;shown=false;
+    leaveWait.clear();
     observer?.disconnect();window.removeEventListener('resize',anchor);window.visualViewport?.removeEventListener('resize',anchor);window.visualViewport?.removeEventListener('scroll',anchor);window.removeEventListener('message',onMessage);
     app.closeSignal?.removeEventListener('abort',onAppClose);screenHandle?.remove();clearInterval(timer);ui.remove();
     if(games[mode]===session)delete games[mode];
@@ -32357,11 +32748,12 @@ function openBafiaMatch3(app, online = null) {
     finally{sending=false;if(!disposed)snapshot();}
   }
   async function close(){
-    if(disposed||!shown||leaving)return;
+    if(disposed||!shown)return;
+    if(leaving){if(leaveWait.delayed()) minimize(true);return;}
     if(!online||current()?.status==='closed'){dispose(true);return;}
-    leaving=true;snapshot();
-    try{await online.transport.leave(matchId);dispose(true);}
-    catch(error){if(!disposed){leaving=false;post('error',{message:String(error?.message||'Не удалось завершить матч.')});snapshot();}}
+    leaving=true;leaveWait.start();snapshot();
+    try{await online.transport.leave(matchId);dispose(shown);}
+    catch(error){if(!disposed){leaveWait.clear();leaving=false;post('error',{message:String(error?.message||'Не удалось завершить матч.')});snapshot();}}
   }
   function onMessage(event){
     if(disposed||event.origin!==origin||event.source!==iframe.contentWindow||event.data?.channel!=='bafia-match3-v1')return;
@@ -32435,6 +32827,10 @@ function openBafiaBowling(app, online = null) {
   if(origin!==location.origin)return;
   iframe.src=url.href;
   const pill=document.createElement('button');pill.type='button';pill.className='bfbw-pill';pill.textContent=online?'◆ Боулинг · Онлайн':'◆ Боулинг';pill.hidden=true;
+  const leaveWait = watchBafiaLeave(pill, () => {
+    if(shown) minimize(true);
+    else snapshot();
+  });
   const nativeMin=document.createElement('button');nativeMin.type='button';nativeMin.className='bfbw-native-min';nativeMin.textContent='−';nativeMin.setAttribute('aria-label','Свернуть');nativeMin.hidden=true;
   overlay.appendChild(iframe);if(iosPortal)overlay.appendChild(nativeMin);ui.append(css,overlay,pill);
   // Keep the minimize tap in the unzoomed parent document, not inside the embedded game.
@@ -32490,6 +32886,7 @@ function openBafiaBowling(app, online = null) {
     if(next.match?.id!==matchId||next.match.game!=='bowling'){dispose(false);return;}
     if(current()&&next.match.rev<current().rev)return;
     view=next;connected=online.transport.canInvite!==false;
+    if(leaving && next.match.status==='closed'){dispose(shown);return;}
     // Name-cache and UI refreshes can repeat the exact same server sample.
     // Never rewind the clock or resurrect a completed throw.
     if(Number.isFinite(next.serverNow)&&next.serverNow>serverSample){serverSample=next.serverNow;sampledAt=performance.now();}
@@ -32517,6 +32914,7 @@ function openBafiaBowling(app, online = null) {
   }
   function dispose(restore=false){
     if(disposed)return;disposed=true;shown=false;
+    leaveWait.clear();
     observer?.disconnect();window.removeEventListener('resize',anchor);window.visualViewport?.removeEventListener('resize',anchor);window.visualViewport?.removeEventListener('scroll',anchor);window.removeEventListener('message',onMessage);
     app.closeSignal?.removeEventListener('abort',onAppClose);screenHandle?.remove();clearInterval(timer);ui.remove();
     if(games[mode]===session)delete games[mode];
@@ -32533,11 +32931,12 @@ function openBafiaBowling(app, online = null) {
     finally{sending=false;if(!disposed)snapshot();}
   }
   async function close(){
-    if(disposed||!shown||leaving)return;
+    if(disposed||!shown)return;
+    if(leaving){if(leaveWait.delayed()) minimize(true);return;}
     if(!online||current()?.status==='closed'){dispose(true);return;}
-    leaving=true;snapshot();
-    try{await online.transport.leave(matchId);dispose(true);}
-    catch(error){if(!disposed){leaving=false;post('error',{message:String(error?.message||'Не удалось завершить матч.')});snapshot();}}
+    leaving=true;leaveWait.start();snapshot();
+    try{await online.transport.leave(matchId);dispose(shown);}
+    catch(error){if(!disposed){leaveWait.clear();leaving=false;post('error',{message:String(error?.message||'Не удалось завершить матч.')});snapshot();}}
   }
   function onMessage(event){
     if(disposed||event.origin!==origin||event.source!==iframe.contentWindow||event.data?.channel!=='bafia-bowling-v1')return;
@@ -32624,6 +33023,10 @@ function openBafiaGuess(app, online = null) {
   if(origin!==location.origin)return;
   iframe.src=url.href;
   const pill=document.createElement('button');pill.type='button';pill.className='bfgu-pill';pill.textContent=online?'◆ Угадай, кого загадал? · Онлайн':'◆ Угадай, кого загадал?';pill.hidden=true;
+  const leaveWait = watchBafiaLeave(pill, () => {
+    if(shown) minimize(true);
+    else snapshot();
+  });
   const nativeMin=document.createElement('button');nativeMin.type='button';nativeMin.className='bfgu-native-min';nativeMin.textContent='−';nativeMin.setAttribute('aria-label','Свернуть');nativeMin.hidden=true;
   overlay.appendChild(iframe);if(iosPortal)overlay.appendChild(nativeMin);ui.append(css,overlay,pill);
   // Keep the minimize tap in the unzoomed parent document, not inside the embedded game.
@@ -32679,6 +33082,7 @@ function openBafiaGuess(app, online = null) {
     if(next.match?.id!==matchId||next.match.game!=='guess'){dispose(false);return;}
     if(current()&&next.match.rev<current().rev)return;
     view=next;connected=online.transport.canInvite!==false;
+    if(leaving && next.match.status==='closed'){dispose(shown);return;}
     // Name-cache and UI refreshes can repeat the exact same server sample.
     // Never rewind the clock or resurrect a completed throw.
     if(Number.isFinite(next.serverNow)&&next.serverNow>serverSample){serverSample=next.serverNow;sampledAt=performance.now();}
@@ -32706,6 +33110,7 @@ function openBafiaGuess(app, online = null) {
   }
   function dispose(restore=false){
     if(disposed)return;disposed=true;shown=false;
+    leaveWait.clear();
     observer?.disconnect();window.removeEventListener('resize',anchor);window.visualViewport?.removeEventListener('resize',anchor);window.visualViewport?.removeEventListener('scroll',anchor);window.removeEventListener('message',onMessage);
     app.closeSignal?.removeEventListener('abort',onAppClose);screenHandle?.remove();clearInterval(timer);ui.remove();
     if(games[mode]===session)delete games[mode];
@@ -32722,12 +33127,13 @@ function openBafiaGuess(app, online = null) {
     finally{sending=false;if(!disposed)snapshot();}
   }
   async function close(){
-    if(disposed||!shown||leaving)return;
+    if(disposed||!shown)return;
+    if(leaving){if(leaveWait.delayed()) minimize(true);return;}
     if(online&&current()?.status==='finished'){dismissBafiaGuessResult(app,matchId,view.slot);dispose(true);return;}
     if(!online||current()?.status==='closed'){dispose(true);return;}
-    leaving=true;snapshot();
-    try{await online.transport.leave(matchId);dispose(true);}
-    catch(error){if(!disposed){leaving=false;post('error',{message:String(error?.message||'Не удалось завершить матч.')});snapshot();}}
+    leaving=true;leaveWait.start();snapshot();
+    try{await online.transport.leave(matchId);dispose(shown);}
+    catch(error){if(!disposed){leaveWait.clear();leaving=false;post('error',{message:String(error?.message||'Не удалось завершить матч.')});snapshot();}}
   }
   function onMessage(event){
     if(disposed||event.origin!==origin||event.source!==iframe.contentWindow||event.data?.channel!=='bafia-guess-v1')return;
@@ -33204,6 +33610,7 @@ function openProfilePhotoViewer(avatar, avatarIdentity, displayName, themeHost, 
   img.className = "bafia-photo-full";
   img.alt = "Фото профиля";
   img.dataset.bafiaAvatarId = avatarIdentity;
+  img.dataset.bafiaAvatarPhoto = avatar.dataset.bafiaAvatarPhoto ?? '';
   Object.assign(img.style, { display: "block", width: "100%", height: "100%", maxWidth: "100%", maxHeight: "100%", objectFit: "contain", visibility: "hidden", userSelect: "none" });
   img.draggable = false;
   img.hidden = true;
@@ -34147,6 +34554,7 @@ async function readPlayerProfile(server    , K    , target       , account      
     const avatarIdentity = String(
       profile.playerObjectId ?? profile.objectId ?? ""
     );
+    avatar.dataset.bafiaAvatarPhoto = String(pud[PacketDataKeys_default.PHOTO] ?? pud.photo ?? '').trim();
     avatar.dataset.bafiaAvatarId = avatarIdentity;
     applyPhotoBorder(
       avatar,
@@ -34844,6 +35252,23 @@ box.content.appendChild(div2);
             else saved.element.style.removeProperty('height');
           }
         }
+
+
+  dismissKeyboardForOrientation() {
+    if(!this.element.isConnected || this.screenDestroyed)return;
+    if(document.activeElement===this.input)this.input.blur();
+  }
+
+
+  prepareOrientationLayout() {
+    if(!this.element.isConnected || this.screenDestroyed || document.activeElement===this.input)return;
+    this.restoreGlobalViewportHost();
+    this.element.style.transform='none';
+    this.element.style.height='100%';
+    this.element.style.maxHeight='100%';
+    void this.element.offsetHeight;
+  }
+
       
                 normalizeGlobalViewportHost() {
           if(!isIOS()||!this.element.isConnected||
@@ -35608,26 +36033,26 @@ box.content.appendChild(div2);
             return offsetTop + height;
           };
       
-          let closedVisibleBottom =
-            readVisibleBottom();
-      
+                    let closedVisibleBottom = readVisibleBottom();
+          let closedViewportWidth = window.innerWidth;
           const refreshClosedBaseline = () => {
-            if(keyboardFocused)
-              return;
-      
-            const value =
-              readVisibleBottom();
-      
-            if(
-              Number.isFinite(value) &&
-              value > 300
-            ) {
-              closedVisibleBottom =
-                value;
+            if(keyboardFocused || document.activeElement===this.input)return;
+            const value=readVisibleBottom();
+            if(!Number.isFinite(value) || value<=300)return;
+            if(isMobile() && viewport) {
+              // While iOS is still dismissing the previous keyboard, its
+              // reduced VisualViewport must not become the new closed baseline.
+              if(Math.abs(Number(viewport.offsetTop)||0)>1 || Math.abs(window.scrollY||0)>1 ||
+                Math.abs(document.scrollingElement?.scrollTop||0)>1)return;
+              const width=window.innerWidth;
+              const rotated=Math.abs(width-closedViewportWidth)>20;
+              if(value<window.innerHeight-48 || (!rotated && value<closedVisibleBottom-48))return;
+              closedViewportWidth=width;
             }
+            closedVisibleBottom=value;
           };
-      
-          const startKeyboardOpenTransition =
+
+const startKeyboardOpenTransition =
             () => {
               if(isStandaloneMode)
                 return;
@@ -35904,8 +36329,7 @@ box.content.appendChild(div2);
           };
       
           const onViewportChange = () => {
-            if(!keyboardFocused)
-              return;
+            if(!keyboardFocused){refreshClosedBaseline();return;}
       
             /*
               If this is Safari's caret pan, restore origin and keep the already
@@ -36900,6 +37324,7 @@ if(photoBorder?.['1']) {
 
           avatarWrap.appendChild(avatar);
 
+          avatar.dataset.bafiaAvatarPhoto = String(user[PacketDataKeys_default.PHOTO] ?? user.photo ?? '').trim();
           const photo =
             user[PacketDataKeys_default.PHOTO];
 
@@ -36928,7 +37353,7 @@ if(photoBorder?.['1']) {
           const loadRealAvatar = () => {
             getAvatarImg(
               avatarUser,
-              { foreground: true }
+              { foreground: true, target: avatar }
             )
               .then(src => {
                 if(src)
@@ -38414,6 +38839,7 @@ function mountNicknameChange(
                 avatar.style.borderRadius = "50%";
                 avatar.style.background = "#777";
                 avatar.style.boxSizing = "border-box";
+                avatar.dataset.bafiaAvatarPhoto = String(user[PacketDataKeys_default.PHOTO] ?? user.photo ?? '').trim();
                 avatar.dataset.bafiaAvatarId = String(
                   user[PacketDataKeys_default.PLAYER_OBJECT_ID] ?? user[PacketDataKeys_default.OBJECT_ID] ?? ""
                 );
@@ -38438,7 +38864,7 @@ function mountNicknameChange(
                     [PacketDataKeys_default.OBJECT_ID]: user[PacketDataKeys_default.OBJECT_ID],
                     [PacketDataKeys_default.PHOTO]: user[PacketDataKeys_default.PHOTO]
                   },
-                  { foreground: true }
+                  { foreground: true, target: avatar }
                 ).then((src) => {
                   if (src)
                     avatar.src = src;
@@ -46572,6 +46998,7 @@ ${getLogs().join("\n")}
         components = [];
         #isInitialized = false;
         #orientationRepairTimers = [];
+  #orientationViewportWidth = window.innerWidth;
         /*
             Private-message notification foundation.
         
@@ -46653,10 +47080,13 @@ ${getLogs().join("\n")}
               }, 100);
             }
           },
-          orientationChange: () => {
-            if (!isMobile())
-              return;
-            this.#scheduleOrientationRepair();
+          orientationChange: (event) => {
+      if(!isMobile())return;
+      const widthChanged=Math.abs(window.innerWidth-this.#orientationViewportWidth)>20;
+      if(isIOS() && (event?.type==='orientationchange' || widthChanged))
+        this.screen?.dismissKeyboardForOrientation?.();
+      this.#orientationViewportWidth=window.innerWidth;
+      this.#scheduleOrientationRepair();
           }
         };
         constructor() {
@@ -47048,10 +47478,37 @@ async closeConfirmedPrivateNotifications(reads) {
             );
           }
         }
+repairOrientationWindow() {
+        const active = document.activeElement;
+        if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement || active instanceof HTMLElement && active.isContentEditable) return;
+        const screen = this.screen;
+        screen?.prepareOrientationLayout?.();
+        const frame = this.element.closest('.win');
+        const host = frame?.parentElement;
+        if (!isMobile() || !this.win?.isAlive || !this.win.isMaximum || this.win.hasTitleBar || !(frame instanceof HTMLElement) || !(host instanceof HTMLElement) || host.parentElement !== document.body || getComputedStyle(frame).position !== 'absolute') return;
+        const scale = Number.parseFloat(getComputedStyle(document.body).zoom || '1');
+        if (!Number.isFinite(scale) || scale < .25 || scale > 4 || window.innerWidth < 100 || window.innerHeight < 100) return;
+        const w = window.innerWidth / scale, h = window.innerHeight / scale;
+        const transition = frame.style.transition;
+        frame.style.transition = 'none';
+        try {
+            if (Math.abs(this.win.width - w) > .5) this.win.width = w;
+            if (Math.abs(this.win.height - h) > .5) this.win.height = h;
+            if (Math.abs(host.getBoundingClientRect().height - window.innerHeight) > 2) host.style.height = h + 'px';
+            void frame.offsetHeight;
+        } finally{
+            frame.style.transition = transition;
+        }
+    }
+
         #repairOrientationLayout() {
           if (!this.isAlive || !this.element) {
             return;
           }
+          const active=document.activeElement;
+    if(isIOS() && (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement ||
+      (active instanceof HTMLElement && active.isContentEditable)))return;
+    this.repairOrientationWindow();
           const zoom = this.settings.data.window.zoom;
           this.element.style.zoom = "";
           void this.element.offsetHeight;
@@ -47111,6 +47568,16 @@ async closeConfirmedPrivateNotifications(reads) {
             this.#windowEvents.orientationChange,
             true
           );
+    // Some iOS rotations settle the viewport after orientationchange.
+    window.matchMedia('(orientation: portrait)').addEventListener?.('change',()=>{
+      const active=document.activeElement;
+      if(active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement ||
+        (active instanceof HTMLElement && active.isContentEditable)){
+        if(!isIOS() || Math.abs(window.innerWidth-this.#orientationViewportWidth)<=20)return;
+      }
+      this.#windowEvents.orientationChange();
+    },{signal:this.#hostEvents.signal});
+
           this.on("wheel", (e) => {
             if (isMacOS() ? e.metaKey : e.ctrlKey) {
               let zoom = parseFloat(this.element.style.zoom), oldZoom = zoom;

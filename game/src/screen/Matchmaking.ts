@@ -293,6 +293,7 @@ export default class Matchmaking extends Screen {
           avatar.style.background = '#777';
           avatar.style.boxSizing = 'border-box';
 
+          avatar.dataset.bafiaAvatarPhoto = String(user[PacketDataKeys.PHOTO] ?? user.photo ?? '').trim();
           avatar.dataset.bafiaAvatarId =
             String(
               user[
@@ -335,7 +336,7 @@ export default class Matchmaking extends Screen {
               [PacketDataKeys.PHOTO]:
                 user[PacketDataKeys.PHOTO]
             },
-            { foreground: true }
+            { foreground: true, target: avatar }
           )
             .then(src => {
               if(src)

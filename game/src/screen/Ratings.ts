@@ -503,6 +503,7 @@ if(photoBorder?.['1']) {
 
           avatarWrap.appendChild(avatar);
 
+          avatar.dataset.bafiaAvatarPhoto = String(user[PacketDataKeys.PHOTO] ?? user.photo ?? '').trim();
           const photo =
             user[PacketDataKeys.PHOTO];
 
@@ -531,7 +532,7 @@ if(photoBorder?.['1']) {
           const loadRealAvatar = () => {
             getAvatarImg(
               avatarUser,
-              { foreground: true }
+              { foreground: true, target: avatar }
             )
               .then(src => {
                 if(src)

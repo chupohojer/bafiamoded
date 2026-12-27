@@ -65,6 +65,7 @@ class App extends Events<AppEvents> {
   #isInitialized = false;
 
   #orientationRepairTimers: number[] = [];
+  #orientationViewportWidth = window.innerWidth;
 
   /*
     Private-message notification foundation.
@@ -158,10 +159,12 @@ class App extends Events<AppEvents> {
       }
     },
 
-    orientationChange: () => {
-      if(!isMobile())
-        return;
-
+    orientationChange: (event?: Event) => {
+      if(!isMobile())return;
+      const widthChanged=Math.abs(window.innerWidth-this.#orientationViewportWidth)>20;
+      if(isIOS() && (event?.type==='orientationchange' || widthChanged))
+        (this.screen as Screen & {dismissKeyboardForOrientation?:()=>void})?.dismissKeyboardForOrientation?.();
+      this.#orientationViewportWidth=window.innerWidth;
       this.#scheduleOrientationRepair();
     },
   };
@@ -773,6 +776,34 @@ class App extends Events<AppEvents> {
     }
   }
 
+  private repairOrientationWindow() {
+    const active=document.activeElement;
+    if(active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement ||
+      (active instanceof HTMLElement && active.isContentEditable)) return;
+    const screen = this.screen as Screen & {prepareOrientationLayout?:()=>void};
+    screen?.prepareOrientationLayout?.();
+
+    // The launcher starts with an explicit height. Its resize event can arrive
+    // before iOS reports the final orientation, leaving the whole window clipped.
+    const frame=this.element.closest('.win');
+    const host=frame?.parentElement;
+    if(!isMobile() || !this.win?.isAlive || !this.win.isMaximum || this.win.hasTitleBar ||
+      !(frame instanceof HTMLElement) || !(host instanceof HTMLElement) || host.parentElement!==document.body ||
+      getComputedStyle(frame).position!=='absolute') return;
+    const scale=Number.parseFloat(getComputedStyle(document.body).zoom||'1');
+    if(!Number.isFinite(scale) || scale<.25 || scale>4 || window.innerWidth<100 || window.innerHeight<100) return;
+    const w=window.innerWidth/scale,h=window.innerHeight/scale;
+    const transition=frame.style.transition;
+    frame.style.transition='none';
+    try {
+      if(Math.abs(this.win.width-w)>.5)this.win.width=w;
+      if(Math.abs(this.win.height-h)>.5)this.win.height=h;
+      if(Math.abs(host.getBoundingClientRect().height-window.innerHeight)>2)host.style.height=h+'px';
+      // Rebuild the compositor surface with the new layout dimensions now.
+      void frame.offsetHeight;
+    } finally {frame.style.transition=transition;}
+  }
+
   #repairOrientationLayout() {
     if(
       !this.isAlive ||
@@ -786,6 +817,11 @@ class App extends Events<AppEvents> {
       WebKit rebuild the zoomed layout box instead of reusing the stale
       landscape geometry.
     */
+    const active=document.activeElement;
+    if(isIOS() && (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement ||
+      (active instanceof HTMLElement && active.isContentEditable)))return;
+    this.repairOrientationWindow();
+
     const zoom =
       this.settings.data.window.zoom;
 
@@ -886,6 +922,16 @@ class App extends Events<AppEvents> {
       this.#windowEvents.orientationChange,
       true
     );
+
+    // Some iOS rotations settle the viewport after orientationchange.
+    window.matchMedia('(orientation: portrait)').addEventListener?.('change',()=>{
+      const active=document.activeElement;
+      if(active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement ||
+        (active instanceof HTMLElement && active.isContentEditable)){
+        if(!isIOS() || Math.abs(window.innerWidth-this.#orientationViewportWidth)<=20)return;
+      }
+      this.#windowEvents.orientationChange();
+    },{signal:this.#hostEvents.signal});
 
     this.on("wheel", (e) => {
       if(isMacOS() ? e.metaKey : e.ctrlKey) {

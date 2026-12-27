@@ -1,4 +1,4 @@
-import { isBafiaPoolBlocked, getBafiaPoolGame } from "./Billiards";
+import { isBafiaPoolBlocked, getBafiaPoolGame, watchBafiaLeave } from "./Billiards";
 
 const BafiaGuessSessions = new WeakMap();
 const BafiaGuessDismissed = new WeakMap();
@@ -59,6 +59,10 @@ export function openBafiaGuess(app, online = null) {
   if(origin!==location.origin)return;
   iframe.src=url.href;
   const pill=document.createElement('button');pill.type='button';pill.className='bfgu-pill';pill.textContent=online?'◆ Угадай, кого загадал? · Онлайн':'◆ Угадай, кого загадал?';pill.hidden=true;
+  const leaveWait = watchBafiaLeave(pill, () => {
+    if(shown) minimize(true);
+    else snapshot();
+  });
   const nativeMin=document.createElement('button');nativeMin.type='button';nativeMin.className='bfgu-native-min';nativeMin.textContent='−';nativeMin.setAttribute('aria-label','Свернуть');nativeMin.hidden=true;
   overlay.appendChild(iframe);if(iosPortal)overlay.appendChild(nativeMin);ui.append(css,overlay,pill);
   // Keep the minimize tap in the unzoomed parent document, not inside the embedded game.
@@ -114,6 +118,7 @@ export function openBafiaGuess(app, online = null) {
     if(next.match?.id!==matchId||next.match.game!=='guess'){dispose(false);return;}
     if(current()&&next.match.rev<current().rev)return;
     view=next;connected=online.transport.canInvite!==false;
+    if(leaving && next.match.status==='closed'){dispose(shown);return;}
     // Name-cache and UI refreshes can repeat the exact same server sample.
     // Never rewind the clock or resurrect a completed throw.
     if(Number.isFinite(next.serverNow)&&next.serverNow>serverSample){serverSample=next.serverNow;sampledAt=performance.now();}
@@ -141,6 +146,7 @@ export function openBafiaGuess(app, online = null) {
   }
   function dispose(restore=false){
     if(disposed)return;disposed=true;shown=false;
+    leaveWait.clear();
     observer?.disconnect();window.removeEventListener('resize',anchor);window.visualViewport?.removeEventListener('resize',anchor);window.visualViewport?.removeEventListener('scroll',anchor);window.removeEventListener('message',onMessage);
     app.closeSignal?.removeEventListener('abort',onAppClose);screenHandle?.remove();clearInterval(timer);ui.remove();
     if(games[mode]===session)delete games[mode];
@@ -157,12 +163,13 @@ export function openBafiaGuess(app, online = null) {
     finally{sending=false;if(!disposed)snapshot();}
   }
   async function close(){
-    if(disposed||!shown||leaving)return;
+    if(disposed||!shown)return;
+    if(leaving){if(leaveWait.delayed()) minimize(true);return;}
     if(online&&current()?.status==='finished'){dismissBafiaGuessResult(app,matchId,view.slot);dispose(true);return;}
     if(!online||current()?.status==='closed'){dispose(true);return;}
-    leaving=true;snapshot();
-    try{await online.transport.leave(matchId);dispose(true);}
-    catch(error){if(!disposed){leaving=false;post('error',{message:String(error?.message||'Не удалось завершить матч.')});snapshot();}}
+    leaving=true;leaveWait.start();snapshot();
+    try{await online.transport.leave(matchId);dispose(shown);}
+    catch(error){if(!disposed){leaveWait.clear();leaving=false;post('error',{message:String(error?.message||'Не удалось завершить матч.')});snapshot();}}
   }
   function onMessage(event){
     if(disposed||event.origin!==origin||event.source!==iframe.contentWindow||event.data?.channel!=='bafia-guess-v1')return;

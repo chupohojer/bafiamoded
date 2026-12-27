@@ -3,167 +3,114 @@ import App from "../App";
 import { Role } from "../enums";
 import PacketDataKeys from "../../../core/src/PacketDataKeys";
 
-// Shared avatar loading: native browser scheduling for visible requests, bounded background retries.
-type QueuedImageRequest = {
-  url: string;
-  resolve: (value: string | null) => void;
+// Visible photos start immediately as before; only background retries are bounded.
+// URL and photo-version deduplication still applies to every caller.
+const MAX_BACKGROUND_REQUESTS = 8;
+const MAX_AVATAR_URLS = 256;
+const AVATAR_RETRY_DELAYS = [1000, 4000, 10000];
+const avatarRetryTimers = new Map<string, number>();
+const avatarRetryAttempts = new Map<string, number>();
+const avatarKeys = new Set<string>();
+type Demand = {priority:boolean; targets?:Set<HTMLImageElement>; url?:string; promise?:Promise<string>};
+type RequestEntry = {
+  url:string; priority:number; promise:Promise<string|null>;
+  resolve:(value:string|null)=>void; needed:(()=>boolean)[];
+  cancel?:()=>void;
 };
+const pendingAvatarPromises = new Map<string,Demand>();
+const pendingUrlPromises = new Map<string,RequestEntry>();
+const queues:RequestEntry[][] = [[],[],[]];
+let activeBackgroundRequests = 0;
+let watchingClose = false;
 
-let activeRequests = 0;
+function rememberAvatar(key:string, src:string) {
+  if(!App.isAlive) return;
+  avatarKeys.delete(key);
+  avatarKeys.add(key);
+  App.resources[key] = src;
+  if(avatarKeys.size > MAX_AVATAR_URLS) {
+    const oldest = avatarKeys.values().next().value!;
+    avatarKeys.delete(oldest);
+    delete App.resources[oldest];
+  }
+}
 
-const foregroundImageQueue: QueuedImageRequest[] = [];
-const imageQueue: QueuedImageRequest[] = [];
-
-const MAX_CONCURRENT_REQUESTS = 8;
-const IMAGE_TIMEOUT_MS = 3000;
-const PRIORITY_IMAGE_TIMEOUT_MS = 8000;
-
-const VISIBLE_IMAGE_TIMEOUT_MS = 8000;
-
-const pendingUrlPromises =
-  new Map<string, Promise<string | null>>();
-
-const pendingVisibleUrlPromises =
-  new Map<string, Promise<string | null>>();
-
-const pendingAvatarPromises =
-  new Map<string, Promise<string>>();
-
-/*
-  If a visible avatar temporarily fails, do not require the user to
-  reopen a profile. Retry quietly in the background and push the real
-  image into every duplicate <img> as soon as one attempt succeeds.
-*/
-const avatarRetryTimers =
-  new Map<string, number>();
-
-const avatarRetryAttempts =
-  new Map<string, number>();
-
-const AVATAR_RETRY_DELAYS =
-  [1000, 4000, 10000];
+function stopAvatars() {
+  for(const timer of avatarRetryTimers.values()) window.clearTimeout(timer);
+  avatarRetryTimers.clear();
+  avatarRetryAttempts.clear();
+  for(const queue of queues) queue.length = 0;
+  for(const request of pendingUrlPromises.values()) {
+    if(request.cancel) request.cancel();
+    else request.resolve(null);
+  }
+  pendingUrlPromises.clear();
+  pendingAvatarPromises.clear();
+  avatarKeys.clear();
+}
 
 function processQueue() {
-  while(
-    (
-      foregroundImageQueue.length > 0 ||
-      imageQueue.length > 0
-    ) &&
-    activeRequests < MAX_CONCURRENT_REQUESTS
-  ) {
-    const request =
-      foregroundImageQueue.shift() ??
-      imageQueue.shift();
-
-    if(!request)
-      return;
-
-    activeRequests++;
-
+  while(App.isAlive) {
+    const request = queues[2].shift() ?? queues[1].shift() ??
+      (activeBackgroundRequests < MAX_BACKGROUND_REQUESTS ? queues[0].shift() : undefined);
+    if(!request) return;
+    if(!request.needed.some(check => check())) {
+      pendingUrlPromises.delete(request.url);
+      request.resolve(null);
+      continue;
+    }
+    const background = request.priority===0;
+    if(background)activeBackgroundRequests++;
     const img = new Image();
-    let finished = false;
-
-    const finish = (
-      result: string | null
-    ) => {
-      if(finished) return;
-
-      finished = true;
-      window.clearTimeout(timeoutId);
-
-      img.onload = null;
-      img.onerror = null;
-
-      activeRequests--;
+    const finish = (result:string|null) => {
+      if(!request.cancel) return;
+      request.cancel = undefined;
+      window.clearTimeout(timer);
+      img.onload = img.onerror = null;
+      if(!result) img.removeAttribute?.('src');
+      if(background)activeBackgroundRequests--;
+      pendingUrlPromises.delete(request.url);
       request.resolve(result);
-
       processQueue();
     };
-
-    const timeoutId = window.setTimeout(
-      () => finish(null),
-      IMAGE_TIMEOUT_MS
-    );
-
-    img.onload = () =>
-      finish(request.url);
-
-    img.onerror = () =>
-      finish(null);
-
+    request.cancel = () => finish(null);
+    const timer = window.setTimeout(request.cancel, request.priority ? 8000 : 3000);
+    img.onload = () => finish(request.url);
+    img.onerror = request.cancel;
     img.src = request.url;
   }
 }
 
-function loadImageWithQueue(
-  url: string,
-  foreground = false
-): Promise<string | null> {
-  const visible = pendingVisibleUrlPromises.get(url);
-  if(visible) return visible;
-  const existing =
-    pendingUrlPromises.get(url);
+function promoteAvatar(url:string, priority:number) {
+  const entry = pendingUrlPromises.get(url);
+  if(!entry || entry.cancel || priority <= entry.priority) return;
+  const queue = queues[entry.priority];
+  const index = queue.indexOf(entry);
+  if(index === -1) return;
+  queue.splice(index,1);
+  entry.priority = priority;
+  queues[priority].push(entry);
+  processQueue();
+}
 
-  if(existing) {
-    /*
-      If the same URL was previously waiting as background work and has
-      just become visible, promote that queued request instead of making
-      the visible row wait behind background retries.
-    */
-    if(foreground) {
-      const queuedIndex =
-        imageQueue.findIndex(
-          request =>
-            request.url === url
-        );
-
-      if(queuedIndex >= 0) {
-        const [request] =
-          imageQueue.splice(
-            queuedIndex,
-            1
-          );
-
-        foregroundImageQueue.push(
-          request
-        );
-
-        processQueue();
-      }
-    }
-
-    return existing;
+function loadImageWithQueue(url:string, priority:number, needed:()=>boolean):Promise<string|null> {
+  if(!App.isAlive) return Promise.resolve(null);
+  if(!watchingClose) {
+    watchingClose = true;
+    App.closeSignal.addEventListener('abort', stopAvatars, {once:true});
   }
-
-  const promise =
-    new Promise<string | null>(
-      resolve => {
-        const request = {
-          url,
-          resolve
-        };
-
-        if(foreground) {
-          foregroundImageQueue.push(
-            request
-          );
-        } else {
-          imageQueue.push(
-            request
-          );
-        }
-
-        processQueue();
-      }
-    ).finally(() => {
-      pendingUrlPromises.delete(url);
-    });
-
-  pendingUrlPromises.set(
-    url,
-    promise
-  );
-
+  const existing = pendingUrlPromises.get(url);
+  if(existing) {
+    if(!existing.cancel) existing.needed.push(needed);
+    promoteAvatar(url, priority);
+    return existing.promise;
+  }
+  let resolve!: (value:string|null)=>void;
+  const promise = new Promise<string|null>(done => { resolve = done; });
+  const entry = {url,priority,promise,resolve,needed:[needed]};
+  pendingUrlPromises.set(url,entry);
+  queues[priority].push(entry);
+  processQueue();
   return promise;
 }
 
@@ -180,47 +127,26 @@ function normalizeValue(
   return String(value).trim();
 }
 
-/*
-  When the same player's avatar appears in several places at once
-  (for example: a Ratings row behind an opened ProfileInfo dialog),
-  update every visible copy as soon as ANY request gets the real image.
-*/
-function syncAvatarElements(
-  identity: string,
-  src: string,
-  photo: string
-) {
-  if(
-    !identity ||
-    !src ||
-    typeof document === "undefined"
-  ) {
-    return;
-  }
+function avatarSelector(identity:string, photo:string) {
+  return 'img[data-bafia-avatar-id="'+CSS.escape(identity)+'"][data-bafia-avatar-photo="'+CSS.escape(photo)+'"]';
+}
 
-  const images =
-    document.querySelectorAll<HTMLImageElement>(
-      "img[data-bafia-avatar-id]"
-    );
-
-  images.forEach(img => {
-    if(
-      img.dataset.bafiaAvatarId === identity &&
-      (img.dataset.bafiaAvatarPhoto === undefined || img.dataset.bafiaAvatarPhoto === photo) &&
-      img.src !== src
-    ) {
-      img.src = src;
-    }
+function syncAvatarElements(identity:string, src:string, photo:string) {
+  if(!identity || !src || !App.isAlive) return;
+  document.querySelectorAll<HTMLImageElement>(avatarSelector(identity,photo)).forEach(img => {
+    if(img.src !== src) img.src = src;
   });
 }
 
 function scheduleAvatarRetry(identity: string, cacheKey: string, candidates: string[], photo: string) {
-  if(!identity || !candidates.length || App.resources[cacheKey] || avatarRetryTimers.has(cacheKey)) return;
+  if(!App.isAlive || !identity || !candidates.length || App.resources[cacheKey] || avatarRetryTimers.has(cacheKey)) return;
   const attempt = avatarRetryAttempts.get(cacheKey) ?? 0;
-  if(attempt >= AVATAR_RETRY_DELAYS.length) return;
-  const visible = () => Array.from(document.querySelectorAll<HTMLImageElement>('img[data-bafia-avatar-id]')).some(img =>
-    img.dataset.bafiaAvatarId === identity &&
-    (img.dataset.bafiaAvatarPhoto === undefined || img.dataset.bafiaAvatarPhoto === photo));
+  if(attempt >= AVATAR_RETRY_DELAYS.length) {
+    avatarRetryAttempts.delete(cacheKey);
+    return;
+  }
+  const selector = avatarSelector(identity,photo);
+  const visible = () => App.isAlive && !!document.querySelector(selector);
   const timer = window.setTimeout(async () => {
     let retry = false;
     try {
@@ -228,10 +154,11 @@ function scheduleAvatarRetry(identity: string, cacheKey: string, candidates: str
       avatarRetryAttempts.set(cacheKey, attempt + 1);
       for(const url of candidates) {
         if(!visible()) { avatarRetryAttempts.delete(cacheKey); return; }
-        const loaded = App.resources[cacheKey] || await loadImageWithQueue(url);
+        const loaded = App.resources[cacheKey] || await loadImageWithQueue(url, 0, visible);
         if(!loaded) continue;
         const accepted = App.resources[cacheKey] || loaded;
-        App.resources[cacheKey] = accepted;
+        if(!visible()) { avatarRetryAttempts.delete(cacheKey); return; }
+        rememberAvatar(cacheKey,accepted);
         syncAvatarElements(identity, accepted, photo);
         avatarRetryAttempts.delete(cacheKey);
         return;
@@ -271,101 +198,16 @@ function addCandidate(
 }
 
 export type AvatarLoadOptions = {
-  /*
-    Priority = explicit profile/dashboard request.
-    It bypasses all list queues and starts immediately.
-  */
   priority?: boolean;
-
-  /*
-    Foreground = visible/near-visible list row (legacy caller option).
-  */
   foreground?: boolean;
+  target?: HTMLImageElement;
 };
-
-function loadImageDirect(
-  url: string,
-  timeoutMs = 5000
-): Promise<string | null> {
-  return new Promise(resolve => {
-    const img = new Image();
-    let finished = false;
-
-    const finish = (
-      result: string | null
-    ) => {
-      if(finished) return;
-
-      finished = true;
-      window.clearTimeout(timeoutId);
-
-      img.onload = null;
-      img.onerror = null;
-
-      resolve(result);
-    };
-
-    const timeoutId =
-      window.setTimeout(
-        () => finish(null),
-        timeoutMs
-      );
-
-    img.onload = () =>
-      finish(url);
-
-    img.onerror = () =>
-      finish(null);
-
-    img.src = url;
-  });
-}
-
-/*
-  Shared immediate loader for avatars that are requested by a real screen.
-
-  The exact same URL is still deduplicated, so Dashboard/Profile/Room/Rating
-  cannot accidentally start duplicate preloads for one URL at the same time.
-*/
-function loadVisibleImage(
-  url: string,
-  timeoutMs: number
-): Promise<string | null> {
-  const background = pendingUrlPromises.get(url);
-  if(background) return loadImageWithQueue(url, true);
-  const existing =
-    pendingVisibleUrlPromises.get(url);
-
-  if(existing)
-    return existing;
-
-  const promise =
-    loadImageDirect(
-      url,
-      timeoutMs
-    ).finally(() => {
-      pendingVisibleUrlPromises.delete(
-        url
-      );
-    });
-
-  pendingVisibleUrlPromises.set(
-    url,
-    promise
-  );
-
-  return promise;
-}
-
-// Request one known URL at a time; the next valid form is tried only if it fails.
-function loadAvatarUrl(url: string, options: AvatarLoadOptions) {
-  return loadVisibleImage(url, options.priority ? PRIORITY_IMAGE_TIMEOUT_MS : VISIBLE_IMAGE_TIMEOUT_MS);
-}
 
 export async function getAvatarImg(
   user?: any,
   options: AvatarLoadOptions = {}
 ): Promise<string> {
+  if(!App.isAlive) return '';
   if(user == 'Бармен')
     return App.resources['barmanChat'];
 
@@ -436,24 +278,34 @@ export async function getAvatarImg(
       String(cached).startsWith("data:")
     )
   ) {
-    syncAvatarElements(
-      identity,
-      cached, photo
-    );
-
+    // The caller sets its own image. Cache hits must not scan the document.
+    if(avatarKeys.delete(cacheKey)) avatarKeys.add(cacheKey);
     return cached;
   }
 
   const pendingKey =
     `${identity}|${photo}`;
 
-  const existing =
-    pendingAvatarPromises.get(
-      pendingKey
-    );
+  const existing = pendingAvatarPromises.get(pendingKey);
+  if(existing) {
+    if(!options.target) existing.targets = undefined;
+    else existing.targets?.add(options.target);
+    if(options.priority) {
+      existing.priority = true;
+      if(existing.url) promoteAvatar(existing.url,2);
+    }
+    return existing.promise!;
+  }
 
-  // All visible requests already start immediately; share the same photo load.
-  if(existing) return existing;
+  const demand:Demand = {
+    priority:!!options.priority,
+    targets:options.target ? new Set([options.target]) : undefined
+  };
+  // A row may still be in a DocumentFragment on the first synchronous pass.
+  let initial = true;
+  const wanted = () => initial || !demand.targets || Array.from(demand.targets).some(img =>
+    img.isConnected && img.dataset.bafiaAvatarId === identity && img.dataset.bafiaAvatarPhoto === photo);
+  queueMicrotask(() => { initial = false; });
 
   const avatarPromise =
     (async () => {
@@ -529,8 +381,7 @@ export async function getAvatarImg(
         if(!loaded)
           return null;
 
-        App.resources[cacheKey] =
-          loaded;
+        rememberAvatar(cacheKey,loaded);
 
         const retryTimer =
           avatarRetryTimers.get(
@@ -560,11 +411,10 @@ export async function getAvatarImg(
       };
 
       for(let i = 0; i < candidates.length; i++) {
-        const loaded =
-          await loadAvatarUrl(
-            candidates[i],
-            options
-          );
+        demand.url = candidates[i];
+        const loaded = await loadImageWithQueue(demand.url, demand.priority ? 2 : 1, wanted);
+        if(!App.isAlive) return '';
+        if(!loaded && !wanted()) return '';
 
         const accepted =
           acceptLoadedAvatar(
@@ -647,7 +497,8 @@ export async function getAvatarImg(
       pendingAvatarPromises.delete(pendingKey);
     });
 
-  pendingAvatarPromises.set(pendingKey, avatarPromise);
+  demand.promise = avatarPromise;
+  pendingAvatarPromises.set(pendingKey, demand);
 
   return avatarPromise;
 }
@@ -656,14 +507,19 @@ export function bindChatAvatar(img: HTMLImageElement, user?: any) {
   if(user && typeof user === 'object') {
     const identity = normalizeValue(user[PacketDataKeys.PLAYER_OBJECT_ID] ?? user.playerObjectId ?? user.puo) ||
       normalizeValue(user[PacketDataKeys.OBJECT_ID] ?? user.objectId);
-    if(identity) img.dataset.bafiaAvatarId = identity;
+    img.dataset.bafiaAvatarId = identity;
     img.dataset.bafiaAvatarPhoto = normalizeValue(user[PacketDataKeys.PHOTO] ?? user.photo);
+  } else {
+    delete img.dataset.bafiaAvatarId;
+    delete img.dataset.bafiaAvatarPhoto;
   }
+  const id = img.dataset.bafiaAvatarId, photo = img.dataset.bafiaAvatarPhoto;
+  const current = () => App.isAlive && img.dataset.bafiaAvatarId === id && img.dataset.bafiaAvatarPhoto === photo;
   getDefaultAvatar().then(src => {
-    if(src && !img.getAttribute('src')) img.src = src;
+    if(current() && src && !img.getAttribute('src')) img.src = src;
   }).catch(() => {});
-  getAvatarImg(user).then(src => {
-    if(src) img.src = src;
+  getAvatarImg(user,{target:id ? img : undefined}).then(src => {
+    if(current() && src) img.src = src;
   }).catch(() => {});
 }
 

@@ -989,6 +989,7 @@ export default async function ProfileInfo(playerObjectId: string, force=false){
       ""
     );
 
+  avatar.dataset.bafiaAvatarPhoto = String(pud[PacketDataKeys.PHOTO] ?? pud.photo ?? '').trim();
   avatar.dataset.bafiaAvatarId =
     avatarIdentity;
 

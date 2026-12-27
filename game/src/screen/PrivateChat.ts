@@ -1,3 +1,4 @@
+import { keyboardFocusAnchor, keyboardDismissalGuard } from "../utils/KeyboardFocusAnchor";
 import { ChatWindow, ChatAuthors } from "../utils/ChatWindow";
 import { missingRoomSnapshotMessages } from "../utils/RoomStallWatch";
 import PacketDataKeys from "../../../core/src/PacketDataKeys";
@@ -28,6 +29,22 @@ export default class PrivateChat extends Screen {
       else saved.element.style.removeProperty('height');
     }
   }
+
+  prepareOrientationLayout() {
+    if(!this.element.isConnected || this.lifecycleClosed || document.activeElement===this.input)return;
+    this.restorePrivateViewportHost();
+    this.element.style.transform='none';
+    this.element.style.height='100%';
+    this.element.style.maxHeight='100%';
+    void this.element.offsetHeight;
+  }
+
+
+  dismissKeyboardForOrientation() {
+    if(!this.element.isConnected || this.lifecycleClosed)return;
+    if(document.activeElement===this.input)this.input.blur();
+  }
+
 
   private normalizePrivateViewportHost() {
     if(!isIOS()||!this.element.isConnected||
@@ -67,6 +84,7 @@ export default class PrivateChat extends Screen {
   }
 
   private initialTouchFocusCleanup?: () => void;
+  private settleTouchFocus?: () => void;
 
   private installInitialTouchFocus() {
     this.initialTouchFocusCleanup?.();
@@ -74,7 +92,11 @@ export default class PrivateChat extends Screen {
     if(!isIOS() || !field.isConnected ||
       !(window.matchMedia('(display-mode: standalone)').matches || (navigator as any).standalone === true))return;
 
+    const anchor=keyboardFocusAnchor(field,()=>true);
+    this.settleTouchFocus=anchor.settle;
     let tap: {id:number,x:number,y:number,time:number} | null = null;
+    const onEarlyFocus=()=>{ if(tap && performance.now()-tap.time<=450)anchor.prepare(); };
+    field.addEventListener('focus',onEarlyFocus,true);
     const onTouchStart = (event: TouchEvent) => {
       tap = null;
       if(event.target !== field || !event.isTrusted || event.touches.length !== 1 ||
@@ -104,9 +126,10 @@ export default class PrivateChat extends Screen {
       // Drafts and inserted mentions need the same protected focus as an empty field.
       // Selection gestures on an active field, long presses and failed focus stay native.
       try {
+        anchor.prepare();
         field.focus({preventScroll:true});
         if(document.activeElement === field)event.preventDefault();
-      } catch {}
+      } catch {} finally { if(document.activeElement!==field)anchor.reset(); }
     };
     const passive = {capture:true,passive:true};
     document.addEventListener('touchstart',onTouchStart,passive);
@@ -115,6 +138,9 @@ export default class PrivateChat extends Screen {
     document.addEventListener('touchend',onTouchEnd,{capture:true,passive:false});
 
     this.initialTouchFocusCleanup = () => {
+      field.removeEventListener('focus',onEarlyFocus,true);
+      anchor.dispose();
+      this.settleTouchFocus=undefined;
       tap = null;
       document.removeEventListener('touchstart',onTouchStart,true);
       document.removeEventListener('touchmove',onTouchMove,true);
@@ -1357,24 +1383,26 @@ export default class PrivateChat extends Screen {
       return offsetTop + height;
     };
 
-    let closedVisibleBottom =
-      readVisibleBottom();
+          let closedVisibleBottom = readVisibleBottom();
+          let closedViewportWidth = window.innerWidth;
+          const dismissalGuard=keyboardDismissalGuard(this.input,()=>isStandaloneMode && isIOS() && isMobile());
 
-    const refreshClosedBaseline = () => {
-      if(keyboardFocused)
-        return;
-
-      const value =
-        readVisibleBottom();
-
-      if(
-        Number.isFinite(value) &&
-        value > 300
-      ) {
-        closedVisibleBottom =
-          value;
-      }
-    };
+          const refreshClosedBaseline = () => {
+            if(keyboardFocused || document.activeElement===this.input)return;
+            const value=readVisibleBottom();
+            if(!Number.isFinite(value) || value<=300)return;
+            if(isMobile() && viewport) {
+              // While iOS is still dismissing the previous keyboard, its
+              // reduced VisualViewport must not become the new closed baseline.
+              if(Math.abs(Number(viewport.offsetTop)||0)>1 || Math.abs(window.scrollY||0)>1 ||
+                Math.abs(document.scrollingElement?.scrollTop||0)>1)return;
+              const width=window.innerWidth;
+              const rotated=Math.abs(width-closedViewportWidth)>20;
+              if(value<window.innerHeight-48 || (!rotated && value<closedVisibleBottom-48))return;
+              closedViewportWidth=width;
+            }
+            closedVisibleBottom=value;
+          };
 
     const startKeyboardOpenTransition =
       () => {
@@ -1472,6 +1500,7 @@ export default class PrivateChat extends Screen {
         `${Math.ceil(
           stableKeyboardInset
         )}px`;
+      this.settleTouchFocus?.();
     };
 
     const restoreKeyboardScrollOrigin = () => {
@@ -1523,6 +1552,7 @@ export default class PrivateChat extends Screen {
     };
 
     const keyboardLayout = () => {
+      dismissalGuard.observe(closedVisibleBottom);
       if(
         !keyboardFocused ||
         !viewport
@@ -1649,8 +1679,7 @@ export default class PrivateChat extends Screen {
     };
 
     const onViewportChange = () => {
-      if(!keyboardFocused)
-        return;
+      if(!keyboardFocused){refreshClosedBaseline();return;}
 
       /*
         If this is Safari's caret pan, restore origin and keep the already
@@ -1704,6 +1733,7 @@ export default class PrivateChat extends Screen {
         refreshClosedBaseline();
 
         keyboardFocused = true;
+        dismissalGuard.reset();
         stableKeyboardInset = 0;
 
         startKeyboardOpenTransition();
@@ -1743,6 +1773,7 @@ export default class PrivateChat extends Screen {
         */
         keyboardFocused = false;
         stableKeyboardInset = 0;
+        dismissalGuard.reset();
         restoringKeyboardScroll = false;
 
         stopKeyboardOpenTransition();
@@ -1831,6 +1862,7 @@ export default class PrivateChat extends Screen {
     );
 
     this.keyboardCleanup = () => {
+      dismissalGuard.reset();
       this.initialTouchFocusCleanup?.();
       this.clearChatFrame(
         viewportRaf

@@ -1281,7 +1281,8 @@ export default class Friends extends Screen {
             }
           : user;
 
-      getAvatarImg(avatarUser)
+      avatar.dataset.bafiaAvatarPhoto = String(avatarUser[PacketDataKeys.PHOTO] ?? avatarUser.photo ?? '').trim();
+      getAvatarImg(avatarUser,{target:avatar})
         .then(src => {
           if(src) {
             avatarFallbackApplied =

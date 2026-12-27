@@ -35,6 +35,23 @@ export default class GlobalChat extends Screen {
     }
   }
 
+
+  dismissKeyboardForOrientation() {
+    if(!this.element.isConnected || this.screenDestroyed)return;
+    if(document.activeElement===this.input)this.input.blur();
+  }
+
+
+  prepareOrientationLayout() {
+    if(!this.element.isConnected || this.screenDestroyed || document.activeElement===this.input)return;
+    this.restoreGlobalViewportHost();
+    this.element.style.transform='none';
+    this.element.style.height='100%';
+    this.element.style.maxHeight='100%';
+    void this.element.offsetHeight;
+  }
+
+
   private normalizeGlobalViewportHost() {
     if(!isIOS()||!this.element.isConnected||
       !(window.matchMedia('(display-mode: standalone)').matches||(navigator as any).standalone===true))return;
@@ -800,24 +817,24 @@ export default class GlobalChat extends Screen {
       return offsetTop + height;
     };
 
-    let closedVisibleBottom =
-      readVisibleBottom();
-
-    const refreshClosedBaseline = () => {
-      if(keyboardFocused)
-        return;
-
-      const value =
-        readVisibleBottom();
-
-      if(
-        Number.isFinite(value) &&
-        value > 300
-      ) {
-        closedVisibleBottom =
-          value;
-      }
-    };
+          let closedVisibleBottom = readVisibleBottom();
+          let closedViewportWidth = window.innerWidth;
+          const refreshClosedBaseline = () => {
+            if(keyboardFocused || document.activeElement===this.input)return;
+            const value=readVisibleBottom();
+            if(!Number.isFinite(value) || value<=300)return;
+            if(isMobile() && viewport) {
+              // While iOS is still dismissing the previous keyboard, its
+              // reduced VisualViewport must not become the new closed baseline.
+              if(Math.abs(Number(viewport.offsetTop)||0)>1 || Math.abs(window.scrollY||0)>1 ||
+                Math.abs(document.scrollingElement?.scrollTop||0)>1)return;
+              const width=window.innerWidth;
+              const rotated=Math.abs(width-closedViewportWidth)>20;
+              if(value<window.innerHeight-48 || (!rotated && value<closedVisibleBottom-48))return;
+              closedViewportWidth=width;
+            }
+            closedVisibleBottom=value;
+          };
 
     const startKeyboardOpenTransition =
       () => {
@@ -1096,8 +1113,7 @@ export default class GlobalChat extends Screen {
     };
 
     const onViewportChange = () => {
-      if(!keyboardFocused)
-        return;
+      if(!keyboardFocused){refreshClosedBaseline();return;}
 
       /*
         If this is Safari's caret pan, restore origin and keep the already
