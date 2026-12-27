@@ -11,6 +11,7 @@ window.main = async function(conf: Config, win: IWindow, element: HTMLElement) {
   App.config = config(conf);
   App.win = win;
   App.element = element;
+  App.bindWindowClose();
   await fs.init('Indexeddb');
   await App.init();
 }

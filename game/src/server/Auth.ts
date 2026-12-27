@@ -36,8 +36,9 @@ export default class Auth {
   constructor(private server: Server) {}
 
   /** true - добавлен, false - существует */
-  async addProfile({ name, email, password, token, userId, playerUserId, photo }: { name?: string, email?: string, password?: string, token?: string, userId?: string, playerUserId?: string, photo?: string }): Promise<boolean> {
+  async addProfile({ name, email, password, token, userId, playerUserId, photo }: { name?: string, email?: string, password?: string, token?: string, userId?: string, playerUserId?: string, photo?: string }, valid = () => true): Promise<boolean> {
     const profiles = JSON.parse(await fs.readFile(App.getPathProfiles())) as Profile[];
+    if (!valid()) return false;
 
     const existing = profiles.findIndex(e => e.name == name || e.token == token || e.userId == userId || e.playerUserId == playerUserId);
     if(existing != -1) {
@@ -73,14 +74,22 @@ export default class Auth {
   }
 
   async auth(auth?: { email?: string, password?: string, token?: string, userId?: string, playerUserId?: string, photo?: string }){
-    const authSocket=this.server.webSocket;
-    // @ts-ignore
-    if(!auth) auth = App.config.auth;
-
-    if(App.screen.name == 'Loading') (App.screen as Loading).title = 'Авторизация..';
-    if(auth){
+    const socket = this.server.webSocket;
+    if (!this.server.currentSocket(socket) || this.server.authenticating === socket) return false;
+    const valid = () => App.isAlive && App.server === this.server &&
+      this.server.currentSocket(socket) && this.server.authenticating === socket;
+    this.server.authenticating = socket;
+    try {
+      auth = auth || App.config.auth;
+      if (!auth) return false;
+      if (App.screen.name === 'Loading') (App.screen as Loading).title = 'Авторизация..';
       const data = await this.signIn(auth.email, auth.password, auth.token, auth.userId);
-      if(data[PacketDataKeys.TYPE] == PacketDataKeys.SIGN_IN_ERROR) {
+      if (!valid()) return false;
+      if (!data) {
+        socket.close();
+        return false;
+      }
+      if (data[PacketDataKeys.TYPE] === PacketDataKeys.SIGN_IN_ERROR) {
         const err = data[PacketDataKeys.ERROR];
 
         if(err == -9){
@@ -102,75 +111,57 @@ export default class Auth {
         } else if(err == 0) {
           await MessageBox(`Логин и пароль нужны\nКод ошибки: 0`, { title: `ОШИБКА` });
         }
-        App.screen = new Authorization();
-      } else if(data[PacketDataKeys.TYPE] == PacketDataKeys.USER_SIGN_IN) {
-        let name = data[PacketDataKeys.USER_ID][PacketDataKeys.USERNAME];
-        let token = auth.token || data[PacketDataKeys.USER_ID][PacketDataKeys.TOKEN];
-        let userId = auth.userId || data[PacketDataKeys.USER_ID][PacketDataKeys.OBJECT_ID];
-        let playerUserId = auth.playerUserId ?? '';
-        let photo = auth.photo ?? '';
-
-        const isReconnect = this.lastAuth && this.lastAuth.userId == userId;
-
-        this.lastAuth = {
-          token,
-          userId
-        }
-        
-        token = App.user.token = data[PacketDataKeys.USER_ID][PacketDataKeys.TOKEN];
-        userId = App.user.objectId = data[PacketDataKeys.USER_ID][PacketDataKeys.USER_OBJECT_ID];
-
-        if(await this.addProfile({
-          name,
-          email: auth.email,
-          password: auth.password,
-          token,
-          userId,
-          playerUserId,
-          photo
-        })) {
-          App.server.send(PacketDataKeys.ADD_CLIENT_TO_DASHBOARD, {
-            [PacketDataKeys.USER_OBJECT_ID]: App.user.objectId,
-            [PacketDataKeys.TOKEN]: App.user.token
-          });
-          const data = await App.server.awaitPacket(PacketDataKeys.DASHBOARD);
-          name = data.db.du.u;
-          playerUserId = data.db.du.puo;
-          photo = data.db.du.ph;
-          console.log(1, photo);
-          await this.addProfile({
-            name,
-            email: auth.email,
-            password: auth.password,
-            token,
-            userId,
-            playerUserId,
-            photo
-          });
-        }
-
-        if(this.server.webSocket===authSocket&&authSocket.readyState===WebSocket.OPEN)this.server.roomRecoveryReadySocket=authSocket;
-        App.user.bToken = generateRandomToken();
-        if(isReconnect) {
-          App.screen.reconnect();
-        } else {
-          App.screen = new Dashboard();
-        }
-        return true;
+        if (valid()) App.screen = new Authorization();
+        return false;
       }
-    } else {
-      await MessageBox('У вас нет профиля');
+      const user = data[PacketDataKeys.USER_ID];
+      const token = user?.[PacketDataKeys.TOKEN];
+      const userId = user?.[PacketDataKeys.USER_OBJECT_ID] ?? user?.[PacketDataKeys.OBJECT_ID];
+      if (!token || !userId || (auth.userId && String(userId) !== String(auth.userId))) {
+        socket.close();
+        return false;
+      }
+      const resume = this.lastAuth?.userId === userId && App.screen.name !== "Authorization";
+      const profile = {name:user[PacketDataKeys.USERNAME], email:auth.email, password:auth.password,
+        token, userId, playerUserId:auth.playerUserId ?? '', photo:auth.photo ?? ''};
+      const needsUpdate = await this.addProfile(profile, valid);
+      if (!valid()) return false;
+      if (needsUpdate && this.server.writePacket(PacketDataKeys.ADD_CLIENT_TO_DASHBOARD, {
+        [PacketDataKeys.USER_OBJECT_ID]: userId, [PacketDataKeys.TOKEN]: token
+      })) {
+        const snapshot = await this.server.awaitPacket(PacketDataKeys.DASHBOARD, 5000);
+        if (!valid()) return false;
+        const du = snapshot?.db?.du;
+        if (du) await this.addProfile({...profile, name:du.u, playerUserId:du.puo, photo:du.ph}, valid);
+      }
+      if (!valid()) return false;
+      this.lastAuth = {token, userId};
+      App.user.token = token;
+      App.user.objectId = userId;
+      App.user.bToken = generateRandomToken();
+      this.server.roomRecoveryReadySocket = socket;
+      this.server.authenticating = undefined;
+      if (resume) App.screen.reconnect();
+      else App.screen = new Dashboard();
+      return true;
+    } catch (error) {
+      if (valid()) {
+        this.server.logger.warn("Не удалось завершить авторизацию");
+        socket.close();
+      }
+      return false;
+    } finally {
+      if (this.server.authenticating === socket) this.server.authenticating = undefined;
     }
-    return false;
   }
 
   async signIn(email?: string, password?: string, token?: string, userId?: string){
-    if(email && password){
-      this.server.send(PacketDataKeys.SIGN_IN, { [PacketDataKeys.EMAIL]: email, [PacketDataKeys.PASSWORD]: MD5(password), cpt: '', ds: 'browser', [PacketDataKeys.DEVICE_ID]: tokenHex(8) });
-    } else if(userId && token) {
-      this.server.send(PacketDataKeys.SIGN_IN, { [PacketDataKeys.OBJECT_ID]: userId, [PacketDataKeys.TOKEN]: token, [PacketDataKeys.DEVICE_ID]: tokenHex(8) });
-    }
-    return await this.server.awaitPacket([PacketDataKeys.USER_SIGN_IN, PacketDataKeys.SIGN_IN_ERROR]);
+    const credentials = email && password
+      ? { [PacketDataKeys.EMAIL]:email, [PacketDataKeys.PASSWORD]:MD5(password), cpt:'', ds:'browser' }
+      : userId && token ? { [PacketDataKeys.OBJECT_ID]:userId, [PacketDataKeys.TOKEN]:token } : null;
+    if (!credentials || !this.server.writePacket(PacketDataKeys.SIGN_IN,
+      {...credentials, [PacketDataKeys.DEVICE_ID]: tokenHex(8)})) return null;
+    return this.server.awaitPacket([PacketDataKeys.USER_SIGN_IN, PacketDataKeys.SIGN_IN_ERROR], 12000);
   }
 
   async signUp({ email, password }: { email: string, password: string }) {

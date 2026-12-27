@@ -50,31 +50,38 @@ export default class Ratings extends Screen {
     const style=document.createElement('style');
     style.textContent=`
 #bafia-ratings{color:#392e2b;font-family:Arial,sans-serif;text-align:left}
-#bafia-ratings .brt-header{position:relative;flex:0 0 auto;min-height:49px;display:flex;align-items:center;justify-content:center;padding:7px 43px;background:linear-gradient(180deg,#e04a54,#c4323e);color:#fff;border-bottom:1px solid #a52c36;box-sizing:border-box}
+#bafia-ratings .brt-header{position:relative;flex:0 0 auto;min-height:53px;display:flex;align-items:center;justify-content:center;padding:7px 43px;background:linear-gradient(180deg,#c7444c,#a92d3b);color:#fff;border-bottom:1px solid #a52c36;box-sizing:border-box}
 #bafia-ratings .brt-header label{font-weight:700;font-size:19px;line-height:1.2;text-align:center;white-space:normal;color:#fff;text-shadow:none}
 #bafia-ratings .brt-header button{position:absolute;left:8px;top:50%;transform:translateY(-50%);height:34px;width:34px;padding:0;display:grid;place-items:center;background:#ffffff16;border:1px solid #ffffff55;border-radius:9px;box-shadow:none}
-#bafia-ratings .brt-controls{flex:none;padding:11px 11px 9px;display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:7px;background:rgba(214,206,198,.88);border-bottom:1px solid #b7aaa0}
-#bafia-ratings .brt-filter{min-width:0;display:flex;flex-direction:column;gap:4px;font-size:11px;font-weight:700;color:#776763;letter-spacing:.5px;text-transform:uppercase}
+#bafia-ratings .brt-controls{flex:none;margin:10px 12px 0;padding:11px 12px 10px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;background:rgba(60,53,54,.76);border:1px solid #8e7c77;border-radius:12px;box-sizing:border-box}
+#bafia-ratings .brt-filter{min-width:0;display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:700;color:#f0e2d9;letter-spacing:.5px;text-transform:uppercase}
 #bafia-ratings .brt-filter select{appearance:auto;box-sizing:border-box;width:100%;min-width:0;height:38px;border:1px solid #b6a79b;border-radius:9px;background:#e4dcd5;color:#3c3030;font-family:inherit;font-weight:700;font-size:13px;padding:0 5px;box-shadow:0 1px 2px #392a2010;cursor:pointer;text-transform:none;letter-spacing:normal}
 #bafia-ratings .brt-filter select:focus-visible{outline:2px solid #b43b47;outline-offset:1px}
-#bafia-ratings .brt-list{position:relative;min-height:0;flex:1 1 0%;overflow:auto;scroll-behavior:auto;overscroll-behavior:contain;padding:9px 10px;box-sizing:border-box;scrollbar-width:thin;scrollbar-color:#a48e83 transparent}
-#bafia-ratings .brt-row{width:100%;max-width:780px;margin-left:auto;margin-right:auto;display:grid;grid-template-columns:minmax(29px,auto) 47px minmax(0,1fr);gap:7px;align-items:center;min-height:66px;padding:8px 10px;margin-bottom:6px;border:1px solid #bcafa4;border-radius:10px;background:rgba(224,217,210,.84);box-shadow:0 1px 2px #5436240e;box-sizing:border-box;cursor:pointer;color:#382e2b}
-#bafia-ratings .brt-row:last-child{margin-bottom:0}
+#bafia-ratings .brt-list{position:relative;isolation:isolate;min-height:0;flex:1 1 0%;overflow:auto;scroll-behavior:auto;overscroll-behavior:contain;padding:7px 12px 9px;box-sizing:border-box;scrollbar-width:thin;scrollbar-color:#a48e83 transparent}
+#bafia-ratings .brt-row{width:100%;max-width:780px;margin-left:auto;margin-right:auto;display:grid;grid-template-columns:36px 54px minmax(0,1fr) clamp(74px,24%,112px);gap:9px;align-items:center;height:78px;min-height:78px;padding:8px 11px;margin-bottom:7px;border:1px solid #bcafa4;border-radius:12px;background:linear-gradient(180deg,#eee7ddd9,#e2d9d0dc);box-shadow:0 1px 2px #5436240e;box-sizing:border-box;cursor:pointer;color:#382e2b}
+#bafia-ratings .brt-slot{box-sizing:border-box;height:78px;min-height:78px;margin-bottom:7px}
+#bafia-ratings .brt-columns{flex:none;display:grid;grid-template-columns:36px 54px minmax(0,1fr) clamp(74px,24%,112px);gap:9px;align-items:center;box-sizing:border-box;width:calc(100% - 24px);max-width:780px;margin:9px auto 0;padding:0 12px;color:#f3e5da;font-size:11px;line-height:1.2;font-weight:700;letter-spacing:.4px;text-transform:uppercase;text-shadow:0 1px 2px #352a28}
+#bafia-ratings .brt-columns span:nth-child(2){grid-column:2/4;padding-left:63px}
+#bafia-ratings .brt-columns span:last-child{text-align:right;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#bafia-ratings .brt-own .brt-place{background:#b33743;color:#fff3e7}
+#bafia-ratings .brt-own .brt-value strong{color:#a13740}
+#bafia-ratings .brt-own-label{font-size:12px;color:#9c3440;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+#bafia-ratings .brt-slot:last-child,#bafia-ratings .brt-row:last-child{margin-bottom:0}
 #bafia-ratings .brt-row:hover,#bafia-ratings .brt-row:focus-visible{border-color:#c45b64;outline:none}
-#bafia-ratings .brt-own{background:#e6d0ca;border-color:#bc8586;box-shadow:inset 3px 0 #c74650}
-#bafia-ratings .brt-place{font-size:17px;font-weight:700;line-height:1.1;text-align:center;color:#6d605a;font-variant-numeric:tabular-nums}
+#bafia-ratings .brt-own{background:linear-gradient(180deg,#f1ded6,#edd3cb);border-color:#d15e67;box-shadow:inset 3px 0 #c74650}
+#bafia-ratings .brt-place{display:grid;place-items:center;box-sizing:border-box;min-width:0;width:36px;height:36px;padding:2px;border-radius:8px;background:#d9cec4;font-size:16px;font-weight:750;line-height:1;text-align:center;color:#5d4d47;font-variant-numeric:tabular-nums;overflow:hidden}
 #bafia-ratings .brt-place[data-top="1"]{color:#99701e}
 #bafia-ratings .brt-place[data-top="2"]{color:#666f7a}
 #bafia-ratings .brt-place[data-top="3"]{color:#9c5d40}
-#bafia-ratings .brt-name{font-size:16px;font-weight:700;color:inherit;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#bafia-ratings .brt-value{display:flex;align-items:baseline;gap:5px;min-width:0;font-size:13px;font-weight:600;color:#6d5c54;line-height:1.2}
-#bafia-ratings .brt-value strong{font-size:16px;font-weight:700;font-variant-numeric:tabular-nums;color:#463330;white-space:nowrap}
-#bafia-ratings .brt-value span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-#bafia-ratings .brt-footer{flex:0 0 auto;display:flex;align-items:center;gap:9px;box-sizing:border-box;padding:9px 12px;background:rgba(222,210,201,.90);border-top:1px solid #b99d93;color:#463330;box-shadow:0 -2px 7px #3d2c2212}
+#bafia-ratings .brt-name{font-size:17px;font-weight:700;line-height:1.28;padding:1px 2px;box-sizing:border-box;color:inherit;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#bafia-ratings .brt-value{display:flex;flex-direction:column;align-items:flex-end;justify-content:center;gap:4px;box-sizing:border-box;min-width:0;height:44px;padding-left:9px;border-left:2px solid #c5b8af;font-size:12px;font-weight:600;color:#80665e;text-align:right;line-height:1.15}
+#bafia-ratings .brt-value strong{width:100%;font-size:19px;font-weight:750;font-variant-numeric:tabular-nums;color:#463330;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:right}
+#bafia-ratings .brt-value span{width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:right}
+#bafia-ratings .brt-footer{flex:0 0 auto;display:flex;align-items:center;gap:9px;box-sizing:border-box;padding:8px 12px;background:rgba(73,51,53,.86);border-top:1px solid #ad7777;color:#f6e5dc;box-shadow:0 -2px 7px #3d2c2212}
 #bafia-ratings .brt-footer[hidden]{display:none}
-#bafia-ratings .brt-footer-rank{font-size:18px;font-weight:800;color:#b73945;font-variant-numeric:tabular-nums;min-width:30px;text-align:center}
-#bafia-ratings .brt-footer-text{flex:1;min-width:0;display:flex;flex-direction:column;font-size:12px;color:#6d5c54}
-#bafia-ratings .brt-footer-text strong{font-size:15px;color:#3d2f2c;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#bafia-ratings .brt-footer-rank{font-size:18px;font-weight:800;color:#ffe0db;font-variant-numeric:tabular-nums;min-width:30px;text-align:center}
+#bafia-ratings .brt-footer-text{flex:1;min-width:0;display:flex;flex-direction:column;font-size:12px;color:#e5cfc4}
+#bafia-ratings .brt-footer-text strong{font-size:15px;color:#fff4ea;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #bafia-ratings .brt-footer button{flex:0 0 auto;border:1px solid #ae3440;background:#ca3b47;color:#fff;border-radius:9px;padding:8px 10px;font-size:12px;font-weight:700;cursor:pointer;box-shadow:none}
 #bafia-ratings .brt-state{padding:24px 13px;text-align:center;color:#f4e9df;text-shadow:0 1px 2px #312b29;font-size:14px}
 `;
@@ -101,7 +108,7 @@ export default class Ratings extends Screen {
     back.appendChild(backImg);
 
     const title = document.createElement('label');
-    title.textContent = 'Опыт';
+    title.textContent = 'Рейтинги';
     header.appendChild(title);
 
     /* Возврат в главное меню */
@@ -275,7 +282,7 @@ if(node.ty === 1 && typeof node.sc === 'string') {
     filters.className='brt-controls';
     this.element.appendChild(filters);
     function updateTitle() {
-      title.textContent = selectedMetric === 'Соревновательный' ? 'Соревновательный рейтинг' : selectedMetric;
+      metricHeading.textContent = selectedMetric === 'Соревновательный' ? 'Очки рейтинга' : selectedMetric;
     }
     function createSelect(values:string[],currentValue:string,onSelect:(value:string)=>void) {
       const wrap=document.createElement('label');
@@ -324,6 +331,11 @@ if(node.ty === 1 && typeof node.sc === 'string') {
        СПИСОК РЕЙТИНГА
     ================================ */
 
+    const columns=document.createElement('div');columns.className='brt-columns';
+    const placeHeading=document.createElement('span');placeHeading.textContent='Место';
+    const playerHeading=document.createElement('span');playerHeading.textContent='Игрок';
+    const metricHeading=document.createElement('span');metricHeading.textContent='Опыт';
+    columns.append(placeHeading,playerHeading,metricHeading);this.element.appendChild(columns);
     const ratingList = document.createElement('div');
 
     ratingList.className='brt-list';
@@ -332,6 +344,7 @@ if(node.ty === 1 && typeof node.sc === 'string') {
     this.element.appendChild(footer);
     let ownRow:HTMLElement|null=null;
     function syncFooter() {
+      paintRows();
       if(!ownRow){footer.hidden=true;return;}
       const row=ownRow.getBoundingClientRect(),list=ratingList.getBoundingClientRect();
       // Include footer's reserved height when deciding whether the original row would already be visible.
@@ -340,9 +353,29 @@ if(node.ty === 1 && typeof node.sc === 'string') {
     }
     ratingList.addEventListener('scroll',syncFooter,{passive:true});
     this.on('resize',syncFooter);
-    const animations:any[]=[];
+    const animations = new Map<HTMLElement, {destroy():void}>();
+    let paintRows = () => {};
     let disposed=false,loadingRating=false,pendingRating=false;
-    this.ratingCleanup=()=>{disposed=true;avatarObserver?.disconnect();for(const animation of animations)animation.destroy();animations.length=0;};
+    let jumpFrame = 0;
+    let releaseRows = () => {};
+    const resetRows = () => {
+      cancelAnimationFrame(jumpFrame);
+      paintRows = () => {};
+      avatarObserver?.disconnect();
+      releaseRows();
+      releaseRows = () => {};
+      for(const animation of animations.values()) animation.destroy();
+      animations.clear();
+      ownRow = null;
+      footer.hidden = true;
+      footer.replaceChildren();
+      ratingList.replaceChildren();
+    };
+    this.ratingCleanup = () => {
+      disposed = true;
+      ratingList.removeEventListener('scroll', syncFooter);
+      resetRows();
+    };
 
     /*
       Long leaderboard avatar loading:
@@ -360,7 +393,7 @@ if(node.ty === 1 && typeof node.sc === 'string') {
         ? new IntersectionObserver(
             entries => {
               for(const entry of entries) {
-                if(!entry.isIntersecting)
+                if(disposed || !ratingList.contains(entry.target) || !entry.isIntersecting)
                   continue;
 
                 const img =
@@ -387,15 +420,13 @@ if(node.ty === 1 && typeof node.sc === 'string') {
        ЗАГРУЗКА НАСТОЯЩЕГО РЕЙТИНГА
     ================================ */
 
-    async function loadRating() {
+    const loadRating = async () => {
       if(disposed)return;
       if(loadingRating){pendingRating=true;return;}
       loadingRating=true;
+      const socket = App.server.webSocket;
       const requestMode=getRatingMode(),requestType=getRatingType(),requestMetric=selectedMetric;
-      avatarObserver?.disconnect();
-      for(const animation of animations)animation.destroy();animations.length=0;
-      ownRow=null;footer.hidden=true;footer.replaceChildren();
-      ratingList.innerHTML = '';
+      resetRows();
 
       const loading = document.createElement('div');
       loading.textContent = 'Загрузка рейтинга...';
@@ -404,27 +435,25 @@ if(node.ty === 1 && typeof node.sc === 'string') {
       ratingList.appendChild(loading);
 
       try {
-  App.server.send(PacketDataKeys.GET_RATING, {
+  if(!App.server.send(PacketDataKeys.GET_RATING, {
     [PacketDataKeys.RATING_MODE]: requestMode,
     [PacketDataKeys.RATING_TYPE]: requestType
-  });
+  })) throw new Error("Нет соединения");
 
   const data =
-    await App.server.awaitPacket(PacketDataKeys.RATING);
+    await this.readPacket(PacketDataKeys.RATING);
 
   if(disposed||pendingRating)return;
+  if (!data || !App.server.currentSocket(socket)) throw new Error("Сервер не ответил");
   const users = data[PacketDataKeys.RATING_USERS_LIST] as any[];
   if(!Array.isArray(users))throw new Error('Некорректный ответ');
 
   ratingList.innerHTML = '';ratingList.scrollTop=0;
   if(!users.length){const empty=document.createElement('div');empty.className='brt-state';empty.textContent='В этом рейтинге пока нет игроков';ratingList.appendChild(empty);}
 
-        users.forEach((user, index) => {
-
-          /* Карточка игрока */
-
-          const playerRow = document.createElement('div');
-
+        const renderRow = (playerRow: HTMLElement, index: number) => {
+          if(disposed || playerRow.firstChild) return;
+          const user = users[index];
           const playerId=user[PacketDataKeys.PLAYER_OBJECT_ID];
           const isOwn=!!App.user?.playerObjectId && playerId===App.user.playerObjectId;
           playerRow.className='brt-row'+(isOwn?' brt-own':'');
@@ -433,23 +462,20 @@ if(node.ty === 1 && typeof node.sc === 'string') {
           playerRow.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();playerRow.click();}};
           if(isOwn)ownRow=playerRow;
 
-          ratingList.appendChild(playerRow);
-
-
           /* Аватар */
 
           const avatarWrap = document.createElement('div');
 
           avatarWrap.style.position = 'relative';
-          avatarWrap.style.width = '47px';
-          avatarWrap.style.height = '47px';
+          avatarWrap.style.width = '54px';
+          avatarWrap.style.height = '54px';
 
           playerRow.appendChild(avatarWrap);
 
           const avatar = document.createElement('img');
 
-          avatar.style.width = '47px';
-          avatar.style.height = '47px';
+          avatar.style.width = '54px';
+          avatar.style.height = '54px';
           avatar.style.objectFit = 'cover';
           avatar.style.borderRadius = '50%';
           avatar.style.background = '#777';
@@ -623,7 +649,7 @@ playerNameWrap.style.flexShrink = '1';
 playerNameWrap.style.minWidth='0';
 playerNameWrap.style.maxWidth='100%';
 playerNameWrap.style.overflow = 'hidden';
-playerNameWrap.style.borderRadius = '10px';
+playerNameWrap.style.borderRadius = '0';
 playerNameWrap.style.boxSizing = 'border-box';
 
 playerNameRow.appendChild(playerNameWrap);
@@ -659,6 +685,7 @@ if(usernameAnimation?.['2'] && usernameAnimations[usernameAnimation['2']]) {
    
     playerNameWrap.style.padding = '2px 16px';
     playerNameWrap.style.minHeight = '32px';
+    if(!usernameBackground?.['1']) playerNameWrap.style.borderRadius = '10px';
 
     const animationLayer = document.createElement('div');
     animationLayer.style.position = 'absolute';
@@ -700,7 +727,7 @@ const animation = lottie.loadAnimation({
     animationData: JSON.parse(JSON.stringify(animationData))
 });
 
-    animations.push(animation);
+    animations.set(playerRow, animation);
     const speed =
         Number(usernameAnimation['3'] ?? 100) / 100;
 
@@ -818,17 +845,18 @@ if(vipVariant) {
           const actualValue=user[PacketDataKeys.RATING_VALUE] ?? 0;
           const value=document.createElement('strong');value.textContent=String(actualValue);
           const label=document.createElement('span');label.textContent=ratingLabel;
-          playerValue.append(value,label);playerInfo.appendChild(playerValue);
+          playerValue.append(value,label);playerValue.title=String(actualValue)+' · '+ratingLabel;playerRow.appendChild(playerValue);
+          if(isOwn){const ownLabel=document.createElement('span');ownLabel.className='brt-own-label';ownLabel.textContent='Твоя позиция';playerInfo.appendChild(ownLabel);}
           const playerPlace=document.createElement('div');playerPlace.className='brt-place';
-          playerPlace.textContent=String(index+1);if(index<3)playerPlace.dataset.top=String(index+1);
+          playerPlace.textContent=String(index+1);if(index>=9999)playerPlace.style.fontSize='12px';if(index<3)playerPlace.dataset.top=String(index+1);
           playerRow.prepend(playerPlace);
-          if(isOwn){
+          if(isOwn && !footer.childElementCount){
             const rank=document.createElement('span');rank.className='brt-footer-rank';rank.textContent='#'+(index+1);
             const details=document.createElement('div');details.className='brt-footer-text';
             const heading=document.createElement('strong');heading.textContent='Ваше место';
             const info=document.createElement('span');info.textContent=String(actualValue)+' · '+ratingLabel;
             details.append(heading,info);
-            const jump=document.createElement('button');jump.textContent='Перейти';let jumpGeneration=0;
+            const jump=document.createElement('button');jump.textContent='Моя позиция';let jumpGeneration=0;
             jump.onclick=()=>{
               const generation=++jumpGeneration;
               let scale=0,attempts=0;
@@ -866,18 +894,100 @@ if(vipVariant) {
                 syncFooter();
                 // The footer can collapse as the target becomes visible, and layout/scroll
                 // updates can settle on the next frame. Verify against the final viewport.
-                if(valid()&&!measure().visible&&++attempts<5)requestAnimationFrame(correct);
+                if(valid()&&!measure().visible&&++attempts<5)jumpFrame=requestAnimationFrame(correct);
               };
               correct();
             };
             footer.replaceChildren(rank,details,jump);
           }
+        };
+
+        // Stable focus and scroll targets for every rank. Keep the existing row
+        // renderer for the viewport and a small buffer on either side.
+        const indexOf = new WeakMap<HTMLElement,number>();
+        const slotClass = (index:number) => {
+          const animation = users[index].dcrs?.['0']?.['2'];
+          return animation && usernameAnimations[animation] ? 'brt-slot brt-animated' : 'brt-slot';
+        };
+        const release = (row:HTMLElement, index:number) => {
+          if(!row.firstChild || row === document.activeElement) return;
+          const img = row.querySelector('img');
+          if(img) { avatarObserver?.unobserve(img); avatarLoaders.delete(img); }
+          animations.get(row)?.destroy();
+          animations.delete(row);
+          row.onclick = null;
+          row.onkeydown = null;
+          row.replaceChildren();
+          row.className = slotClass(index);
+        };
+        const rows:HTMLElement[] = [];
+        const mounted = new Set<number>();
+        const mount = (index:number) => {
+          if(mounted.has(index)) return;
+          renderRow(rows[index],index);
+          mounted.add(index);
+        };
+        const useSlots = users.length > 24;
+        if(useSlots) {
+          // Read geometry before writing. A bounding-box search also works with CSS
+          // zoom and variable height nickname plates, including large scroll jumps.
+          const firstBelow = (y:number) => {
+            let low = 0, high = rows.length;
+            while(low < high) {
+              const mid = (low + high) >>> 1;
+              if(rows[mid].getBoundingClientRect().bottom < y) low = mid + 1;
+              else high = mid;
+            }
+            return low;
+          };
+          paintRows = () => {
+            if(disposed || !ratingList.isConnected) return;
+            const bounds = ratingList.getBoundingClientRect();
+            if(!bounds.height) return;
+            const buffer = Math.min(350, bounds.height * 0.6);
+            const start = firstBelow(bounds.top - buffer);
+            const end = Math.min(firstBelow(bounds.bottom + buffer) + 1, rows.length);
+            for(const i of mounted) {
+              if((i >= start && i < end) || document.activeElement === rows[i]) continue;
+              release(rows[i],i);
+              mounted.delete(i);
+            }
+            for(let i = start; i < end; i++) mount(i);
+          };
+          const ensureRow = (event:Event) => {
+            const row = event.target as HTMLElement;
+            const index = indexOf.get(row);
+            if(index !== undefined) mount(index);
+          };
+          ratingList.addEventListener('focusin',ensureRow);
+          ratingList.addEventListener('click',ensureRow,true);
+          releaseRows = () => {
+            ratingList.removeEventListener('focusin',ensureRow);
+            ratingList.removeEventListener('click',ensureRow,true);
+          };
+        }
+        const initial = Math.max(12, Math.ceil(ratingList.clientHeight / 78) + 3);
+        const fragment = document.createDocumentFragment();
+        users.forEach((user,index) => {
+          const row = document.createElement('div');
+          fragment.appendChild(row);
+          rows.push(row);
+          if(useSlots) {
+            indexOf.set(row,index);
+            row.tabIndex = 0;
+            row.setAttribute('role','button');
+            row.setAttribute('aria-label',(index+1)+' · '+user[PacketDataKeys.USERNAME]+' · '+(user[PacketDataKeys.RATING_VALUE] ?? 0));
+            row.className = slotClass(index);
+          }
+          if(!useSlots || index < initial || (App.user?.playerObjectId && user[PacketDataKeys.PLAYER_OBJECT_ID] === App.user.playerObjectId))
+            mount(index);
         });
+        ratingList.appendChild(fragment);
         syncFooter();
 
       } catch(error) {
         if(disposed||pendingRating)return;
-        ownRow=null;footer.hidden=true;ratingList.innerHTML = '';
+        resetRows();
 
         const errorText = document.createElement('div');
         errorText.textContent = `Ошибка загрузки рейтинга: ${error}`;
@@ -890,7 +1000,8 @@ if(vipVariant) {
       }
     }
 
-    loadRating();
+    this.reconnect = () => { if (!disposed) void loadRating(); };
+    void loadRating();
     this.on('back', () => {
       App.screen = new Dashboard();
     });

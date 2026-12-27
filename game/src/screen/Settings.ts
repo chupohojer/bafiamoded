@@ -310,6 +310,7 @@ export default class Settings extends Screen{
           [PacketDataKeys.USER_OBJECT_ID]: App.user.objectId,
         });
         const data = await App.server.awaitPacket([PacketDataKeys.SERVER_LANGUAGE, PacketDataKeys.SET_SERVER_LANGUAGE_TIME_ERROR]);
+        if (!data) return;
         if(data[PacketDataKeys.TYPE] == PacketDataKeys.SERVER_LANGUAGE)
           await MessageBox('Язык сервера сохранен\nРусский');
         else if(data[PacketDataKeys.TYPE] == PacketDataKeys.SET_SERVER_LANGUAGE_TIME_ERROR)
@@ -331,6 +332,7 @@ export default class Settings extends Screen{
           [PacketDataKeys.USER_OBJECT_ID]: App.user.objectId,
         });
         const data = await App.server.awaitPacket([PacketDataKeys.SERVER_LANGUAGE, PacketDataKeys.SET_SERVER_LANGUAGE_TIME_ERROR]);
+        if (!data) return;
         if(data[PacketDataKeys.TYPE] == PacketDataKeys.SERVER_LANGUAGE)
           await MessageBox('Язык сервера сохранен\nEnglish');
         else if(data[PacketDataKeys.TYPE] == PacketDataKeys.SET_SERVER_LANGUAGE_TIME_ERROR)

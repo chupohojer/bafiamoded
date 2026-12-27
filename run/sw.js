@@ -280,6 +280,8 @@ self.addEventListener(
               : 'bafia-official-message'
           );
 
+    const shownAt=Date.now();
+
     event.waitUntil(
       self.registration.showNotification(
         parsed.title,
@@ -289,7 +291,9 @@ self.addEventListener(
           icon:
             './splash_screens/icon.png',
           tag,
+          timestamp: shownAt,
           data: {
+            bafiaShownAt: shownAt,
             kind:
               parsed.friendship
                 ? 'bafia-private-message'

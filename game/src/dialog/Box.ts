@@ -1,6 +1,6 @@
 import App from "../App";
 import Events, { EventHandle } from "../../../core/src/Events";
-import { getZoom, wait } from "../../../core/src/utils/utils";
+import { getZoom } from "../../../core/src/utils/utils";
 
 interface BoxEvents {
   tick: (dt: number) => void
@@ -117,15 +117,13 @@ export default class Box extends Events<BoxEvents> {
       });
     }
 
-    wait(50).then(() => {
-      this.background.style.opacity = '.6';
-      // this.element.style.opacity = '1';
-      // this.element.style.transform = 'translate(-50%, -50%)';
-    });
+    this.showTimer = window.setTimeout(() => { this.background.style.opacity = '.6'; }, 50);
 
     this.loop = App.on('tick', dt => this.emit('tick', dt));
   }
 
+  private showTimer = 0;
+  private hideTimer = 0;
   async close(){
     if(
       this.isDestroyed ||
@@ -142,6 +140,7 @@ export default class Box extends Events<BoxEvents> {
         { isCancelled: false }
       );
 
+    if(this.isDestroyed) return;
     if(e.isCancelled) {
       this.isClosing = false;
       return;
@@ -153,9 +152,7 @@ export default class Box extends Events<BoxEvents> {
     this.element.style.animation =
       '0.2s cubic-bezier(0.11, 0.05, 0.22, 0.81) close';
 
-    wait(300).then(() => {
-      this.destroy();
-    });
+    this.hideTimer = window.setTimeout(() => this.destroy(), 300);
   }
 
   destroy(){
@@ -163,8 +160,12 @@ export default class Box extends Events<BoxEvents> {
       return;
 
     this.isDestroyed = true;
+    window.clearTimeout(this.showTimer);
+    window.clearTimeout(this.hideTimer);
 
-    this.emit('destroy');
+    try{this.emit('destroy');}catch(error){console.warn('Dialog cleanup failed',error);}
+    this.loop?.remove();
+    this.removeAllEvents();
 
     /*
       CRITICAL:

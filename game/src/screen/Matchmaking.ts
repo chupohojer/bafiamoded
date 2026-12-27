@@ -54,15 +54,33 @@ export default class Matchmaking extends Screen {
     this.init();
   }
 
+  reconnect() {
+    if (this.lifecycleClosed || this.loadSocket === App.server.webSocket) return;
+    this.removeInterval("selection");
+    this.removeInterval("search");
+    this.removeByKey("search");
+    this.networkError("Соединение прервалось. Проверьте состояние подбора.", () => {
+      this.el?.remove();
+      void this.init();
+    });
+  }
   async init(){
+    if (!this.beginLoad()) return;
+    const socket = App.server.webSocket;
     App.server.send("mmgsk", {
       [PacketDataKeys.USER_OBJECT_ID]: App.user.objectId,
       [PacketDataKeys.TOKEN]: App.user.token
     });
 
     App.server.send('mmguiabk', { mmbpa: 12 });
-    App.server.awaitPacket("mmuiabk").then(e => this.online = e.mmuiabk);
-    const data = await App.server.awaitPacket(["mmms", 'mmrr', 'mmag']);
+    void this.readPacket("mmuiabk").then(e => {
+      if (e && this.currentLoad(socket)) this.online = e.mmuiabk;
+    });
+    const data = await this.readPacket(["mmms", 'mmrr', 'mmag']);
+    if (!data || !this.currentLoad(socket)) {
+      if (!this.lifecycleClosed) this.networkError("Подбор игры не ответил.");
+      return;
+    }
     
     if(data.ty == 'mmrr') {
       App.screen = new Room(data.rr.o, {
@@ -111,10 +129,12 @@ export default class Matchmaking extends Screen {
         }
       );
 
+      const socket = App.server.webSocket;
       const data =
-        await App.server.awaitPacket(
+        await this.readPacket(
           PacketDataKeys.DASHBOARD
         );
+      if (!data || !this.currentLoad(socket)) return;
 
       const db =
         data?.[PacketDataKeys.DASHBOARD];
@@ -164,10 +184,12 @@ export default class Matchmaking extends Screen {
         }
       );
 
+      const socket = App.server.webSocket;
       const data =
-        await App.server.awaitPacket(
+        await this.readPacket(
           PacketDataKeys.RATING
         );
+      if (!data || !this.currentLoad(socket)) return;
 
       const users =
         (
@@ -717,6 +739,7 @@ export default class Matchmaking extends Screen {
     };
 
     this.on('message', d => {
+      if (!this.currentLoad(App.server.webSocket)) return;
       if(
         d[PacketDataKeys.TYPE] ==
         'mmfun'
@@ -903,6 +926,7 @@ export default class Matchmaking extends Screen {
     }, 1000);
 
     this.on('message', d => {
+      if (!this.currentLoad(App.server.webSocket)) return;
       if(d[PacketDataKeys.TYPE] == 'mmrc'){
         for(let r in d.mmrc) {
           const i = d.mmrc[r];
@@ -930,6 +954,6 @@ export default class Matchmaking extends Screen {
           dontWaitForAnswer: true
         });
       }
-    });
+    }).key("search");
   }
 }

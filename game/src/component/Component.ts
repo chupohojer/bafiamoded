@@ -1,4 +1,3 @@
-import { wait } from '../../../core/src/utils/utils';
 import Events from '../../../core/src/Events';
 import App from '../App'
 
@@ -27,36 +26,45 @@ interface ComponentEvents {
 
 // @ts-ignore
 export default class Component extends Events<ComponentEvents> {
-  private readonly id: number
+
 
   elem: HTMLElement
 
+  protected lifecycleClosed = false;
+  private bindingTimer = 0;
+  private bindings: {remove(): void}[] = [];
   constructor(public uuid = generateSafeUUID()){
     super();
 
-    this.id = App.components.length;
     App.components.push(this);
 
     this.elem = document.createElement('div');
     App.element.appendChild(this.elem);
 
-    wait(50).then(() => {
-      App.on('resize', e => this.emit('resize', e)).key(`component_${uuid}`);
-      App.on('keydown', e => this.emit('keydown', e)).key(`component_${uuid}`);
-      App.on('keyup', e => this.emit('keyup', e)).key(`component_${uuid}`);
-      App.on('click', e => this.emit('click', e)).key(`component_${uuid}`);
-      App.on('contextmenu', e => this.emit('contextmenu', e)).key(`component_${uuid}`);
-      App.server.on('message', data => this.emit('message', data)).key(`component_${uuid}`);
-    });
+    this.bindingTimer = window.setTimeout(() => {
+      this.bindingTimer = 0;
+      if (this.lifecycleClosed || !App.isAlive) return;
+      this.bindings.push(
+        App.on('resize', e => this.emit('resize', e)).key(`component_${uuid}`),
+        App.on('keydown', e => this.emit('keydown', e)).key(`component_${uuid}`),
+        App.on('keyup', e => this.emit('keyup', e)).key(`component_${uuid}`),
+        App.on('click', e => this.emit('click', e)).key(`component_${uuid}`),
+        App.on('contextmenu', e => this.emit('contextmenu', e)).key(`component_${uuid}`),
+        App.server.on('message', data => this.emit('message', data)).key(`component_${uuid}`),
+      );
+    }, 50);
   }
 
-  destroy(){
-    this.emit('destroy');
+  destroy() {
+    if (this.lifecycleClosed) return;
+    this.lifecycleClosed = true;
+    window.clearTimeout(this.bindingTimer);
+    for (const binding of this.bindings) binding.remove();
+    this.bindings.length = 0;
+    this.emit("destroy");
     this.removeAllEvents();
-    App.removeByKey(`component_${this.uuid}`);
-    App.server.removeByKey(`component_${this.uuid}`);
-    App.components.splice(this.id, 1);
-    App.element.removeChild(this.elem);
+    const index = App.components.indexOf(this);
+    if (index >= 0) App.components.splice(index, 1);
     this.elem.remove();
   }
 }

@@ -1124,6 +1124,7 @@ function updateInfo() {
 
   avatar.dataset.bafiaAvatarId =
     avatarIdentity;
+  avatar.dataset.bafiaAvatarPhoto = String(App.user.photo ?? '').trim();
 
   const avatarRequestKey =
     `${avatarIdentity}|${String(App.user.photo ?? '')}`;
@@ -1749,6 +1750,7 @@ btnProfile.onclick = () =>
     avatar.onclick = async() => {
       App.server.send(PacketDataKeys.USER_GET_DEFAULT_PHOTOS, {});
       const data = await App.server.awaitPacket(PacketDataKeys.USER_DEFAULT_PHOTOS);
+      if (!data) return;
       const photos = data[PacketDataKeys.USER_DEFAULT_PHOTOS][PacketDataKeys.USER_DEFAULT_PHOTOS_IDS] as string[];
       photos.sort((a, b) => {
         const [ta, na] = [a[0], Number(a.slice(1))];
@@ -1988,6 +1990,7 @@ btnProfile.onclick = () =>
           PacketDataKeys.DASHBOARD,
           PacketDataKeys.REMOVE_PHOTO
         ]);
+        if (!data) return;
 
         clearCurrentUserAvatarCache();
         App.user.photo = data ? data.db && data.db?.du?.ph || '1' : '1';
@@ -2692,7 +2695,7 @@ btnProfile.onclick = () =>
             [PacketDataKeys.USER_OBJECT_ID]: App.user.objectId,
             [PacketDataKeys.TOKEN]: App.user.token
           });
-          await App.server.awaitPacket('ussdph');
+          if (!await App.server.awaitPacket('ussdph')) return;
           clearCurrentUserAvatarCache();
 
           App.user.photo = p;
@@ -3296,7 +3299,12 @@ bottomMenu.appendChild(btnShop);
       [PacketDataKeys.USER_OBJECT_ID]: App.user.objectId,
       [PacketDataKeys.TOKEN]: App.user.token
     });
-    const data = await App.server.awaitPacket(PacketDataKeys.DASHBOARD);
+    const data = await this.readPacket(PacketDataKeys.DASHBOARD);
+    if (this.lifecycleClosed || App.screen !== this) return;
+    if (!data) {
+      this.networkError("Не удалось обновить главное меню.", () => { App.screen = new Dashboard(); });
+      return;
+    }
     
     const db = data[PacketDataKeys.DASHBOARD];
     const du = db[PacketDataKeys.DASHBOARD_USER];
@@ -3328,7 +3336,8 @@ bottomMenu.appendChild(btnShop);
       });
 
       const backpackPacket =
-        await App.server.awaitPacket("bpg");
+        await this.readPacket("bpg", 3500);
+      if (this.lifecycleClosed || App.screen !== this) return;
 
       const dashboardDecorations =
         decorationsFromActiveBackpack(

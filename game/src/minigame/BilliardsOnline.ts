@@ -5,6 +5,7 @@ import { BafiaPoolEngine } from './BilliardsEngine';
 import { BafiaDartsEngine } from './DartsEngine';
 import { BafiaMatch3Engine } from './Match3Engine';
 import { BafiaBowlingEngine } from './BowlingEngine';
+import { BafiaGuessEngine } from './GuessEngine';
 
 const BafiaFirebaseConfig={
  apiKey:"AIzaSyCT2C4DGEeyz_zWKuePZRoRe0rI0cWiKrQ",
@@ -18,9 +19,10 @@ const hashRx=/^[a-f0-9]{64}$/;
 const clone=x=>x==null?null:JSON.parse(JSON.stringify(x));
 const idOf=app=>String(app?.user?.playerObjectId??'').trim();
 async function hashId(s){const a=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(String(s)));return [...new Uint8Array(a)].map(n=>n.toString(16).padStart(2,'0')).join('');}
-const gameOf=v=>v==='bowling'?'bowling':v==='match3'?'match3':v==='darts'?'darts':'pool';
+const gameOf=v=>v==='guess'?'guess':v==='bowling'?'bowling':v==='match3'?'match3':v==='darts'?'darts':'pool';
 const fail=m=>{throw new Error(m);};
 function makeMatch(invite){
+ if(invite.game==='guess')return BafiaGuessEngine.makeOnlineMatch(invite,crypto.randomUUID());
  if(invite.game==='bowling')return BafiaBowlingEngine.makeOnlineMatch(invite,crypto.randomUUID());
  if(invite.game==='match3')return BafiaMatch3Engine.makeOnlineMatch(invite,crypto.randomUUID());
  const game=gameOf(invite.game),state=game==='darts'?BafiaDartsEngine.create():BafiaPoolEngine.create();
@@ -36,8 +38,24 @@ function parseEnvelope(value){
  if(p===null)return null;
  if(!hashRx.test(p.a)||!hashRx.test(p.b)||p.a===p.b||typeof p.linked!=='boolean')fail('Некорректная связь игроков.');
  if(p.invite&&(!['pending','accepted','declined','cancelled'].includes(p.invite.status)||![0,1].includes(p.invite.from)||!Number.isFinite(p.invite.expiresAt)||typeof p.invite.id!=='string'))fail('Некорректное приглашение.');
- if(p.match&&(!Number.isSafeInteger(p.match.rev)||!['active','finished','closed'].includes(p.match.status)||(p.match.game==='bowling'?!BafiaBowlingEngine.validOnline(p.match.state):p.match.game==='match3'?!BafiaMatch3Engine.validOnline(p.match.state):(![0,1].includes(p.match.state?.turn)||!Array.isArray(p.match.state?.scores)))||!Number.isFinite(p.match.busyUntil)))fail('Некорректная партия.');
+ if(p.match&&(!Number.isSafeInteger(p.match.rev)||!['active','finished','closed'].includes(p.match.status)||(p.match.game==='guess'?!BafiaGuessEngine.validOnline(p.match.state):p.match.game==='bowling'?!BafiaBowlingEngine.validOnline(p.match.state):p.match.game==='match3'?!BafiaMatch3Engine.validOnline(p.match.state):(![0,1].includes(p.match.state?.turn)||!Array.isArray(p.match.state?.scores)))||!Number.isFinite(p.match.busyUntil)))fail('Некорректная партия.');
  return p;
+}
+
+// Each experimental window loads its own Firebase client. The bundled
+// browserLocalPersistence keeps polling on iOS even after goOffline(db).
+// Undo only this auth instance's storage subscription. Keep credentials.
+const watchedPoolAuth = new WeakSet<object>();
+function watchPoolAuthClose(signal: AbortSignal | undefined, auth: any) {
+  if(!signal || watchedPoolAuth.has(auth)) return;
+  watchedPoolAuth.add(auth);
+  const stop = () => {
+    const manager = auth.persistenceManager;
+    if(manager?.fullUserKey && typeof manager.boundEventHandler === 'function')
+      manager.persistence?._removeListener?.(manager.fullUserKey, manager.boundEventHandler);
+  };
+  if(signal.aborted) stop();
+  else signal.addEventListener('abort',stop,{once:true});
 }
 export function getBafiaPoolOnline(app){
  const id=idOf(app),old=sessions.get(app);
@@ -145,7 +163,7 @@ function makeSession(app,id){
    const name='bafia-minigames-'+hash;
    fb=getApps().find(a=>a.name===name)||initializeApp(BafiaFirebaseConfig,name);
    try{auth=initializeAuth(fb,{persistence:browserLocalPersistence});}catch{auth=getAuth(fb);}
-   await auth.authStateReady();check();
+   await auth.authStateReady();watchPoolAuthClose(app.closeSignal,auth);check();
    const user=auth.currentUser||(await signInAnonymously(auth)).user;check();uid=user.uid;
    db=getDatabase(fb);goOnline(db);
    offs.push(onValue(ref(db,'.info/serverTimeOffset'),s=>{if(current()&&Number.isFinite(s.val()))offset=s.val();}));
@@ -156,6 +174,7 @@ function makeSession(app,id){
   }catch(e){if(current())error='Не удалось подключиться к Firebase. '+String(e.message||e).slice(0,130);}
   finally{initialized=true;emit();}
  }
+ app.closeSignal?.addEventListener('abort',dispose,{once:true});
  const ready=init();
  const getError=()=>error||(!approved&&initialized?'Не удалось подключиться к Firebase.':approved&&!connected?'Связь с Firebase восстанавливается…':'');
  async function change(fn,overrides=null){
@@ -170,7 +189,7 @@ function makeSession(app,id){
    },{applyLocally:false});
    if(!result.committed)fail('Действие не подтверждено.');
    check();
-   if(pairId===pid){const next=parseEnvelope(result.snapshot.val());if(!(['match3','bowling'].includes(next?.match?.game)&&pair?.match?.id===next.match.id&&pair.match.rev>next.match.rev))pair=next;if(!pair)clearPair();error='';recompute();}
+   if(pairId===pid){const next=parseEnvelope(result.snapshot.val());if(!(['match3','bowling','guess'].includes(next?.match?.game)&&pair?.match?.id===next.match.id&&pair.match.rev>next.match.rev))pair=next;if(!pair)clearPair();error='';recompute();}
    return clone(view);
   }catch(e){if(current()){error=String(e.message||e).slice(0,200);emit();}throw e;}
  }
@@ -255,6 +274,12 @@ function makeSession(app,id){
  function readyGem(mid){return change((p,t)=>{const who=checkPair(p);if(p.match?.id!==mid)fail('Партия не найдена.');p.match=BafiaMatch3Engine.readyOnlineMatch(p.match,who,t);return p;});}
  function moveGem(mid,seq,a,b){return change((p,t)=>{const who=checkPair(p);if(p.match?.id!==mid)fail('Партия не найдена.');p.match=BafiaMatch3Engine.moveOnlineMatch(p.match,who,seq,a,b,t);return p;});}
  function throwBowling(mid,rev,shot){if(!BafiaBowlingEngine.validShot(shot))fail('Недействительный бросок.');return change((p,t)=>{const {s,m}=checkGame(p,mid,rev,'bowling',t);p.match=BafiaBowlingEngine.onlineThrow(m,s,shot,t);return p;});}
+ async function guessAction(mid,rev,action){
+  const who=view?.slot;
+  if(who!==0&&who!==1)fail('Нет активного игрока.');
+  const verified=action?.kind==='reveal'?await BafiaGuessEngine.commitment(mid,who,action.id,action.salt):null;
+  return change(p=>{const s=checkPair(p);if(p.match?.id!==mid||s!==who)fail('Партия изменилась.');p.match=BafiaGuessEngine.apply(p.match,s,rev,action,verified);return p;});
+ }
  function leave(mid){return change(p=>{const s=checkPair(p);if(!p.match||p.match.id!==mid)fail('Партия не найдена.');if(p.match.status!=='closed')p.match={...p.match,status:'closed',closedBy:s,busyUntil:0};return p;});}
  async function unpair(){
   const p=pair;if(!pairId)return null;
@@ -262,7 +287,7 @@ function makeSession(app,id){
   if(p&&!p.linked&&p.a===hash)try{await remove(ref(db,'auto/mail/'+p.b+'/'+uid));}catch{}
   const dst=path();try{await remove(dst);}catch(e){if(pairLoaded)throw e;}clearPair();return null;
  }
- function dispose(){if(disposed)return;if(approved&&connected)void remove(presenceRef()).catch(()=>{});disposed=true;clearInterval(presenceTimer);document.removeEventListener('visibilitychange',syncPresence);for(const stop of [...availabilityStops])stop();for(const off of offs)off();offs=[];pairOff?.();mailOff?.();if(expiryTimer)clearTimeout(expiryTimer);if(db)goOffline(db);listeners.clear();}
+ function dispose(){if(disposed)return;if(approved&&connected)void remove(presenceRef()).catch(()=>{});disposed=true;app.closeSignal?.removeEventListener('abort',dispose);clearInterval(presenceTimer);document.removeEventListener('visibilitychange',syncPresence);for(const stop of [...availabilityStops])stop();for(const off of offs)off();offs=[];pairOff?.();mailOff?.();if(expiryTimer)clearTimeout(expiryTimer);if(db)goOffline(db);listeners.clear();}
  return {
   get disposed(){return disposed;},get isReady(){return initialized;},get hasPair(){return !!view;},get canInvite(){return approved&&connected;},
   getView:()=>clone(view), getError,getCode:()=>null,
@@ -270,6 +295,6 @@ function makeSession(app,id){
   getIncomingInvitesEnabled:()=>enabled,setIncomingInvitesEnabled(v){enabled=!!v;touched=true;persistPref();void syncPresence();recompute();return enabled;},
   getIncomingDirectInvites:()=>clone(inbox),dismissDirectInvite(iid){dismissed.add(iid);recompute();return true;},
   hashPlayerId:hashId,matchesPeer:async x=>view?.peerHash===await hashId(x),matchesAutoPeer:async(x,h)=>h===await hashId(x),matchesDirectPeer:async(x,h)=>h===await hashId(x),
-  watchPlayerAvailable,pollNow:async()=>{await ready;return clone(view);},createDirectInvite,acceptDirectInvite,declineDirectInvite,invite,reply,cancel,shoot,throwDart,readyGem,moveGem,throwBowling,leave,unpair
+  watchPlayerAvailable,pollNow:async()=>{await ready;return clone(view);},createDirectInvite,acceptDirectInvite,declineDirectInvite,invite,reply,cancel,shoot,throwDart,readyGem,moveGem,throwBowling,guessAction,leave,unpair
  };
 }

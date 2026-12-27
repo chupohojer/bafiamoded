@@ -1,3 +1,4 @@
+import { trackDecoration, releaseDecoration } from "../utils/Decorations";
 import PacketDataKeys from "../../../core/src/PacketDataKeys";
 import App from "../App";
 import { getAvatarImg, getTexture } from "../utils/Resources";
@@ -80,6 +81,7 @@ function renderTintedLottie(
   animationData: any,
   color?: string
 ) {
+  releaseDecoration(container);
   container.innerHTML = "";
 
   if(!animationData) return null;
@@ -95,6 +97,7 @@ function renderTintedLottie(
     animationData: JSON.parse(JSON.stringify(animationData))
   });
 
+  trackDecoration(container, animation);
   if(color) {
     animation.addEventListener("DOMLoaded", () => {
       const svg = container.querySelector("svg");
@@ -658,7 +661,7 @@ export default class Backpack extends Screen {
       });
 
       const packet =
-        await App.server.awaitPacket("bpg");
+        await App.server.requirePacket("bpg");
 
       const data = packet.bp ?? {};
 
@@ -1087,7 +1090,7 @@ export default class Backpack extends Screen {
                   );
 
                   const response =
-                    await App.server.awaitPacket(
+                    await App.server.requirePacket(
                       responseType
                     );
 
@@ -1342,7 +1345,7 @@ export default class Backpack extends Screen {
                   );
 
                   const response =
-                    await App.server.awaitPacket(
+                    await App.server.requirePacket(
                       "bdad"
                     );
 
@@ -1649,7 +1652,7 @@ export default class Backpack extends Screen {
                     }
                   );
 
-                  await App.server.awaitPacket(
+                  await App.server.requirePacket(
                     responseType
                   );
 
@@ -1805,7 +1808,7 @@ export default class Backpack extends Screen {
                 }
               );
 
-              await App.server.awaitPacket(
+              await App.server.requirePacket(
                 "baiedd"
               );
 
@@ -2215,7 +2218,7 @@ export default class Backpack extends Screen {
                     }
                   );
 
-                  await App.server.awaitPacket(
+                  await App.server.requirePacket(
                     "biad"
                   );
 

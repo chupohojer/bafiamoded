@@ -98,6 +98,43 @@ class App extends Events<AppEvents> {
       );
     };
 
+  get closeSignal() { return this.#hostEvents.signal; }
+  #tickTimer = 0;
+  #hostEvents = new AbortController();
+  #windowClose?: {remove(): void};
+  #focusTimers = new Set<number>();
+  #restoreTransform?: string;
+  #pendingDelays = new Map<number, () => void>();
+
+  bindWindowClose() {
+    this.#windowClose?.remove();
+    this.#windowClose = this.win.on("close", () => this.destroy(false));
+  }
+
+  #afterFocus(callback: () => void, delay: number) {
+    const id = window.setTimeout(() => {
+      this.#focusTimers.delete(id);
+      if(this.isAlive) callback();
+    }, delay);
+    this.#focusTimers.add(id);
+  }
+
+  #delay(resolve: (result: boolean) => void, ms: number) {
+    if(!this.isAlive) { resolve(false); return 0; }
+    const id = window.setTimeout(() => {
+      this.#pendingDelays.delete(id);
+      resolve(false);
+    }, ms);
+    this.#pendingDelays.set(id, () => resolve(false));
+    return id;
+  }
+
+  #cancelDelay(id: number) {
+    window.clearTimeout(id);
+    this.#pendingDelays.get(id)?.();
+    this.#pendingDelays.delete(id);
+  }
+
   #windowEvents = {
     popState: (e: PopStateEvent) => this.emit("popstate", e),
     focusOut: (e: FocusEvent) => {
@@ -108,12 +145,14 @@ class App extends Events<AppEvents> {
           (node instanceof HTMLElement && node.isContentEditable);
         // Moving focus into a text field is keyboard opening, not dismissal.
         if(isEditable(e.relatedTarget)) return;
-        setTimeout(() => {
+        this.#afterFocus(() => {
           if(isEditable(document.activeElement)) return;
           window.scrollTo(0, 0);
+          this.#restoreTransform ??= document.body.style.transform;
           document.body.style.transform = "translateZ(0)";
-          setTimeout(() => {
-            document.body.style.transform = "";
+          this.#afterFocus(() => {
+            document.body.style.transform = this.#restoreTransform ?? "";
+            this.#restoreTransform = undefined;
           }, 50);
         }, 100);
       }
@@ -132,6 +171,7 @@ class App extends Events<AppEvents> {
 
     wrap(this, "title", (v: string) => (this.win.title = `${v} - Мафия онлайн`));
     wrap(this, "screen", (v: Screen) => {
+      if(!this.isAlive) { v?.destroy(); return; }
       this.call("screenChange", v);
       this.screen?.destroy();
       this.element.appendChild(v.element);
@@ -139,17 +179,18 @@ class App extends Events<AppEvents> {
     });
 
     let dt = 0;
-    setInterval(() => {
+    this.#tickTimer = window.setInterval(() => {
       this.tick(dt);
       dt++;
     }, 50);
   }
 
   async init() {
-    if(this.#isInitialized) return;
+    if(!this.isAlive || this.#isInitialized) return;
     this.#isInitialized = true;
 
     await this.settings.init();
+    if(!this.isAlive) return;
 
     if(isMobile()) {
       if(this.settings.data.window.zoom > 0.9)
@@ -162,8 +203,14 @@ class App extends Events<AppEvents> {
 
     this.element.tabIndex = 0;
     this.element.style.zoom = this.settings.data.window.zoom + "";
-    this.element.appendChild(await style(`${this.config.path}/assets/styles/main.json`),);
-    if(isMobile()) this.element.appendChild(await style(`${this.config.path}/assets/styles/mobile.json`),);
+    const mainStyle = await style(`${this.config.path}/assets/styles/main.json`);
+    if(!this.isAlive) return;
+    this.element.appendChild(mainStyle);
+    if(isMobile()) {
+      const mobileStyle = await style(`${this.config.path}/assets/styles/mobile.json`);
+      if(!this.isAlive) return;
+      this.element.appendChild(mobileStyle);
+    }
     this.width = this.element.clientWidth;
     this.height = this.element.clientHeight;
     this.server = new Server();
@@ -256,13 +303,13 @@ class App extends Events<AppEvents> {
     try {
       const settled = await Promise.race([
         pending.then(() => true, () => true),
-        new Promise<boolean>(resolve => { timer = window.setTimeout(() => resolve(false), 12000); })
+        new Promise<boolean>(resolve => { timer = this.#delay(resolve, 12000); })
       ]);
       if(this.privateMessageNotificationsEnabled) return false;
       const cleared = await this.clearPrivateMessagePushSubscription();
       return settled && cleared;
     } finally {
-      if(timer !== undefined) window.clearTimeout(timer);
+      if(timer !== undefined) this.#cancelDelay(timer);
     }
   }
 
@@ -320,9 +367,9 @@ class App extends Events<AppEvents> {
 
       let timer: number | undefined;
       try {
-        const activated = await Promise.race([this.server?.tryRegisterOfficialCloudMessagingToken() ?? Promise.resolve(false), new Promise<boolean>(resolve => { timer = window.setTimeout(() => resolve(false), 15000); })]);
+        const activated = await Promise.race([this.server?.tryRegisterOfficialCloudMessagingToken() ?? Promise.resolve(false), new Promise<boolean>(resolve => { timer = this.#delay(resolve, 15000); })]);
         return activated ? 'enabled-background' : 'enabled';
-      } finally { if(timer !== undefined) window.clearTimeout(timer); }
+      } finally { if(timer !== undefined) this.#cancelDelay(timer); }
     } catch(error) {
       console.error(
         'Notification enable error',
@@ -431,6 +478,7 @@ class App extends Events<AppEvents> {
       }
 
       if(!this.privateMessageNotificationsEnabled) return false;
+      const shownAt=Date.now();
       await registration.showNotification(
         options.title ||
           'Новое личное сообщение',
@@ -438,7 +486,9 @@ class App extends Events<AppEvents> {
           body,
           icon,
           tag,
+          timestamp: shownAt,
           data: {
+            bafiaShownAt: shownAt,
             kind:
               'bafia-private-message',
             ...(
@@ -457,6 +507,36 @@ class App extends Events<AppEvents> {
 
       return false;
     }
+  }
+
+  async closeConfirmedPrivateNotifications(
+    reads: {friendship: string; player: string; before: number}[]
+  ) {
+    const account = this.user?.objectId;
+    if(!account || !reads.length || !window.isSecureContext || !('serviceWorker' in navigator)) return;
+    try {
+      const registration = this.#notificationServiceWorkerRegistration ??
+        await navigator.serviceWorker.getRegistration(document.baseURI);
+      if(!registration || typeof registration.getNotifications !== 'function' || this.user?.objectId !== account) return;
+      const tags = new Map<string,{friendship:string;player:string;before:number}>();
+      for(const read of reads) {
+        if(!read.friendship || !read.player || !Number.isFinite(read.before) || read.before<=0) continue;
+        tags.set(`bafia-private-${read.friendship}`,read);
+        tags.set(`bafia-private-player-${read.player}`,read);
+      }
+      if(!tags.size) return;
+      for(const note of await registration.getNotifications()) {
+        if(this.user?.objectId !== account) return;
+        const read = tags.get(note.tag);
+        if(!read) continue;
+        // Never close a newer push racing with a read confirmation.
+        const time = Number(note.data?.bafiaShownAt ?? note.timestamp);
+        if(!Number.isFinite(time) || time<=0 || time>read.before) continue;
+        if(note.data?.friendship && String(note.data.friendship)!==read.friendship) continue;
+        if(note.data?.playerObjectId && String(note.data.playerObjectId)!==read.player) continue;
+        note.close();
+      }
+    } catch { /* Notification Center can be unavailable; leave notifications intact. */ }
   }
 
   #initNotificationClickHandling() {
@@ -557,13 +637,8 @@ class App extends Events<AppEvents> {
         break;
       }
 
-      await new Promise<void>(
-        resolve =>
-          window.setTimeout(
-            resolve,
-            250
-          )
-      );
+      await new Promise<boolean>(resolve => this.#delay(resolve, 250));
+      if(!this.isAlive) return;
     }
 
     if(
@@ -782,10 +857,14 @@ class App extends Events<AppEvents> {
 
   async #loadImgs() {
     for(let i = 1; i < 11; i++) {
+      if(!this.isAlive) return;
       this.resources[`role_${i}`] = await fs.loadImageAsDataURL(`${this.config.path}/assets/textures/roles/${i}.png`,);
     }
+    if(!this.isAlive) return;
     this.resources["unknownChat"] = await fs.loadImageAsDataURL(`${this.config.path}/assets/textures/roles/unknown_chat.png`,);
+    if(!this.isAlive) return;
     this.resources["barmanChat"] = await fs.loadImageAsDataURL(`${this.config.path}/assets/textures/roles/barman_chat.png`,);
+    if(!this.isAlive) return;
     this.resources["mafiaChat"] = await fs.loadImageAsDataURL(`${this.config.path}/assets/textures/roles/mafia_chat.png`,);
   }
   #initCommands(){
@@ -793,13 +872,13 @@ class App extends Events<AppEvents> {
     CommandManager.register(new RejoinCommand());
   }
   #initEvents() {
-    this.element.addEventListener("focus", (e) => this.emit("focus", e), true);
-    this.element.addEventListener("blur", (e) => this.emit("unfocus", e), true);
-    this.element.addEventListener("click", (e) => this.emit("click", e), true);
-    this.element.addEventListener("contextmenu", (e) => this.emit("contextmenu", e), true);
-    this.element.addEventListener( "keydown", (e) => this.emit("keydown", e), true);
-    this.element.addEventListener("keyup", (e) => this.emit("keyup", e), true);
-    this.element.addEventListener("wheel", (e) => this.emit("wheel", e), true);
+    this.element.addEventListener("focus", (e) => this.emit("focus", e), {capture:true, signal:this.#hostEvents.signal});
+    this.element.addEventListener("blur", (e) => this.emit("unfocus", e), {capture:true, signal:this.#hostEvents.signal});
+    this.element.addEventListener("click", (e) => this.emit("click", e), {capture:true, signal:this.#hostEvents.signal});
+    this.element.addEventListener("contextmenu", (e) => this.emit("contextmenu", e), {capture:true, signal:this.#hostEvents.signal});
+    this.element.addEventListener( "keydown", (e) => this.emit("keydown", e), {capture:true, signal:this.#hostEvents.signal});
+    this.element.addEventListener("keyup", (e) => this.emit("keyup", e), {capture:true, signal:this.#hostEvents.signal});
+    this.element.addEventListener("wheel", (e) => this.emit("wheel", e), {capture:true, signal:this.#hostEvents.signal});
     window.addEventListener("popstate", this.#windowEvents.popState, true);
     window.addEventListener("focusout", this.#windowEvents.focusOut, true);
     window.addEventListener(
@@ -851,7 +930,6 @@ class App extends Events<AppEvents> {
       }
     });
 
-    this.win.on("close", () => this.destroy());
     this.on("popstate", () => {
       this.screen.emit("preBack");
       history.pushState({ back: true }, "back", "");
@@ -890,6 +968,14 @@ class App extends Events<AppEvents> {
   }
 
   #destroyEvents() {
+    this.#windowClose?.remove();
+    this.#windowClose = undefined;
+    this.#hostEvents.abort();
+    for(const timer of this.#focusTimers) window.clearTimeout(timer);
+    this.#focusTimers.clear();
+    if(this.#restoreTransform !== undefined && ["translateZ(0)", "translateZ(0px)"].includes(document.body.style.transform))
+      document.body.style.transform = this.#restoreTransform;
+    for(const id of this.#pendingDelays.keys()) this.#cancelDelay(id);
     this.removeAllEvents();
 
     if(
@@ -901,8 +987,8 @@ class App extends Events<AppEvents> {
       );
     }
 
-    window.removeEventListener("popstate", this.#windowEvents.popState);
-    window.removeEventListener("focusout", this.#windowEvents.focusOut);
+    window.removeEventListener("popstate", this.#windowEvents.popState, true);
+    window.removeEventListener("focusout", this.#windowEvents.focusOut, true);
     window.removeEventListener(
       "orientationchange",
       this.#windowEvents.orientationChange,
@@ -922,20 +1008,24 @@ class App extends Events<AppEvents> {
       [];
   }
 
-  destroy() {
+  destroy(closeWindow = true) {
     if(!this.isAlive) return;
     this.isAlive = false;
-    this.win.close();
-    this.resources = {};
-    this.components.forEach((e) => e.destroy());
-    this.boxs.forEach((e) => e.destroy());
-    this.element.remove();
+    window.clearInterval(this.#tickTimer);
     this.#destroyEvents();
-    this.server.destroy();
-    if(this.settings.data.developer) {
-      // @ts-ignore
-      window['apps'].splice(this.appId, 1);
+    // Stop sends before Room.destroy() runs. Closing the window is not a room exit.
+    this.server?.destroy();
+    const children = [this.screen, ...this.boxs, ...this.components];
+    for(const child of new Set(children)) {
+      try { child?.destroy(); } catch(error) { console.warn('Cleanup failed', error); }
     }
+    this.screen = undefined as unknown as Screen;
+    this.boxs.length = this.components.length = 0;
+    this.resources = {};
+    this.element?.remove();
+    const apps = (window as any).apps;
+    if(Array.isArray(apps) && apps.includes(this)) apps.splice(apps.indexOf(this), 1);
+    if(closeWindow) this.win?.close();
   }
 }
 

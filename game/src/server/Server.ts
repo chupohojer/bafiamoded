@@ -8,12 +8,12 @@ import Dashboard from "../screen/Dashboard";
 import Room from "../screen/Room";
 import format from '../../../core/src/utils/format';
 import ConfirmBox from "../dialog/ConfirmBox";
-import { wait } from "../../../core/src/utils/utils";
 import { Logger } from "../../../core/src/logger";
 import { MafiaEndpointRotation, MAFIA_OPEN_TIMEOUT } from "../utils/MafiaEndpoints";
 
 interface ServerEvents {
   connect: () => void
+  ready: () => void
   message: (data: any) => void
   close: (ip: string) => void
 }
@@ -91,6 +91,8 @@ export default class Server extends Events<ServerEvents> {
     A notification deep-link only gives us the friendship id, while
     PrivateChat also needs the peer player id + user object.
   */
+  private friendshipSnapshotRequest?: {socket:WebSocket;account:string;before:number};
+
   private latestFriendshipEntries:
     any[] =
       [];
@@ -107,18 +109,30 @@ export default class Server extends Events<ServerEvents> {
   private officialCloudMessagingProbeReported =
     false;
 
+  private socketEvents?: AbortController;
+  private retryTimer = 0;
+  private registrationTimer = 0;
+
+  private releaseSocketEvents() {
+    this.socketEvents?.abort();
+    this.socketEvents = undefined;
+    window.clearTimeout(this.registrationTimer);
+    window.clearTimeout(this.retryTimer);
+    clearTimeout(this.openingTimer);
+  }
   constructor(){
     super();
 
-    this.on('close', async(ip) => {
+    this.on('close', (ip) => {
       this.stopPrivateMessageUnreadPolling();
       if(!this.isReconnectingEnabled) return;
       const closedSocket=this.webSocket;
       const delay=this.endpointRotation.nextDelay();
       this.logger.info('[Связь] Повторное подключение через '+delay+' мс');
-      await wait(delay);
-      if(!this.isReconnectingEnabled||this.webSocket!==closedSocket)return;
-      this.connect();
+      window.clearTimeout(this.retryTimer);
+      this.retryTimer = window.setTimeout(() => {
+        if(this.isReconnectingEnabled && this.webSocket === closedSocket) this.connect();
+      }, delay);
     });
 
     this.connect();
@@ -136,9 +150,11 @@ export default class Server extends Events<ServerEvents> {
   connect(url?: string) {
     if(!this.isReconnectingEnabled)return;
     if(this.webSocket && this.webSocket.readyState!==WebSocket.CLOSED)return;
+    this.releaseSocketEvents();
     const configured = localStorage.ip || url || App.config.uriServer;
     const ip = this.endpointRotation.pick(configured);
     this.logger.info('[Связь] Подключение: '+ip);
+    this.cancelRequests();
     this.roomRecoveryReadySocket=undefined;
     try{this.webSocket = new WebSocket(ip);}catch(error){
       this.endpointRotation.failedToOpen();
@@ -147,6 +163,8 @@ export default class Server extends Events<ServerEvents> {
       return;
     }
     const socket=this.webSocket;
+    this.socketEvents = new AbortController();
+    const options = {signal: this.socketEvents.signal};
     let opened=false,openedAt=0;
     const timer=setTimeout(()=>{
       if(this.webSocket===socket && socket.readyState===WebSocket.CONNECTING) {
@@ -162,16 +180,18 @@ export default class Server extends Events<ServerEvents> {
       opened=true;openedAt=Date.now();this.endpointRotation.opened();
       this.logger.info('[Связь] Соединение открыто: '+ip);
       void this.#init();
-    });
-    socket.addEventListener('error', (e) => console.error(e));
+    }, options);
+    socket.addEventListener('error', (e) => console.error(e), options);
     socket.addEventListener('close', e=>{
       clearOpening();
       if(this.webSocket!==socket)return;
+      this.releaseSocketEvents();
       this.roomRecoveryReadySocket=undefined;
+      this.cancelRequests();
       if(!opened)this.endpointRotation.failedToOpen();
       this.logger.info('[Связь] Соединение закрыто. Код: '+e.code+'. Время: '+(opened?Math.round((Date.now()-openedAt)/1000):0)+' с');
       this.emit('close',ip);
-    });
+    }, options);
 
     const ReversePacketDataKeys = Object.fromEntries(Object.entries(PacketDataKeys).map(([k, v]) => [v, k]));
 
@@ -195,9 +215,11 @@ export default class Server extends Events<ServerEvents> {
     }
 
     socket.addEventListener('message', e => {
-      if(this.webSocket!==socket)return;
-      let json = JSON.parse(e.data);
-      let log = JSON.parse(e.data);
+      if(!this.currentSocket(socket))return;
+      let json;
+      try { json = JSON.parse(e.data); } catch { return; }
+      if (!json || typeof json !== "object" || this.ambiguousReply(json)) return;
+      const packetType = json[PacketDataKeys.TYPE];
 
       // The default price comes from the original client; prefer an explicit server quote.
       const config = json[PacketDataKeys.SERVER_CONFIG];
@@ -209,9 +231,8 @@ export default class Server extends Events<ServerEvents> {
       }
       this.call('message', json);
       if(json[PacketDataKeys.TIMER] && Object.keys(json).length == 1) return;
-      if(json[PacketDataKeys.TYPE] == 'usi' || (PacketDataKeys.TOKEN in json && PacketDataKeys.USER_OBJECT_ID in json)) delete log[PacketDataKeys.USER_ID][PacketDataKeys.TOKEN];
-      this.logger.info(log);
-    });
+      this.logger.info("recv", typeof packetType === "string" ? packetType : "untyped");
+    }, options);
   }
 
   private friendshipListEntries(
@@ -502,6 +523,19 @@ export default class Server extends Events<ServerEvents> {
 
     const now =
       Date.now();
+
+    const request = this.friendshipSnapshotRequest;
+    if(request && request.socket===this.webSocket && request.account===String(App.user?.objectId??'')) {
+      this.friendshipSnapshotRequest=undefined;
+      const reads: {friendship:string;player:string;before:number}[] = [];
+      for(const [player,row] of rows) {
+        const value = row.entry?.[PacketDataKeys.NEW_MESSAGES];
+        const friendship = String(row.entry?.[PacketDataKeys.OBJECT_ID]??'');
+        // Explicit server zero only. Missing/nonnumeric counters are not evidence.
+        if(friendship && (value===0 || value==='0')) reads.push({friendship,player,before:request.before});
+      }
+      if(reads.length) void App.closeConfirmedPrivateNotifications(reads);
+    }
 
     const previousCounts =
       this.privateMessageUnreadCounts;
@@ -1616,7 +1650,7 @@ export default class Server extends Events<ServerEvents> {
         }
       );
 
-      await responsePromise;
+      if (!await responsePromise) return false;
       if(!current()) {
         if(!App.privateMessageNotificationsEnabled) await App.clearPrivateMessagePushSubscription();
         return false;
@@ -1663,8 +1697,10 @@ export default class Server extends Events<ServerEvents> {
     this.call('connect');
     this.logger.info(`Connected to server`);
 
-    if(App.config.auth){
-      await this.auth.auth();
+    const socket = this.webSocket;
+    if (App.config.auth || this.auth.lastAuth) {
+      await this.auth.auth(App.config.auth || this.auth.lastAuth);
+      if (!this.currentSocket(socket)) return;
     } else {
       App.screen = new Authorization();
     }
@@ -1680,6 +1716,7 @@ export default class Server extends Events<ServerEvents> {
       Official FCM push is now the background notification source, so this
       legacy unread-count polling is no longer needed.
     */
+    if(this.canSend()) this.emit('ready');
     this.stopPrivateMessageUnreadPolling();
 
     this.removeByKey('bafia-global-server-handler');
@@ -1804,62 +1841,127 @@ export default class Server extends Events<ServerEvents> {
     }).key('bafia-global-server-handler');
 
     if(App.config.auth) {
-      window.setTimeout(
+      this.registrationTimer = window.setTimeout(
         () => {
-          void this.tryRegisterOfficialCloudMessagingToken();
+          if (this.currentSocket(socket) && this.roomRecoveryReadySocket === socket) void this.tryRegisterOfficialCloudMessagingToken();
         },
         1500
       );
     }
   }
 
-  send(data: object): void
-  send(type: string, data: object): void
-  send(type: string|object, data?: object){
-    let d: any;
-    if(typeof type == 'object'){
-      d = JSON.stringify(type);
-    } else {
-      d = JSON.stringify({ [PacketDataKeys.TYPE]: type, ...data});
-    }
-    this.webSocket.send(d);
-    try {
-      const json = JSON.parse(d);
-      if(json.ty == 'sin' && json.pw && json.e) return;
+  private pendingPackets = new Map<() => void, string>();
+  // Keep only channel names, never a reference to a closed screen.
+  private abandonedReplies = new Set<string>();
 
-      if(PacketDataKeys.TOKEN in json && PacketDataKeys.USER_OBJECT_ID in json) {
-        delete json[PacketDataKeys.TOKEN];
-        this.logger.info('send', json);
-        return;
-      }
-    } catch {}
-
-
-    this.logger.info('send', d);
+  private replyChannel(types: string[]) {
+    if (types.includes(PacketDataKeys.ROOM_ENTER) || types.includes(PacketDataKeys.ROOM_STATISTICS)) return "room";
+    if (types.includes("pcmsr")) return "private";
+    if (types.includes("mmrr")) return "match";
+    return "";
   }
 
-  async awaitPacket(type: string|string[], timeout = 10_000_000): Promise<any> {
-    return new Promise<any>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.off('message', onMessage as any);
-        reject(new Error(`awaitPacket timeout: ${type}`));
-      }, timeout);
+  private ambiguousReply(packet:any) {
+    if (!this.abandonedReplies.size) return false;
+    const channel = this.replyChannel([packet[PacketDataKeys.TYPE]]);
+    if (!channel || !this.abandonedReplies.has(channel)) return false;
+    const identifier = channel === "room"
+      ? packet[PacketDataKeys.ROOM_OBJECT_ID] ?? packet[PacketDataKeys.ROOM]?.[PacketDataKeys.OBJECT_ID] ??
+        packet[PacketDataKeys.ROOM_STATISTICS]?.[PacketDataKeys.ROOM_OBJECT_ID]
+      : channel === "private" ? packet[PacketDataKeys.FRIENDSHIP] : null;
+    const overlap = Array.from(this.pendingPackets.values()).includes(channel);
+    if (!overlap) {
+      this.abandonedReplies.delete(channel);
+      return true;
+    }
+    // A reply without an owner could authorize the wrong action or reveal a
+    // different conversation. Only a fresh connection disambiguates it.
+    if (typeof identifier === "string" && identifier) return false;
+    this.webSocket.close();
+    return true;
+  }
 
-      const onMessage = (message: any) => {
-        if(typeof type == 'string' ? message[PacketDataKeys.TYPE] == type : type.includes(message[PacketDataKeys.TYPE])) {
-          clearTimeout(timer);
-          this.off('message', onMessage as any);
-          resolve(message);
-        }
+  authenticating?: WebSocket;
+
+  currentSocket(socket: WebSocket) {
+    return this.isReconnectingEnabled && !!socket && socket === this.webSocket && socket.readyState === WebSocket.OPEN;
+  }
+
+  canSend() {
+    return this.currentSocket(this.webSocket) && this.authenticating !== this.webSocket;
+  }
+
+  // Never queue a command. true means handed to the open socket, not a server ACK.
+  send(type: string|object, data?: object): boolean {
+    if (!this.canSend()) return false;
+    return this.writePacket(type, data);
+  }
+
+  writePacket(type: string|object, data?: object): boolean {
+    const socket = this.webSocket;
+    if (!this.currentSocket(socket)) return false;
+    const packet: any = typeof type === "string" ? { [PacketDataKeys.TYPE]: type, ...data } : type;
+    try {
+      socket.send(JSON.stringify(packet));
+    } catch {
+      this.logger.warn("Сбой отправки");
+      return false;
+    }
+    const kind = packet?.[PacketDataKeys.TYPE];
+    if(kind===PacketDataKeys.ADD_CLIENT_TO_FRIENDSHIP_LIST) {
+      const account=String(App.user?.objectId??'');
+      if(!this.friendshipSnapshotRequest || this.friendshipSnapshotRequest.socket!==socket || this.friendshipSnapshotRequest.account!==account)
+        this.friendshipSnapshotRequest={socket,account,before:Date.now()};
+    }
+    if (kind !== "sin") this.logger.info("send", typeof kind === "string" ? kind : "untyped");
+    return this.currentSocket(socket);
+  }
+
+  private cancelRequests() {
+    for (const cancel of this.pendingPackets.keys()) cancel();
+    this.abandonedReplies.clear();
+    this.authenticating = undefined;
+  }
+
+  async requirePacket(type: string|string[], timeout?: number) {
+    const packet = await this.awaitPacket(type, timeout);
+    if (!packet) throw new Error("Сервер не подтвердил операцию");
+    return packet;
+  }
+
+  // Cancellation is a normal result. Detach all three callbacks even if dispatch
+  // is already iterating a snapshot of the old listeners.
+  awaitPacket(type: string|string[], timeout = 12000, signal?: AbortSignal,
+              accepts?: (packet: any) => boolean): Promise<any> {
+    const socket = this.webSocket;
+    if (!this.currentSocket(socket) || signal?.aborted) return Promise.resolve(null);
+    const types = typeof type === "string" ? [type] : type;
+    const channel = this.replyChannel(types);
+    return new Promise(resolve => {
+      const finish = (packet: any) => {
+        if (!this.pendingPackets.delete(cancel)) return;
+        if (channel && !packet && signal && this.currentSocket(socket)) this.abandonedReplies.add(channel);
+        if (packet && channel) this.abandonedReplies.delete(channel);
+        window.clearTimeout(timer);
+        listener.remove();
+        signal?.removeEventListener("abort", cancel);
+        resolve(packet);
       };
-
-      this.on("message", onMessage);
+      const cancel = () => finish(null);
+      const listener = this.on("message", packet => {
+        if (!this.currentSocket(socket)) return cancel();
+        if (types.includes(packet?.[PacketDataKeys.TYPE]) && (!accepts || accepts(packet))) finish(packet);
+      });
+      const timer = window.setTimeout(cancel, timeout);
+      this.pendingPackets.set(cancel, channel);
+      signal?.addEventListener("abort", cancel, {once:true});
     });
   }
 
   destroy(){
     this.isReconnectingEnabled=false;
-    clearTimeout(this.openingTimer);
+    this.cancelRequests();
+    this.releaseSocketEvents();
     this.stopPrivateMessageUnreadPolling();
     this.removeAllEvents();
     this.webSocket?.close();

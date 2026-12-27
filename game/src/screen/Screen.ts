@@ -3,7 +3,6 @@ import { ensureBafiaAppearance } from "../utils/Appearance";
 import { ensureChatSizes } from "../utils/ChatSizes";
 import { getBackgroundImg } from "../utils/Resources";
 import Events from "../../../core/src/Events";
-import { wait } from "../../../core/src/utils/utils";
 
 interface ScreenEvents {
   tick: (dt: number) => void
@@ -23,7 +22,10 @@ export default class Screen extends Events<ScreenEvents> {
   intervals = new Map<string, number>();
   timeouts = new Map<string, number>();
 
-  constructor(public name = "Screen"){
+  protected lifecycleClosed = false;
+  private bindingTimer = 0;
+  private bindings: {remove(): void}[] = [];
+  constructor(public name = "Screen", listenImmediately = false){
     super();
     this.element = document.createElement('div');
     this.element.tabIndex = 1;
@@ -33,14 +35,20 @@ export default class Screen extends Events<ScreenEvents> {
     ensureChatSizes(App.element);
     if(name!=='Room' && name!=='PrivateChat' && name!=='GlobalChat')void this.setBackdrop();
 
-    wait(50).then(() => {
-      App.on('resize', e => this.emit('resize', e)).key(`screen_${name}`);
-      App.on('keydown', e => this.emit('keydown', e)).key(`screen_${name}`);
-      App.on('keyup', e => this.emit('keyup', e)).key(`screen_${name}`);
-      App.on('click', e => this.emit('click', e)).key(`screen_${name}`);
-      App.server.on('message', data => this.emit('message', data)).key(`screen_${name}`);
+    const listen = () => this.bindings.push(App.server.on('message', data => this.emit('message', data)).key(`screen_${name}`));
+    if (listenImmediately) listen();
+    this.bindingTimer = window.setTimeout(() => {
+      this.bindingTimer = 0;
+      if (this.lifecycleClosed || !App.isAlive) return;
+      this.bindings.push(
+        App.on('resize', e => this.emit('resize', e)).key(`screen_${name}`),
+        App.on('keydown', e => this.emit('keydown', e)).key(`screen_${name}`),
+        App.on('keyup', e => this.emit('keyup', e)).key(`screen_${name}`),
+        App.on('click', e => this.emit('click', e)).key(`screen_${name}`),
+      );
+      if (!listenImmediately) listen();
       this.element.focus();
-    });
+    }, 50);
 
     this.on('preBack', () => {
       if(App.boxs.length > 0)
@@ -79,20 +87,88 @@ export default class Screen extends Events<ScreenEvents> {
     } catch {}
   }
 
+  protected network = new AbortController();
+  protected loadSocket?: WebSocket;
+  private networkNotice?: HTMLElement;
+
+  protected beginLoad() {
+    const socket = App.server.webSocket;
+    if (this.lifecycleClosed || (socket && this.loadSocket === socket)) return false;
+    this.network.abort();
+    this.network = new AbortController();
+    this.loadSocket = socket;
+    this.clearNetworkError();
+    return true;
+  }
+
+  protected currentLoad(socket: WebSocket) {
+    return !this.lifecycleClosed && App.isAlive && App.screen === this &&
+      this.loadSocket === socket && App.server.currentSocket(socket);
+  }
+
+  protected readPacket(type: string|string[], ms = 10000, accepts?: (data:any) => boolean) {
+    return App.server.awaitPacket(type, ms, this.network.signal, accepts);
+  }
+
+  protected clearNetworkError() {
+    this.networkNotice?.remove();
+    this.networkNotice = undefined;
+  }
+
+  protected networkError(text: string, retry?: () => void) {
+    if (this.lifecycleClosed || !App.isAlive) return;
+    this.networkNotice?.remove();
+    const notice = this.networkNotice = document.createElement('div');
+    notice.className = 'bafia-connection-error';
+    notice.setAttribute('role','status');
+    notice.style.cssText = 'background:#342c31;color:#fff4ec;padding:12px;text-align:center;flex:none;z-index:5';
+    notice.textContent = text;
+    const actions = document.createElement('div');
+    const button = (label:string, action:()=>void) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = label;
+      b.style.cssText='margin:8px 4px 0;padding:9px 16px;border:0;border-radius:8px;background:#962b38;color:white';
+      b.onclick = () => {
+        if (this.lifecycleClosed || !notice.isConnected || App.screen !== this) return;
+        notice.remove();
+        action();
+      };
+      actions.appendChild(b);
+    };
+    if (retry) button('Повторить', () => { this.loadSocket = undefined; retry(); });
+    button('Назад', () => this.emit('back'));
+    notice.appendChild(actions);
+    this.element.prepend(notice);
+  }
+
   reconnect() {
 
   }
 
-  setInterval(name: string, handler: Function, timeout: number){
-    this.intervals.set(name, setInterval(handler, timeout));
+  setInterval(name: string, handler: Function, timeout: number) {
+    if (this.lifecycleClosed) return;
+    this.removeInterval(name);
+    this.intervals.set(name, window.setInterval(handler, timeout));
   }
   removeInterval(name: string) {
+    const id = this.intervals.get(name);
+    if (id !== undefined) window.clearInterval(id);
     return this.intervals.delete(name);
   }
-  setTimeout(name: string, handler: Function, timeout: number){
-    this.timeouts.set(name, setTimeout(handler, timeout));
+  setTimeout(name: string, handler: Function, timeout: number) {
+    if (this.lifecycleClosed) return;
+    this.removeTimeout(name);
+    const id = window.setTimeout(() => {
+      if (this.timeouts.get(name) !== id) return;
+      this.timeouts.delete(name);
+      handler.call(window);
+    }, timeout);
+    this.timeouts.set(name, id);
   }
   removeTimeout(name: string) {
+    const id = this.timeouts.get(name);
+    if (id !== undefined) window.clearTimeout(id);
     return this.timeouts.delete(name);
   }
 
@@ -100,13 +176,18 @@ export default class Screen extends Events<ScreenEvents> {
     this.emit('tick', dt);
   }
 
-  destroy(){
+  destroy() {
+    if (this.lifecycleClosed) return;
+    this.lifecycleClosed = true;
+    this.network.abort();
+    window.clearTimeout(this.bindingTimer);
+    for (const binding of this.bindings) binding.remove();
+    this.bindings.length = 0;
     this.removeAllEvents();
-    this.intervals.forEach(e => clearInterval(e));
-    this.timeouts.forEach(e => clearTimeout(e));
-    App.removeByKey(`screen_${this.name}`);
-    App.server.removeByKey(`screen_${this.name}`);
-    App.element.removeChild(this.element);
+    this.intervals.forEach(id => window.clearInterval(id));
+    this.timeouts.forEach(id => window.clearTimeout(id));
+    this.intervals.clear();
+    this.timeouts.clear();
     this.element.remove();
   }
 }

@@ -130,6 +130,53 @@ type UsernameDecorationOptions = {
   borderRadius?: string;
 };
 
+// Rows are often moved, sorted or assembled off-screen before insertion.
+// Only dispose layers that are still detached after the DOM update.
+const decorationPlayers = new Map<HTMLElement, ReturnType<typeof lottie.loadAnimation>>();
+let decorationCheck = 0;
+const decorationObserver = new MutationObserver(records => {
+  for (const record of records) {
+    for (let i = 0; i < record.removedNodes.length; i++) {
+      const node = record.removedNodes[i];
+      if (node instanceof HTMLElement && !node.isConnected) {
+        scheduleDecorationCheck();
+        return;
+      }
+    }
+  }
+});
+
+function scheduleDecorationCheck() {
+  if (decorationCheck) return;
+  decorationCheck = window.setTimeout(() => {
+    decorationCheck = 0;
+    for (const [layer, player] of decorationPlayers) {
+      if (!layer.isConnected) player.destroy();
+    }
+  }, 0);
+}
+
+export function releaseDecoration(layer: HTMLElement) {
+  decorationPlayers.get(layer)?.destroy();
+}
+
+export function trackDecoration(layer: HTMLElement, player: ReturnType<typeof lottie.loadAnimation>) {
+  if (!decorationPlayers.size) {
+    decorationObserver.observe(document.documentElement, {childList: true, subtree: true});
+  }
+  decorationPlayers.set(layer, player);
+  player.addEventListener("destroy", () => {
+    if (decorationPlayers.get(layer) !== player) return;
+    decorationPlayers.delete(layer);
+    if (!decorationPlayers.size) {
+      decorationObserver.disconnect();
+      window.clearTimeout(decorationCheck);
+      decorationCheck = 0;
+    }
+  });
+  if (!layer.isConnected) scheduleDecorationCheck();
+}
+
 export function renderUsernameDecorations(
   wrapper: HTMLElement,
   usernameElement: HTMLElement,
@@ -156,9 +203,14 @@ export function renderUsernameDecorations(
     .querySelectorAll(
       '[data-bafia-username-animation="1"]'
     )
-    .forEach(node => node.remove());
+    .forEach(node => {
+      if (node instanceof HTMLElement) releaseDecoration(node);
+      node.remove();
+    });
 
   wrapper.style.position = "relative";
+  // Keep nickname animation layers below unrelated dialogs.
+  wrapper.style.isolation = "isolate";
   wrapper.style.display = "inline-flex";
   wrapper.style.alignItems = "center";
   wrapper.style.justifyContent = "center";
@@ -321,6 +373,7 @@ export function renderUsernameDecorations(
       usernameAnimation?.["0"] ?? 100
     ) / 100;
 
+  trackDecoration(animationLayer, animation);
   animation.setSpeed(speed);
 
   animationLayer.style.opacity =

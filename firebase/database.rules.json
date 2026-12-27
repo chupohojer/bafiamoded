@@ -62,7 +62,7 @@
               ".validate": "newData.isString() && newData.val().matches(/^[a-f0-9]{64}$/)"
             },
             "game": {
-              ".validate": "newData.val() === 'pool' || newData.val() === 'darts' || newData.val() === 'match3' || newData.val() === 'bowling'"
+              ".validate": "newData.val() === 'pool' || newData.val() === 'darts' || newData.val() === 'match3' || newData.val() === 'bowling' || newData.val() === 'guess'"
             },
             "expiresAt": {
               ".validate": "newData.isNumber()"

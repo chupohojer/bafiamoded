@@ -15,7 +15,6 @@ import { when } from "../../../core/src/utils/TypeScript";
 import LoadingBox from "../dialog/LoadingBox";
 import { noXSS, wait } from "../../../core/src/utils/utils";
 import RoomCreation from "./RoomCreation";
-import md5salt from "../../../core/src/utils/md5";
 import format, { formatDate } from "../../../core/src/utils/format";
 import ConfirmBox from "../dialog/ConfirmBox";
 import { History } from "./History";
@@ -41,6 +40,14 @@ const defaultFilterOptions = {
   noRoles: false
 }
 
+interface LobbyEntry {
+  id: string;
+  room: any;
+  key?: string;
+  elem?: HTMLDivElement;
+  rils?: (data: any) => void;
+}
+
 export default class Rooms extends Screen {
   div!: HTMLDivElement
   titleElem!: HTMLDivElement
@@ -52,7 +59,7 @@ export default class Rooms extends Screen {
   filterOptions = { ...defaultFilterOptions }
 
   constructor(){
-    super('Rooms');
+    super('Rooms', true);
 
     App.title = 'Комнаты';
 
@@ -205,38 +212,39 @@ export default class Rooms extends Screen {
       App.screen = new Dashboard();
     });
 
+    this.on('message', data => this.receiveListPacket(data));
     this.init();
   }
 
-  async reconnect() {
-    super.reconnect();
+  reconnect() { void this.init(); }
 
-    this.rooms = [];
-    this.updateRooms();
-    App.server.send(PacketDataKeys.ADD_CLIENT_TO_ROOMS_LIST, {
-      [PacketDataKeys.USER_OBJECT_ID]: App.user.objectId,
-      [PacketDataKeys.TOKEN]: App.user.token
-    });
-    const data = await App.server.awaitPacket(PacketDataKeys.ROOMS);
-    const rooms = this.getRooms(data[PacketDataKeys.ROOMS]);
-    for(const room of rooms) this.addRoom(room);
-  }
-
-  async init(){
+  async init() {
+    if (!this.beginLoad()) return;
     const self = this;
-    App.server.send(PacketDataKeys.ADD_CLIENT_TO_ROOMS_LIST, {
+    const socket = App.server.webSocket;
+    this.readyList = false;
+    this.pendingList = [];
+    const requested = App.server.send(PacketDataKeys.ADD_CLIENT_TO_ROOMS_LIST, {
       [PacketDataKeys.USER_OBJECT_ID]: App.user.objectId,
       [PacketDataKeys.TOKEN]: App.user.token
     });
-    // const loading = LoadingBox();
-    const data = await App.server.awaitPacket(PacketDataKeys.ROOMS);
-    // loading.done();
-
+    const data = requested ? await this.readPacket(PacketDataKeys.ROOMS) : null;
+    if (this.lifecycleClosed || this.loadSocket !== socket) return;
+    if (!requested || !this.currentLoad(socket) || !Array.isArray(data?.[PacketDataKeys.ROOMS])) {
+      this.pendingList = undefined;
+      if (!requested) this.loadSocket = undefined;
+      this.networkError("Не удалось получить список комнат.", () => void this.init());
+      return;
+    }
+    if (this.div) {
+      this.acceptList(data[PacketDataKeys.ROOMS]);
+      return;
+    }
     if(!(await fs.existsFile(App.config.path + '/filter.json')))
       await fs.writeFile(App.config.path + '/filter.json', JSON.stringify(defaultFilterOptions));
     try {
       const filter = await fs.readFile(App.config.path + '/filter.json');
-      this.filterOptions = JSON.parse(filter);
+      this.filterOptions = { ...defaultFilterOptions, ...JSON.parse(filter) };
     } catch {}
     if(this.filterOptions.version != 1) {
       this.filterOptions.version = 1;
@@ -244,6 +252,7 @@ export default class Rooms extends Screen {
       await fs.writeFile(App.config.path + '/filter.json', JSON.stringify(this.filterOptions));
     }
 
+    if (!this.currentLoad(socket)) return;
     const filterElem = document.createElement('div');
     filterElem.className='rooms-filter brl-search';filterElem.style.margin='0';filterElem.style.flexShrink='0';
 
@@ -594,8 +603,7 @@ export default class Rooms extends Screen {
     this.div.style.padding = '7px 9px 8px';
     this.element.appendChild(this.div);
 
-    const rooms = this.getRooms(data[PacketDataKeys.ROOMS]);
-    for(const room of rooms) this.addRoom(room);
+    this.acceptList(data[PacketDataKeys.ROOMS]);
 
     const divBtns = document.createElement('div');
     divBtns.style.height = '64px';
@@ -616,109 +624,284 @@ export default class Rooms extends Screen {
     btnCreateRoom.textContent = 'Создать комнату';
     btnCreateRoom.onclick = () => App.screen = new RoomCreation();
     divBtns.appendChild(btnCreateRoom);
-
-    this.on('message', data => {
-      if(data[PacketDataKeys.TYPE] == PacketDataKeys.ROOM_IN_LOBBY_STATE){
-        const room = this.getRoomByObjectId(
-          data[PacketDataKeys.ROOM_IN_LOBBY_STATE][PacketDataKeys.ROOM_OBJECT_ID]
-        );
-
-        if(room)
-          room.rils(data[PacketDataKeys.ROOM_IN_LOBBY_STATE]);
-
-        this.refreshTitle();
-      } else if(data[PacketDataKeys.TYPE] == PacketDataKeys.GAME_STATUS_IN_ROOMS_LIST){
-        const room = this.getRoomByObjectId(
-          data[PacketDataKeys.ROOM_OBJECT_ID]
-        );
-
-        if(room) {
-          room.room[PacketDataKeys.STATUS] =
-            data[PacketDataKeys.STATUS];
-        }
-
-        this.updateRooms();
-      } else if(data[PacketDataKeys.TYPE] == PacketDataKeys.ADD){
-        this.addRoom(data[PacketDataKeys.ROOM], true);
-      } else if(data[PacketDataKeys.TYPE] == PacketDataKeys.REMOVE){
-        const room = this.getRoomByObjectId(data[PacketDataKeys.ROOM_OBJECT_ID]);
-        const id = this.getRoomIdByObjectId(data[PacketDataKeys.ROOM_OBJECT_ID]);
-
-        if(id >= 0)
-          this.rooms.splice(id, 1);
-
-        if(room && room.elem) {
-          room.elem.style.animation = 'brl-exit 1s ease-out forwards';
-          setTimeout(() => room.remove(), 1250);
-          this.refreshTitle();
-        } else {
-          this.updateRooms();
-        }
-      }
-    });
   }
 
-  // <ROOM_OBJECT_ID, data>
-  rooms: ({ id: number, room: any, elem?: HTMLDivElement, rils: (data: any) => void, remove: () => void })[] = []
-  roomsId = 0
+  rooms: LobbyEntry[] = [];
+  private readonly byRoom = new Map<string, LobbyEntry>();
+  private readonly leaving = new Map<string, HTMLDivElement>();
+  private shown = 0;
+  private pendingList?: any[];
+  private readyList = false;
 
-  getRoomByObjectId(objectId: string){
-    return this.rooms.find(e => e.room[PacketDataKeys.OBJECT_ID] == objectId);
-  }
-  getRoomIdByObjectId(objectId: string){
-    return this.rooms.findIndex(e => e.room[PacketDataKeys.OBJECT_ID] == objectId);
-  }
-
-  refreshTitle(){
-    const total = this.rooms.length;
-    const shown =
-      this.rooms.filter(
-        e => this.filter(e.room)
-      ).length;
-
-    this.titleElem.textContent =
-      'Комнаты';
-
-    this.subtitleElem.textContent =
-      `Показано: ${shown} из ${total}`;
-
-
-    this.headerActions.querySelector('[aria-label="Фильтр"]')?.setAttribute('aria-pressed',String(this.filterOptions.enabled));
-        App.title = 'Комнаты';
+  getRoomByObjectId(id: string) {
+    return this.byRoom.get(String(id));
   }
 
-  getRooms(data: any){
-    const rooms = (data as any[]).sort((a, b) => {
-      // 1. ROOM_STATUS
-      const roomStatusDiff = a[PacketDataKeys.ROOM_STATUS] - b[PacketDataKeys.ROOM_STATUS];
-      if(roomStatusDiff !== 0) return roomStatusDiff;
-
-      // 2. STATUS
-      const statusDiff = a[PacketDataKeys.STATUS] - b[PacketDataKeys.STATUS];
-      if(statusDiff !== 0) return statusDiff;
-
-      // 3. MIN_LEVEL
-      return a[PacketDataKeys.MIN_LEVEL] - b[PacketDataKeys.MIN_LEVEL];
-    })
-
-    return rooms;
-  }
-
-  updateRooms(){
-    this.div.innerHTML = '';
-    let roomsData = [];
-
-    for(let room of this.rooms)
-      roomsData.push(room.room);
-
-    const rooms = this.getRooms(roomsData);
-
-    this.rooms = [];
-    for(const room of rooms) {
-      this.addRoom(Object.assign({}, room));
+  private receiveListPacket(data: any) {
+    const k = PacketDataKeys;
+    const type = data?.[k.TYPE];
+    if (type !== k.ADD && type !== k.REMOVE && type !== k.GAME_STATUS_IN_ROOMS_LIST &&
+        type !== k.ROOM_IN_LOBBY_STATE) return;
+    if (!this.currentLoad(App.server.webSocket)) return;
+    if (this.pendingList) {
+      this.pendingList.push(data);
+      return;
     }
+    if (!this.readyList) return;
+    if (type === k.ADD) return this.addRoom(data[k.ROOM], true);
+    if (type === k.REMOVE) return this.removeRoom(String(data[k.ROOM_OBJECT_ID]));
+    if (type === k.GAME_STATUS_IN_ROOMS_LIST) {
+      const row = this.getRoomByObjectId(data[k.ROOM_OBJECT_ID]);
+      const raw = data[k.STATUS];
+      const status = typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : raw;
+      if (!row || !Number.isInteger(status) || status < 0 || status === row.room[k.STATUS]) return;
+      this.changeRoom(row, {...row.room, [k.STATUS]: status}, false);
+      return;
+    }
+    const state = data[k.ROOM_IN_LOBBY_STATE];
+    const row = this.getRoomByObjectId(state?.[k.ROOM_OBJECT_ID]);
+    const count = state?.[k.PLAYERS_IN_ROOM];
+    if (!row || !Number.isInteger(count) || count < 0 || count === row.room[k.PLAYERS_NUM]) return;
+    // Keep hidden rows current as well. The open roster receives the original packet.
+    row.room[k.PLAYERS_NUM] = count;
+    row.rils?.(state);
+  }
 
+  refreshTitle() {
+    const label = 'Показано: ' + this.shown + ' из ' + this.rooms.length;
+    if (this.subtitleElem.textContent !== label) this.subtitleElem.textContent = label;
+    const button = this.headerActions.querySelector('[aria-label="Фильтр"]');
+    const pressed = String(this.filterOptions.enabled);
+    if (button && button.getAttribute('aria-pressed') !== pressed) button.setAttribute('aria-pressed', pressed);
+  }
+
+  private compareRooms(a: any, b: any) {
+    const k = PacketDataKeys;
+    return (a[k.ROOM_STATUS] ?? 2) - (b[k.ROOM_STATUS] ?? 2) ||
+      a[k.STATUS] - b[k.STATUS] || a[k.MIN_LEVEL] - b[k.MIN_LEVEL];
+  }
+
+  private cardKey(room: any) {
+    const k = PacketDataKeys;
+    // The game state and the live player count have their own in-place updates.
+    return JSON.stringify([room[k.ROOM_STATUS], room[k.MIN_LEVEL], room[k.TITLE],
+      room[k.MIN_PLAYERS], room[k.MAX_PLAYERS], room[k.SELECTED_ROLES], room[k.PASSWORD],
+      room[k.VIP], room[k.FRIEND_IN_ROOM], room[k.SAME_ROOM], room.statusText]);
+  }
+
+  private static statusLabel(state: number) {
+    return state == 0 ? 'Регистрация' : state == 3 ? 'Игра началась' : 'Подготовка';
+  }
+
+  private reconcileCard(row: LobbyEntry, room: any, animate = false) {
+    const k = PacketDataKeys;
+    const visible = this.filter(room);
+    const key = this.cardKey(room);
+    if (row.elem && (!visible || key !== row.key)) {
+      row.elem.remove();
+      row.elem = undefined;
+      row.rils = undefined;
+      this.shown--;
+    }
+    row.key = key;
+    if (!row.elem) {
+      row.room = {...room};
+      if (!visible) return;
+      const card = Rooms.getRoomElement(row.room, true);
+      row.elem = card.elem;
+      row.rils = card.updateLobbyState;
+      if (animate) row.elem.style.animation = 'brl-enter .28s ease-out both';
+      this.shown++;
+      return;
+    }
+    // Handlers in getRoomElement close over this exact object.
+    if (row.room[k.STATUS] !== room[k.STATUS]) {
+      const status = row.elem.querySelector<HTMLElement>('.brl-status')!;
+      status.textContent = Rooms.statusLabel(room[k.STATUS]);
+      status.dataset.state = row.elem.dataset.gameState = String(room[k.STATUS]);
+    }
+    if (row.room[k.PLAYERS_NUM] !== room[k.PLAYERS_NUM]) {
+      row.rils?.({[k.PLAYERS_IN_ROOM]: room[k.PLAYERS_NUM]});
+    }
+    if (row.room !== room) Object.assign(row.room, room);
+  }
+
+  // Keep the first stationary visible card at its old offset when rows above
+  // it move. offsetTop is independent of the entry animation's transform.
+  private rememberPosition(moving?: HTMLElement) {
+    const list = this.div;
+    const scroll = list.scrollTop;
+    if (scroll <= 0) return (_moved?: Set<HTMLElement>) => {};
+    const bounds = list.getBoundingClientRect();
+    let lo = 0, hi = list.children.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (list.children[mid].getBoundingClientRect().bottom <= bounds.top) lo = mid + 1;
+      else hi = mid;
+    }
+    const anchors: {node: HTMLElement, offset: number}[] = [];
+    for (let i = lo; i < list.children.length; i++) {
+      const node = list.children[i] as HTMLElement;
+      if (node.getBoundingClientRect().top >= bounds.bottom) break;
+      if (node !== moving && !node.inert) anchors.push({node, offset: node.offsetTop});
+    }
+    return (moved?: Set<HTMLElement>) => {
+      const keep = anchors.find(a => a.node.parentNode === list && !moved?.has(a.node));
+      const next = scroll + (keep ? keep.node.offsetTop - keep.offset : 0);
+      if (Math.abs(list.scrollTop - next) > 0.5) list.scrollTop = next;
+    };
+  }
+
+  private acceptList(snapshot: any[]) {
+    const restore = this.rememberPosition();
+    for (const id of this.leaving.keys()) this.finishExit(id);
+    const incoming = new Map<string, any>();
+    for (const room of snapshot) {
+      const id = room?.[PacketDataKeys.OBJECT_ID];
+      if (id != null && id !== '') incoming.set(String(id), room);
+    }
+    for (const [id, row] of this.byRoom) {
+      if (incoming.has(id)) continue;
+      if (row.elem) { row.elem.remove(); this.shown--; }
+      this.byRoom.delete(id);
+    }
+    const moved = new Set<HTMLElement>();
+    this.rooms = [];
+    for (const [id, room] of incoming) {
+      const row: LobbyEntry = this.byRoom.get(id) ?? {id, room};
+      // Moving a single sort key must not detach all intervening siblings.
+      if (row.elem && this.compareRooms(row.room, room) !== 0) {
+        moved.add(row.elem);
+        row.elem.remove();
+      }
+      this.byRoom.set(id, row);
+      this.reconcileCard(row, room);
+      this.rooms.push(row);
+    }
+    this.rooms.sort((a,b) => this.compareRooms(a.room, b.room));
+    this.placeList();
+    restore(moved);
+    const packets = this.pendingList ?? [];
+    this.pendingList = undefined;
+    this.readyList = true;
+    for (const packet of packets) this.receiveListPacket(packet);
+  }
+
+  private placeList() {
+    if (!this.div.firstChild) {
+      const fragment = document.createDocumentFragment();
+      for (const row of this.rooms) if (row.elem) fragment.append(row.elem);
+      this.div.append(fragment);
+    } else {
+      let next: ChildNode | null = this.div.firstChild;
+      for (const {elem} of this.rooms) {
+        if (!elem) continue;
+        if (elem === next) next = next.nextSibling;
+        else this.div.insertBefore(elem, next);
+      }
+    }
     this.refreshTitle();
+  }
+
+  updateRooms() {
+    const restore = this.rememberPosition();
+    for (const id of this.leaving.keys()) this.finishExit(id);
+    for (const row of this.rooms) this.reconcileCard(row, row.room);
+    this.placeList();
+    restore();
+  }
+
+  private changeRoom(row: LobbyEntry, data: any, animate: boolean) {
+    const before = this.shown;
+    const index = this.rooms.indexOf(row);
+    const restore = this.rememberPosition(row.elem);
+    this.finishExit(row.id);
+    if (index >= 0) this.rooms.splice(index, 1);
+    // Match stable Array.sort: retain the old relative order of equal keys.
+    let pos = index < 0 ? this.rooms.length : index;
+    while (pos > 0 && this.compareRooms(this.rooms[pos-1].room, data) > 0) pos--;
+    while (pos < this.rooms.length && this.compareRooms(this.rooms[pos].room, data) < 0) pos++;
+    const old = row.elem;
+    this.reconcileCard(row, data, animate);
+    this.rooms.splice(pos, 0, row);
+    if (row.elem && (old !== row.elem || pos !== index)) {
+      let next = pos + 1;
+      while (next < this.rooms.length && !this.rooms[next].elem) next++;
+      const sibling = this.rooms[next]?.elem ?? null;
+      if (row.elem.parentNode !== this.div || row.elem.nextSibling !== sibling)
+        this.div.insertBefore(row.elem, sibling);
+    }
+    if (index < 0 || before !== this.shown) this.refreshTitle();
+    restore();
+  }
+
+  addRoom(room: any, animation = false) {
+    const k = PacketDataKeys;
+    if (room?.[k.OBJECT_ID] == null || room[k.OBJECT_ID] === '') return;
+    const id = String(room[k.OBJECT_ID]);
+    const row = this.byRoom.get(id);
+    if (row && row.key === this.cardKey(room) && row.room[k.STATUS] === room[k.STATUS]) {
+      const count = room[k.PLAYERS_NUM];
+      if (Number.isInteger(count) && count >= 0 && count !== row.room[k.PLAYERS_NUM]) {
+        row.room[k.PLAYERS_NUM] = count;
+        row.rils?.({[k.PLAYERS_IN_ROOM]: count});
+      }
+      return;
+    }
+    if (row) return this.changeRoom(row, room, false);
+    const entry = {id, room};
+    this.byRoom.set(id, entry);
+    this.changeRoom(entry, room, animation);
+  }
+
+  private finishExit(id: string) {
+    const node = this.leaving.get(id);
+    if (!node) return;
+    this.removeTimeout('room-exit:' + id);
+    this.leaving.delete(id);
+    node.remove();
+  }
+
+  private removeRoom(id: string) {
+    const row = this.byRoom.get(id);
+    if (!row) return;
+    this.byRoom.delete(id);
+    this.rooms.splice(this.rooms.indexOf(row), 1);
+    const node = row.elem;
+    if (node) {
+      this.shown--;
+      node.inert = true;
+      node.style.pointerEvents = 'none';
+      node.style.animation = 'brl-exit 1s ease-out forwards';
+      this.leaving.set(id, node);
+      this.setTimeout('room-exit:' + id, () => {
+        if (this.leaving.get(id) !== node) return;
+        const restore = this.rememberPosition(node);
+        this.finishExit(id);
+        restore();
+      }, 1250);
+    }
+    this.refreshTitle();
+  }
+
+  destroy() {
+    this.pendingList = undefined;
+    this.readyList = false;
+    this.leaving.clear();
+    this.byRoom.clear();
+    this.rooms.length = 0;
+    super.destroy();
+  }
+
+  // getRoleImg/getTexture cache completed reads. A single list render can
+  // request the same icon hundreds of times before the first read resolves.
+  private static readonly pendingIcons = new Map<string, Promise<string>>();
+  private static listIcon(key: string, load: () => Promise<string>) {
+    const current = Rooms.pendingIcons.get(key);
+    if (current) return current;
+    const pending = load().finally(() => Rooms.pendingIcons.delete(key));
+    Rooms.pendingIcons.set(key, pending);
+    return pending;
   }
 
   filter(room: any): boolean {
@@ -799,8 +982,11 @@ export default class Rooms extends Screen {
 
     let viewRoomPlayersCallback: Function = () => {}
 
+    let prompting = false;
     async function join() {
+      const owner = App.screen;
       await new Promise(res => setTimeout(res, 0));
+      if (prompting || owner !== App.screen || !div.isConnected || div.inert) return;
       if(clickType) {
         viewRoomPlayersCallback();
         RoomPlayers(
@@ -830,20 +1016,11 @@ export default class Rooms extends Screen {
       joinCallback();
 
       if(hasPassword) {
+        prompting = true;
         let password = await PromptBox(`Эта комната под замком\n\nПожалуйста введите пароль`, { btnText: `Применить`, placeholder: `Пароль`, title: 'ВВЕСТИ ПАРОЛЬ', height: 200, canCloseAnywhere: true });
-        if(password == '') return;
-
-        App.server.send(PacketDataKeys.ROOM_ENTER, {
-          [PacketDataKeys.ROOM_PASS]: md5salt(password),
-          [PacketDataKeys.ROOM_OBJECT_ID]: objectId
-        });
-        const rData = await App.server.awaitPacket([PacketDataKeys.ROOM_ENTER, PacketDataKeys.ROOM_PASSWORD_IS_WRONG_ERROR, PacketDataKeys.GAME_STARTED, PacketDataKeys.USER_IN_ANOTHER_ROOM, PacketDataKeys.USER_USING_DOUBLE_ACCOUNT, PacketDataKeys.USER_LEVEL_NOT_ENOUGH, PacketDataKeys.USER_KICKED]);
-        if(rData[PacketDataKeys.TYPE] == PacketDataKeys.ROOM_PASSWORD_IS_WRONG_ERROR){
-          await MessageBox('Неправильный пароль!');
-          join();
-          return;
-        }
-        App.screen = new Room(objectId, { password, sendRoomEnter: true });
+        prompting = false;
+        if (!password || owner !== App.screen || (listStyle && (!div.isConnected || div.inert))) return;
+        App.screen = new Room(objectId, { password });
         return;
       }
       if(isHistory) {
@@ -856,57 +1033,62 @@ export default class Rooms extends Screen {
     const div = document.createElement('div');
     div.className = 'room';
 
-    div.style.position = 'relative';
-    div.style.height = '96px';
-    div.style.minHeight = '96px';
-    div.style.maxHeight = '96px';
-    div.style.margin = '5px 9px';
-    div.style.padding = '10px 10px';
-    div.style.borderRadius = '9px';
-    div.style.boxSizing = 'border-box';
-    div.style.overflow = 'hidden';
-    div.style.textAlign = 'left';
-
+    if (!listStyle) {
+      div.style.position = 'relative';
+      div.style.height = '96px';
+      div.style.minHeight = '96px';
+      div.style.maxHeight = '96px';
+      div.style.margin = '5px 9px';
+      div.style.padding = '10px 10px';
+      div.style.borderRadius = '9px';
+      div.style.boxSizing = 'border-box';
+      div.style.overflow = 'hidden';
+      div.style.textAlign = 'left';
+    }
     const levelImg = document.createElement('img');
     levelImg.className = 'room-lvl'
     const title = document.createElement('div');
     title.className = 'room-title';
-    title.style.display = 'flex';
-    title.style.alignItems = 'center';
-    title.style.gap = '7px';
-    title.style.padding = '0';
-    title.style.margin = '0';
-    title.style.maxWidth = 'calc(100% - 150px)';
-    title.style.fontSize = '20px';
-    title.style.fontWeight = '700';
-    title.style.lineHeight = '1.15';
-    title.style.whiteSpace = 'nowrap';
-    title.style.overflow = 'hidden';
-    title.style.textOverflow = 'ellipsis';
-
+    if (!listStyle) {
+      title.style.display = 'flex';
+      title.style.alignItems = 'center';
+      title.style.gap = '7px';
+      title.style.padding = '0';
+      title.style.margin = '0';
+      title.style.maxWidth = 'calc(100% - 150px)';
+      title.style.fontSize = '20px';
+      title.style.fontWeight = '700';
+      title.style.lineHeight = '1.15';
+      title.style.whiteSpace = 'nowrap';
+      title.style.overflow = 'hidden';
+      title.style.textOverflow = 'ellipsis';
+    }
     const status = document.createElement('div');
     status.className = 'room-status';
-    status.style.position = 'absolute';
-    status.style.right = '12px';
-    status.style.top = '13px';
-    status.style.fontSize = '17px';
-    status.style.fontWeight = '400';
-
+    if (!listStyle) {
+      status.style.position = 'absolute';
+      status.style.right = '12px';
+      status.style.top = '13px';
+      status.style.fontSize = '17px';
+      status.style.fontWeight = '400';
+    }
     const btnPlayers = document.createElement('div');
     btnPlayers.className = 'room-btn-players';
-    btnPlayers.style.position = 'absolute';
-    btnPlayers.style.right = '10px';
-    btnPlayers.style.bottom = '10px';
-    btnPlayers.style.minHeight = '42px';
-    btnPlayers.style.display = 'flex';
-    btnPlayers.style.alignItems = 'center';
-    btnPlayers.style.justifyContent = 'center';
-    btnPlayers.style.padding = '0 12px';
-    btnPlayers.style.borderRadius = '9px';
-    btnPlayers.style.background = 'rgba(215, 208, 205, .58)';
-    btnPlayers.style.fontSize = '17px';
-    btnPlayers.style.boxSizing = 'border-box';
-    btnPlayers.style.whiteSpace = 'nowrap';
+    if (!listStyle) {
+      btnPlayers.style.position = 'absolute';
+      btnPlayers.style.right = '10px';
+      btnPlayers.style.bottom = '10px';
+      btnPlayers.style.minHeight = '42px';
+      btnPlayers.style.display = 'flex';
+      btnPlayers.style.alignItems = 'center';
+      btnPlayers.style.justifyContent = 'center';
+      btnPlayers.style.padding = '0 12px';
+      btnPlayers.style.borderRadius = '9px';
+      btnPlayers.style.background = 'rgba(215, 208, 205, .58)';
+      btnPlayers.style.fontSize = '17px';
+      btnPlayers.style.boxSizing = 'border-box';
+      btnPlayers.style.whiteSpace = 'nowrap';
+    }
     if(myStatus == 0 || myStatus == 1){
       const text = document.createElement('div');
       text.className = 'black';
@@ -932,37 +1114,38 @@ export default class Rooms extends Screen {
 
       title.style.marginTop = '18px';
     }
-    const baseBackground = listStyle ? (myStatus==0?"rgba(192,213,185,.90)":myStatus==1?"rgba(224,188,184,.90)":"rgba(213,205,197,.86)") :
-      myStatus == 0
-        ? 'rgb(137 242 165 / 40%)'
-        : myStatus == 1
-          ? 'rgb(255 138 146 / 40%)'
-          : 'rgba(200,200,200,.4)';
+    if (!listStyle) {
+      const baseBackground =
+        myStatus == 0
+          ? 'rgb(137 242 165 / 40%)'
+          : myStatus == 1
+            ? 'rgb(255 138 146 / 40%)'
+            : 'rgba(200,200,200,.4)';
 
-    const hoverBackground = listStyle ? (myStatus==0?"rgba(203,223,196,.96)":myStatus==1?"rgba(234,197,193,.96)":"rgba(228,217,208,.96)") :
-      myStatus == 0
-        ? 'rgb(114 202 137 / 40%)'
-        : myStatus == 1
-          ? 'rgb(219 103 111 / 40%)'
-          : 'rgba(200,200,200,.3)';
+      const hoverBackground =
+        myStatus == 0
+          ? 'rgb(114 202 137 / 40%)'
+          : myStatus == 1
+            ? 'rgb(219 103 111 / 40%)'
+            : 'rgba(200,200,200,.3)';
 
-    div.style.background = baseBackground;
+      div.style.background = baseBackground;
 
-    const canHover =
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+      const canHover =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(hover: hover) and (pointer: fine)').matches;
 
-    if(canHover) {
-      div.onmouseenter = () => {
-        div.style.background = hoverBackground;
-      };
+      if(canHover) {
+        div.onmouseenter = () => {
+          div.style.background = hoverBackground;
+        };
 
-      div.onmouseleave = () => {
-        div.style.background = baseBackground;
-      };
+        div.onmouseleave = () => {
+          div.style.background = baseBackground;
+        };
+      }
     }
-
     div.onclick = () => join();
     if(!isProfileInfo) div.oncontextmenu = async(e)=>{
       e.preventDefault();
@@ -986,7 +1169,7 @@ export default class Rooms extends Screen {
                 }
               }
             } else if(data[PacketDataKeys.TYPE] == PacketDataKeys.GAME_STATUS_IN_ROOMS_LIST){
-              const oid = data[PacketDataKeys.ROOM_IN_LOBBY_STATE][PacketDataKeys.ROOM_OBJECT_ID];
+              const oid = data[PacketDataKeys.ROOM_OBJECT_ID];
               if(objectId == oid){
                 const status = data[PacketDataKeys.STATUS];
                 if(status == 2){
@@ -1016,9 +1199,9 @@ export default class Rooms extends Screen {
     levelImg.style.objectFit = 'contain';
     levelImg.style.flexShrink = '0';
 
-    getTexture(`rank/rank${rank}_36.png`).then(e => levelImg.src = e);
+    (listStyle ? Rooms.listIcon('rank:' + rank, () => getTexture(`rank/rank${rank}_36.png`)) : getTexture(`rank/rank${rank}_36.png`)).then(e => levelImg.src = e);
     title.textContent = `${room[PacketDataKeys.PASSWORD] ? '🔒 ' : ''}` + room[PacketDataKeys.TITLE];
-    status.textContent = isHistory ? formatDate(room['created']) : room[PacketDataKeys.STATUS] == 0 ? `Регистрация` : room[PacketDataKeys.STATUS] == 3 ? `Игра началась` : 'Подготовка';
+    status.textContent = isHistory ? formatDate(room['created']) : Rooms.statusLabel(room[PacketDataKeys.STATUS]);
     status.style.color = isHistory ? 'black' : room[PacketDataKeys.STATUS] == 0 ? `green` : `red`
     title.prepend(levelImg);
     title.appendChild(status);
@@ -1027,16 +1210,17 @@ export default class Rooms extends Screen {
     const rolesWrap =
       document.createElement('div');
 
-    rolesWrap.style.position = 'relative';
-    rolesWrap.style.display = 'flex';
-    rolesWrap.style.alignItems = 'center';
-    rolesWrap.style.gap = '2px';
-    rolesWrap.style.marginTop =
-      myStatus < 2 ? '4px' : '8px';
-    rolesWrap.style.maxWidth = 'calc(100% - 150px)';
-    rolesWrap.style.minHeight = '31px';
-    rolesWrap.style.overflow = 'hidden';
-
+    if (!listStyle) {
+      rolesWrap.style.position = 'relative';
+      rolesWrap.style.display = 'flex';
+      rolesWrap.style.alignItems = 'center';
+      rolesWrap.style.gap = '2px';
+      rolesWrap.style.marginTop =
+        myStatus < 2 ? '4px' : '8px';
+      rolesWrap.style.maxWidth = 'calc(100% - 150px)';
+      rolesWrap.style.minHeight = '31px';
+      rolesWrap.style.overflow = 'hidden';
+    }
     div.appendChild(rolesWrap);
 
     const arr = selectedRoles
@@ -1049,7 +1233,7 @@ export default class Rooms extends Screen {
 
     for(const role of arr){
       const img = document.createElement('img');
-      getRoleImg(role).then(e => img.src = e);
+      (listStyle ? Rooms.listIcon('role:' + role, () => getRoleImg(role)) : getRoleImg(role)).then(e => img.src = e);
       img.width = 28;
       img.height = 31;
       img.style.margin = '0';
@@ -1060,7 +1244,7 @@ export default class Rooms extends Screen {
     }
     if(friends > 0) {
       const img = createElement('img', { width: 20, height: 20, css: { verticalAlign: 'text-bottom' } });
-      getTexture(`ui/4v.png`).then(e => img.src = e);
+      (listStyle ? Rooms.listIcon('friend', () => getTexture(`ui/4v.png`)) : getTexture(`ui/4v.png`)).then(e => img.src = e);
       btnPlayers.appendChild(img);
     }
     const playersText = createElement('span', {
@@ -1123,47 +1307,5 @@ export default class Rooms extends Screen {
         }
       },
     };
-  }
-
-  addRoom(room: any, animation = false){
-    const self = this;
-    const objectId = room[PacketDataKeys.OBJECT_ID];
-    if(!this.filter(room)) {
-      const roomObj = this.getRoomByObjectId(objectId);
-      if(roomObj)
-        this.rooms.splice(this.getRoomIdByObjectId(objectId), 1);
-      this.rooms.push(Object.assign({}, {
-        room,
-        id: this.roomsId,
-        elem: roomObj?.elem,
-        rils(){},
-        remove(){}
-      }));
-
-      this.refreshTitle();
-      return;
-    }
-    const roomElem = Rooms.getRoomElement(room, true);
-    if(animation) {
-      roomElem.elem.style.animation = 'brl-enter .28s ease-out both';
-    }
-    this.div.appendChild(roomElem.elem);
-
-    if(this.getRoomByObjectId(objectId))
-      this.rooms.splice(this.getRoomIdByObjectId(objectId), 1);
-
-    this.rooms.push(Object.assign({}, {
-      room,
-      id: this.roomsId,
-      elem: roomElem.elem,
-      rils(data: any){
-        roomElem.updateLobbyState(data);
-      },
-      remove(){
-        self.div.removeChild(roomElem.elem);
-      }
-    }));
-    this.roomsId++;
-    this.refreshTitle();
   }
 }

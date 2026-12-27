@@ -21,28 +21,21 @@ export function readChatSizes():ChatSizes{
   return {...currentChatSizes};
 }
 const BAFIA_CHAT_SIZE_CSS=`
-[data-bct-avatar="1"] #bafia-private-chat .bpc-row>.bpc-avatar,
-[data-bct-avatar="1"] #bafia-global-chat .bgc-row>.bgc-avatar{width:var(--bct-avatar-private)!important;height:var(--bct-avatar-private)!important;flex:0 0 var(--bct-avatar-private)!important}
-[data-bct-avatar="1"] #bafia-room .brc-row>.brc-avatar{width:var(--bct-avatar-room)!important;height:var(--bct-avatar-room)!important;flex:0 0 var(--bct-avatar-room)!important}
-[data-bct-nick="1"] #bafia-private-chat .bpc-row .bpc-nick,
-[data-bct-nick="1"] #bafia-global-chat .bgc-row .bgc-nick{font-size:var(--bct-nick-private)!important}
-[data-bct-nick="1"] #bafia-room .brc-row .brc-nick-text{font-size:var(--bct-nick-room)!important}
-[data-bct-nick="1"] #bafia-room.brc-active .brc-row .brc-nick-text{font-size:var(--bct-nick-game)!important}
-[data-bct-text="1"] #bafia-private-chat .bpc-row .bpc-bubble,
-[data-bct-text="1"] #bafia-global-chat .bgc-row .bgc-bubble,
-[data-bct-text="1"] #bafia-room .brc-row .brc-bubble{font-size:var(--bct-message)!important}
+#bafia-private-chat .bpc-row>.bpc-avatar,
+#bafia-global-chat .bgc-row>.bgc-avatar,
+#bafia-room .brc-row>.brc-avatar{width:var(--bct-avatar,38px)!important;height:var(--bct-avatar,38px)!important;flex:0 0 var(--bct-avatar,38px)!important}
+#bafia-private-chat .bpc-row .bpc-nick,
+#bafia-global-chat .bgc-row .bgc-nick,
+#bafia-room .brc-row .brc-nick-text{font-size:var(--bct-nick,14px)!important;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+#bafia-private-chat .bpc-row .bpc-bubble,
+#bafia-global-chat .bgc-row .bgc-bubble,
+#bafia-room .brc-row .brc-bubble{font-size:var(--bct-message,16px)!important;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;-webkit-text-size-adjust:100%;text-size-adjust:100%}
 `;
 function applyChatSizes(host:HTMLElement,values:ChatSizes){
   const px=(base:number,percent:number)=>String(Math.round(base*percent)/100)+'px';
-  host.style.setProperty('--bct-avatar-private',px(34,values.avatar));
-  host.style.setProperty('--bct-avatar-room',px(38,values.avatar));
-  host.style.setProperty('--bct-nick-private',px(12,values.nick));
-  host.style.setProperty('--bct-nick-room',px(13,values.nick));
-  host.style.setProperty('--bct-nick-game',px(14,values.nick));
+  host.style.setProperty('--bct-avatar',px(38,values.avatar));
+  host.style.setProperty('--bct-nick',px(14,values.nick));
   host.style.setProperty('--bct-message',px(16,values.text));
-  for(const key of ['avatar','nick','text'] as const)host.toggleAttribute('data-bct-'+key,values[key]!==100);
-  // Attribute selectors require a value; default values leave all live chat styles untouched.
-  for(const key of ['avatar','nick','text'] as const)if(values[key]!==100)host.setAttribute('data-bct-'+key,'1');
 }
 export function ensureChatSizes(host:HTMLElement){
   if(!host.querySelector('style[data-bafia-chat-sizes]')){
@@ -69,8 +62,8 @@ export function createChatSizesPanel(host:HTMLElement):HTMLElement{
 #bafia-chat-size-panel .bct-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
 #bafia-chat-size-panel .bct-choice{border:1px solid #8e7775;background:#51464a;min-width:0;border-radius:8px;color:#e9ded7;padding:7px 3px;font-size:12px;font-weight:650;min-height:34px;box-shadow:none;white-space:normal;line-height:1.2;cursor:pointer}
 #bafia-chat-size-panel .bct-choice[aria-pressed="true"]{background:var(--bafia-button-gradient,#963b48);border-color:var(--bafia-button-border,#d18c92);color:#fff6f1}
-#bafia-chat-size-panel .bct-preview{background:#eae5df;color:#352b30;border-radius:9px;border:1px solid #a69a94;padding:10px 8px;display:flex;flex-direction:column;gap:9px;min-height:150px;min-width:0;overflow:hidden;--bct-demo-avatar:var(--bct-avatar-private,34px);--bct-demo-nick:var(--bct-nick-private,12px);--bct-demo-text:var(--bct-message,16px)}
-#bafia-chat-size-panel .bct-preview:not([data-mode="private"]){--bct-demo-avatar:var(--bct-avatar-room,38px);--bct-demo-nick:var(--bct-nick-game,14px);background:#eee9e1}
+#bafia-chat-size-panel .bct-preview{background:#eae5df;color:#352b30;border-radius:9px;border:1px solid #a69a94;padding:10px 8px;display:flex;flex-direction:column;gap:9px;min-height:150px;min-width:0;overflow:hidden;--bct-demo-avatar:var(--bct-avatar,38px);--bct-demo-nick:var(--bct-nick,14px);--bct-demo-text:var(--bct-message,16px);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+#bafia-chat-size-panel .bct-preview:not([data-mode="private"]){background:#eee9e1}
 #bafia-chat-size-panel .bct-preview[data-mode="night"]{background:#22262d;border-color:#626775;color:#f2eeea}
 #bafia-chat-size-panel .bct-msg{display:flex;gap:7px;align-items:flex-start;min-width:0}
 #bafia-chat-size-panel .bct-preview[data-mode="private"] .bct-msg-own{flex-direction:row-reverse}
@@ -122,6 +115,6 @@ export function createChatSizesPanel(host:HTMLElement):HTMLElement{
     ranges[key]={range,output};row.append(top,range);controls.append(row);
   }
   reset.onclick=()=>{values=setChatSizes(host,{...BAFIA_CHAT_SIZE_DEFAULT});refresh();};
-  controls.append(reset,make('p','bct-help','Сохраняется автоматически на этом устройстве. Работает в личном, общем и комнатном чатах, включая игру.'));panel.append(controls);
+  controls.append(reset,make('p','bct-help','Сохраняется автоматически на этом устройстве. Единые размеры в личном, общем и комнатном чатах: при регистрации, днём и ночью.'));panel.append(controls);
   refresh();return panel;
 }

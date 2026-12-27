@@ -15,35 +15,37 @@ import Box from "./Box";
 import ProfileInfo from "./ProfileInfo";
 
 let roomPlayersReadQueue = Promise.resolve();
+// After cancellation a late, untagged reply could belong to another room.
+// Keep no references to dialogs and never carry this state to a new socket.
+const uncertainRoster = new WeakMap<WebSocket, string | null>();
 
-function requestRoomPlayersSnapshot(roomId: string, active: () => boolean): Promise<any | null> {
+function requestRoomPlayersSnapshot(roomId: string, active: () => boolean, signal: AbortSignal) {
   const server = App.server;
-  const run = roomPlayersReadQueue.then(() => {
-    if(!active() || App.server !== server) return null;
-    return new Promise<any | null>(resolve => {
-      let done = false;
-      let timeout = 0;
-      const finish = (value: any | null) => {
-        if(done) return;
-        done = true;
-        window.clearTimeout(timeout);
-        server.off('message', onMessage);
-        resolve(value);
-      };
-      const onMessage = (packet: any) => {
-        if(packet?.[PacketDataKeys.TYPE] !== PacketDataKeys.PLAYERS_IN_ROOM) return;
-        const target = packet?.[PacketDataKeys.ROOM_OBJECT_ID];
-        if(target != null && String(target) !== String(roomId)) return;
-        finish(Array.isArray(packet?.[PacketDataKeys.PLAYERS]) ? packet : null);
-      };
-      server.on('message', onMessage);
-      timeout = window.setTimeout(() => finish(null), 5000);
-      try {
-        server.send(PacketDataKeys.GET_PLAYERS, { [PacketDataKeys.ROOM_OBJECT_ID]: roomId });
-      } catch {
-        finish(null);
-      }
-    });
+  const socket = server.webSocket;
+  const run = roomPlayersReadQueue.then(async () => {
+    if(signal.aborted || !active() || App.server !== server ||
+       !server.currentSocket(socket) || !server.canSend()) return null;
+
+    const read = new AbortController();
+    const cancel = () => read.abort();
+    signal.addEventListener('abort', cancel, {once:true});
+    const owner = uncertainRoster.get(socket);
+    try {
+      const result = server.awaitPacket(PacketDataKeys.PLAYERS_IN_ROOM, 5000, read.signal, packet => {
+        const target = packet[PacketDataKeys.ROOM_OBJECT_ID] ??
+          packet[PacketDataKeys.ROOM]?.[PacketDataKeys.OBJECT_ID];
+        if(target == null ? owner !== undefined && owner !== String(roomId) : String(target) !== String(roomId)) return false;
+        return Array.isArray(packet[PacketDataKeys.PLAYERS]);
+      });
+      const sent = server.send(PacketDataKeys.GET_PLAYERS, { [PacketDataKeys.ROOM_OBJECT_ID]: roomId });
+      if(!sent) return null;
+      const packet = await result;
+      if(!packet) uncertainRoster.set(socket, owner === undefined || owner === String(roomId) ? String(roomId) : null);
+      return !signal.aborted && server.currentSocket(socket) ? packet : null;
+    } finally {
+      signal.removeEventListener('abort', cancel);
+      cancel();
+    }
   });
   roomPlayersReadQueue = run.then(() => {}, () => {});
   return run.catch(() => null);
@@ -650,6 +652,7 @@ const rowCache = new Map<string, { row: HTMLElement; signature: string }>();
   div.appendChild(btnOk);
 
   const server = App.server;
+  const lifetime = new AbortController();
   let stopped = false;
   let inFlight = false;
   let pendingRefresh = false;
@@ -694,7 +697,7 @@ const rowCache = new Map<string, { row: HTMLElement; signature: string }>();
     if(inFlight) { pendingRefresh = true; return; }
     inFlight = true;
     lastStart = Date.now();
-    const packet = await requestRoomPlayersSnapshot(roomId,isWatching);
+    const packet = await requestRoomPlayersSnapshot(roomId, isWatching, lifetime.signal);
     inFlight = false;
     if(!isWatching()) return;
     if(packet) {
@@ -731,12 +734,17 @@ const rowCache = new Map<string, { row: HTMLElement; signature: string }>();
     else refreshSoon();
   };
   const stopRoomPlayersWatch = () => {
+    if(stopped) return;
     stopped = true;
+    lifetime.abort();
     clearScheduledRefresh();
     server.off('message', onRoomPacket);
+    server.off('ready', refreshSoon);
     document.removeEventListener('visibilitychange', onVisibility);
   };
   server.on('message', onRoomPacket);
+  server.on('ready', refreshSoon);
+  box.on('close', stopRoomPlayersWatch);
   document.addEventListener('visibilitychange', onVisibility);
   box.on('destroy', stopRoomPlayersWatch);
   paintRoomStatus();

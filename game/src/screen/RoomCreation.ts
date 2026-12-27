@@ -134,7 +134,8 @@ export default class RoomCreation extends Screen {
     password?: string
     vip: boolean
   }){
-    App.server.send(PacketDataKeys.ROOM_CREATE, {
+    if (this.lifecycleClosed || App.screen !== this) return;
+    if (!App.server.send(PacketDataKeys.ROOM_CREATE, {
       [PacketDataKeys.TOKEN]: App.user.token,
       [PacketDataKeys.USER_OBJECT_ID]: App.user.objectId,
       [PacketDataKeys.ROOM]: {
@@ -147,7 +148,10 @@ export default class RoomCreation extends Screen {
         [PacketDataKeys.PASSWORD]: data.password ? md5salt(data.password) : '',
         [PacketDataKeys.VIP_ENABLED]: data.vip
       }
-    });
+    })) {
+      this.networkError("Не удалось отправить запрос создания комнаты.");
+      return;
+    }
     App.screen = new Room('', {
       sendRoomEnter: false
     });

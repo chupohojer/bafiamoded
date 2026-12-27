@@ -1,3 +1,4 @@
+import { trackDecoration, releaseDecoration } from "../utils/Decorations";
 import App from "../App";
 import PacketDataKeys from "../../../core/src/PacketDataKeys";
 import { getAvatarImg, getBackgroundImg, getTexture } from "../utils/Resources";
@@ -74,6 +75,7 @@ function renderTintedLottie(
   animationData: any,
   color?: string
 ) {
+  releaseDecoration(container);
   container.innerHTML = "";
 
   if(!animationData) {
@@ -91,6 +93,7 @@ function renderTintedLottie(
     animationData: JSON.parse(JSON.stringify(animationData))
   });
 
+  trackDecoration(container, animation);
   if(color) {
     animation.addEventListener("DOMLoaded", () => {
       const svg = container.querySelector("svg");
@@ -322,7 +325,7 @@ export default class Shop extends Screen {
     });
 
     const data =
-      await App.server.awaitPacket(PacketDataKeys.MARKET_GET);
+      await App.server.requirePacket(PacketDataKeys.MARKET_GET);
 
     const market =
       data[PacketDataKeys.MARKET];

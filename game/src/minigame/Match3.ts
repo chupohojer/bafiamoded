@@ -128,7 +128,7 @@ export function openBafiaMatch3(app, online = null) {
   function dispose(restore=false){
     if(disposed)return;disposed=true;shown=false;
     observer?.disconnect();window.removeEventListener('resize',anchor);window.visualViewport?.removeEventListener('resize',anchor);window.visualViewport?.removeEventListener('scroll',anchor);window.removeEventListener('message',onMessage);
-    screenHandle?.remove();clearInterval(timer);ui.remove();
+    app.closeSignal?.removeEventListener('abort',onAppClose);screenHandle?.remove();clearInterval(timer);ui.remove();
     if(games[mode]===session)delete games[mode];
     if(online)games.local?.suppress(false);
     getBafiaPoolGame(app,'local')?.suppress(false);
@@ -161,6 +161,8 @@ export function openBafiaMatch3(app, online = null) {
   }
   window.addEventListener('message',onMessage);window.addEventListener('resize',anchor);if(iosPortal){window.visualViewport?.addEventListener('resize',anchor);window.visualViewport?.addEventListener('scroll',anchor);}
   const observer=typeof ResizeObserver==='function'?new ResizeObserver(anchor):null;observer?.observe(host);
+  const onAppClose=()=>dispose(false);
+  app.closeSignal?.addEventListener('abort',onAppClose,{once:true});
   const screenHandle=app.on('screenChange',next=>{blocked=isBafiaPoolBlocked(next);if(shown)minimize(false);pill.hidden=blocked||suppressed||shown;});
   const timer=window.setInterval(()=>{
     if(!host.isConnected||app.isAlive===false){dispose(false);return;}

@@ -557,6 +557,8 @@ export function openBafiaBilliards(app, online = null) {
   observer?.observe(host);observer?.observe(boardWrap);
   const resizeWindow=()=>{anchor();resizeBoard();};
   window.addEventListener('resize',resizeWindow);
+  const onAppClose=()=>dispose(false);
+  app.closeSignal?.addEventListener('abort',onAppClose,{once:true});
   const screenHandle=app.on('screenChange',next=>{
     if(disposed)return;
     roomLocked=locked(next);
@@ -588,7 +590,7 @@ export function openBafiaBilliards(app, online = null) {
     if(frame)cancelAnimationFrame(frame);frame=0;
     observer?.disconnect();window.removeEventListener('resize',resizeWindow);
     document.removeEventListener('keydown',keydown,true);
-    screenHandle?.remove();window.clearInterval(checkHost);
+    app.closeSignal?.removeEventListener('abort',onAppClose);screenHandle?.remove();window.clearInterval(checkHost);
     if(busyTimer)window.clearTimeout(busyTimer);
     if(online)document.removeEventListener('visibilitychange',onVisibility);
     ui.remove();if(games[mode]===session)delete games[mode];

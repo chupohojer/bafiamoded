@@ -1,3 +1,5 @@
+import { ChatWindow, ChatAuthors } from "../utils/ChatWindow";
+import { missingRoomSnapshotMessages } from "../utils/RoomStallWatch";
 import App from "../App";
 import { formatDate } from "../../../core/src/utils/format";
 import { MessageStyle } from "../enums";
@@ -7,7 +9,7 @@ import Screen from "./Screen";
 import { createElement, keepChatInputFocus, insertAtCaret, processEmojis } from '../../../core/src/utils/DOM'
 import ProfileInfo from "../dialog/ProfileInfo";
 import fs from "../../../core/src/fs/fs";
-import { getAvatarImg, getTexture } from "../utils/Resources";
+import { bindChatAvatar, getTexture } from "../utils/Resources";
 import { getZoom, noXSS, wait } from "../../../core/src/utils/utils";
 import { isIOS, isMobile } from "../../../core/src/utils/mobile";
 import CommandManager from "../command/CommandManager";
@@ -133,7 +135,7 @@ export default class GlobalChat extends Screen {
   private renderingHistory = false;
 
   constructor(){
-    super('GlobalChat');
+    super('GlobalChat', true);
 
     App.title = 'Общий чат';
 
@@ -163,10 +165,10 @@ export default class GlobalChat extends Screen {
 #bafia-global-chat .bgc-title{min-width:0;flex:1;margin:0;font-size:18px;font-weight:750;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #bafia-global-chat .bgc-messages{padding:10px 12px 6px;scrollbar-width:thin;scrollbar-color:#bba7a1 transparent}
 #bafia-global-chat .bgc-row{flex:0 0 auto;gap:8px;margin-top:8px;min-width:0;justify-content:flex-start}
-#bafia-global-chat .bgc-row-own{flex-direction:row-reverse}
+
 #bafia-global-chat .bgc-avatar{display:block;border:1px solid #c8afa5;box-sizing:border-box;object-fit:cover;background:#d9cbc4;cursor:pointer}
 #bafia-global-chat .bgc-column{gap:3px;max-width:min(82%,600px);min-width:0;align-items:flex-start;line-height:1.36}
-#bafia-global-chat .bgc-row-own .bgc-column{align-items:flex-end}
+
 #bafia-global-chat .bgc-column.bgc-styled-column{flex:0 1 auto}
 #bafia-global-chat .bgc-column .bgc-bubble-custom{align-self:stretch;box-shadow:none}
 #bafia-global-chat .bgc-nick{display:block;max-width:100%;font-size:12px;font-weight:700;color:#685154;line-height:1.2;overflow-wrap:anywhere;cursor:pointer;margin:0 3px 1px}
@@ -213,14 +215,113 @@ export default class GlobalChat extends Screen {
     logo.textContent = 'Общий чат';
     header.appendChild(logo);
 
+    this.on('back', () => {
+      this.input?.blur();
+      this.keyboardCleanup?.();
+      App.screen = new Dashboard();
+    });
+    this.on('message', data => this.captureChatPacket(data));
     this.init();
   }
-  async init(){
-    App.server.send(PacketDataKeys.ADD_CLIENT_TO_CHAT, {
+  private historySocket?: WebSocket;
+  private chatHistory: any[] = [];
+
+  reconnect() { void this.init(); }
+
+  
+  private earlyUsers?: any[];
+  private earlyMessages: any[] = [];
+
+  private captureChatPacket(data: any) {
+    const socket = App.server.webSocket;
+    if (this.lifecycleClosed || this.loadSocket !== socket || !App.server.currentSocket(socket)) return;
+    if (data[PacketDataKeys.TYPE] === PacketDataKeys.USERS && Array.isArray(data[PacketDataKeys.USERS])) {
+      const users = data[PacketDataKeys.USERS];
+      if (this.historySocket !== socket || !this.playersListElem) this.earlyUsers = users;
+      else this.applyChatUsers(users);
+    } else if (data[PacketDataKeys.TYPE] === PacketDataKeys.MESSAGE && data[PacketDataKeys.MESSAGE]) {
+      const m = data[PacketDataKeys.MESSAGE];
+      if (this.historySocket !== socket || !this.input) this.earlyMessages.push(m);
+      else this.addMessage(m);
+    }
+  }
+
+  private applyChatUsers(users: any[]) {
+    this.removeTimeout('global-chat-roster');
+    this.updateUsers(users);
+    if (!users.length) this.playersListElem.textContent = 'В чате никого нет';
+  }
+
+  private waitForChatUsers(socket: WebSocket) {
+    if (!this.playersListElem) return;
+    this.playersListElem.textContent = 'Загрузка списка игроков…';
+    this.setTimeout('global-chat-roster', () => {
+      if (!this.currentLoad(socket)) return;
+      this.playersListElem.textContent = 'Список игроков пока не получен.';
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.textContent = 'Обновить';
+      retry.style.cssText = 'padding:5px 10px;border-radius:6px;border:1px solid #bc9e99;background:#962b38;color:white';
+      retry.onclick = () => {
+        if (!this.currentLoad(socket)) return;
+        this.loadSocket = undefined;
+        void this.init();
+      };
+      this.playersListElem.appendChild(retry);
+    }, 6000);
+  }
+
+  private finishChatJoin(socket: WebSocket, history: any[]) {
+    const seen = new Set(this.chatHistory.map(m => m[PacketDataKeys.OBJECT_ID]).filter(Boolean));
+    const append = (m: any) => {
+      if (!m) return;
+      const id = m[PacketDataKeys.OBJECT_ID];
+      if (id && seen.has(id)) return;
+      if (id) seen.add(id);
+      this.addMessage(m, false);
+    };
+    this.renderingHistory = true;
+    try {
+      for (const m of missingRoomSnapshotMessages(this.chatHistory, history)) append(m);
+      for (const m of missingRoomSnapshotMessages(history, this.earlyMessages)) append(m);
+    } finally {
+      this.renderingHistory = false;
+      this.earlyMessages = [];
+    }
+    this.historySocket = socket;
+    const users = this.earlyUsers;
+    this.earlyUsers = undefined;
+    if (users !== undefined) this.applyChatUsers(users);
+    else this.waitForChatUsers(socket);
+  }
+
+  async init() {
+    if (!this.beginLoad()) return;
+    const socket = App.server.webSocket;
+    this.historySocket = undefined;
+    this.earlyUsers = undefined;
+    this.earlyMessages = [];
+    this.removeTimeout('global-chat-roster');
+    if (this.playersListElem) this.playersListElem.textContent = 'Загрузка списка игроков…';
+    const pending = this.readPacket(PacketDataKeys.MESSAGES, 10000, packet => Array.isArray(packet?.[PacketDataKeys.MESSAGES]));
+    const requested = App.server.send(PacketDataKeys.ADD_CLIENT_TO_CHAT, {
       [PacketDataKeys.USER_OBJECT_ID]: App.user.objectId,
       [PacketDataKeys.TOKEN]: App.user.token
     });
-
+    if (!requested) this.network.abort();
+    const data = await pending;
+    if (this.lifecycleClosed || this.loadSocket !== socket) return;
+    if (!requested || !this.currentLoad(socket) || !Array.isArray(data?.[PacketDataKeys.MESSAGES])) {
+      this.earlyUsers = undefined;
+      this.earlyMessages = [];
+      this.loadSocket = undefined;
+      this.networkError("Не удалось загрузить сообщения.", () => void this.init());
+      return;
+    }
+    if (this.input) {
+      this.finishChatJoin(socket, data[PacketDataKeys.MESSAGES]);
+      return;
+    }
     this.listPlayersFromInput = createElement('div', {
       css: {
         position: 'absolute',
@@ -280,9 +381,6 @@ export default class GlobalChat extends Screen {
     this.messagesElem.style.setProperty('-webkit-overflow-scrolling','touch');
     this.messagesElem.style.overscrollBehavior = 'contain';
 
-    const data = await App.server.awaitPacket(PacketDataKeys.MESSAGES);
-    if(this.screenDestroyed)return;
-
     const footer = createElement('div', {className:'bgc-footer',
       css: {
         position: 'relative',
@@ -326,10 +424,14 @@ export default class GlobalChat extends Screen {
         return;
 
       const msg = this.input.value;
-      this.input.value = '';
-      this.sendMessage(msg, {
+      if (!this.sendMessage(msg, {
         messageStyle: (currentUserHasVip() ? selectedMessageStyle : 0) as MessageStyle
-      });
+      })) {
+        this.input.title = "Сообщение не отправлено. Проверьте соединение.";
+        return;
+      }
+      this.input.title = "";
+      this.input.value = "";
       updateComposerAction();
     };
 
@@ -593,14 +695,6 @@ export default class GlobalChat extends Screen {
       paletteBtn.style.display = showPalette ? 'flex' : 'none';
     };
     updateComposerAction();
-
-    this.on('message', data => {
-      if(data[PacketDataKeys.TYPE] == PacketDataKeys.MESSAGE){
-        this.addMessage(data[PacketDataKeys.MESSAGE]);
-      } else if(data[PacketDataKeys.TYPE] == PacketDataKeys.USERS){
-        this.updateUsers(data[PacketDataKeys.USERS]);
-      }
-    });
 
     const viewport =
       window.visualViewport;
@@ -1262,52 +1356,11 @@ export default class GlobalChat extends Screen {
       );
     }
 
-    this.renderingHistory = true;
+    this.finishChatJoin(socket, data[PacketDataKeys.MESSAGES]);
 
-    for(
-      const m of
-      data[PacketDataKeys.MESSAGES]
-    ) {
-      this.addMessage(
-        m,
-        false
-      );
-    }
-
-    this.renderingHistory = false;
-
-    const pinInitialHistoryToBottom =
-      () => {
-        const maxScroll =
-          Math.max(
-            0,
-            this.messagesElem.scrollHeight -
-            this.messagesElem.clientHeight
-          );
-
-        this.messagesElem.scrollTop =
-          maxScroll;
-      };
-
-    pinInitialHistoryToBottom();
-
-    requestAnimationFrame(() => {
-      pinInitialHistoryToBottom();
-
-      window.setTimeout(
-        pinInitialHistoryToBottom,
-        60
-      );
-    });
-
-    this.on('back', () => {
-      this.input?.blur();
-      this.keyboardCleanup?.();
-      App.screen = new Dashboard();
-    });
   }
 
-  joinLeaveMessages: Record<string, HTMLElement> = {};
+  joinLeaveMessages: Record<string, HTMLElement> = Object.create(null);
   lastMessage!: {
     user?: any,
     senderKey?: string,
@@ -1324,7 +1377,7 @@ export default class GlobalChat extends Screen {
     msg.className = 'bgc-bubble' + (isMe?' bgc-bubble-own':'') + (messageStyle?' bgc-bubble-custom':'');
     Object.assign(msg.style, {
       display:'block',width:messageStyle?'100%':'fit-content',maxWidth:'100%',minWidth:'0',
-      padding:'7px 11px',borderRadius:isMe?'13px 5px 13px 13px':'5px 13px 13px 13px',
+      padding:'7px 11px',borderRadius:'5px 13px 13px 13px',
       color:type==9?'#186400':type==11?'gray':type==17?'#113B81':type==27?'#940000':'#352b2e',userSelect:'text'
     });
     if(!messageStyle)msg.style.background = '#fffdf9';
@@ -1337,15 +1390,38 @@ export default class GlobalChat extends Screen {
     group.time = time;
     time.className = 'bgc-time';
     time.textContent = formatDate(timestamp);
-    time.style.textAlign = isMe?'right':'left';
+    time.style.textAlign = 'left';
     time.style.padding = '2px 3px 3px';
     time.style.userSelect = 'text';
     group.divM.appendChild(time);
   }
 
-  addMessage(m: any, deleteFirst = true){
-    const childrenBefore = this.messagesElem.children.length;
-    const wasNearBottom = (this.messagesElem.scrollHeight - this.messagesElem.clientHeight - this.messagesElem.scrollTop) < 90;
+  private chatWindow?: ChatWindow;
+  private readonly chatAuthors = new ChatAuthors();
+
+  addMessage(m: any, _deleteFirst = false) {
+    if (this.lifecycleClosed || !m) return;
+    m = this.chatAuthors.compact(m, PacketDataKeys.USER);
+    this.chatHistory.push(m);
+    if (!this.chatWindow) {
+      this.chatWindow = new ChatWindow(this.messagesElem, (i, target, interrupted) => {
+        if (interrupted) this.lastMessage = {};
+        this.paintMessage(this.chatHistory[i], i, target);
+      }, () => {
+        this.lastMessage = {};
+        this.joinLeaveMessages = Object.create(null);
+      }, () => {
+        for (const key of Object.keys(this.joinLeaveMessages)) {
+          if (!this.joinLeaveMessages[key].isConnected) delete this.joinLeaveMessages[key];
+        }
+      });
+    }
+    const presence = [2,3].includes(Number(m[PacketDataKeys.MESSAGE_TYPE]));
+    this.chatWindow.append(!this.renderingHistory && m[PacketDataKeys.USER]?.[PacketDataKeys.PLAYER_OBJECT_ID] === App.user.playerObjectId,
+      presence ? m[PacketDataKeys.USER]?.[PacketDataKeys.USERNAME] : undefined);
+  }
+
+  private paintMessage(m: any, index: number, target: DocumentFragment) {
     const text = m[PacketDataKeys.TEXT];
     const type = m[PacketDataKeys.MESSAGE_TYPE];
     const sticker = m[PacketDataKeys.MESSAGE_STICKER];
@@ -1360,8 +1436,9 @@ export default class GlobalChat extends Screen {
 
     if(user ? type != 2 && type != 3 : user){
       const msg = document.createElement('span');
+      msg.dataset.chatIndex = String(index);
       this.renderGlobalBubble(msg,text,type,objectId,isMe,messageStyle);
-      if(this.lastMessage?.divM && this.messagesElem.contains(this.lastMessage.divM) && this.lastMessage.senderKey === senderKey){
+      if(this.lastMessage?.divM && (this.messagesElem.contains(this.lastMessage.divM) || target.contains(this.lastMessage.divM)) && this.lastMessage.senderKey === senderKey){
         const column = this.lastMessage.divM;
         if(messageStyle){column.classList.add('bgc-styled-column');column.style.width='min(82%,600px)';}
         if(this.lastMessage.time)column.insertBefore(msg,this.lastMessage.time);
@@ -1377,7 +1454,7 @@ export default class GlobalChat extends Screen {
         if(messageStyle){divM.classList.add('bgc-styled-column');divM.style.width='min(82%,600px)';}
         const avatar = document.createElement('img');
         avatar.className='bgc-avatar'; avatar.alt='';
-        getAvatarImg(user).then(e => avatar.src = e);
+        bindChatAvatar(avatar,user);
         avatar.style.borderRadius='100%';avatar.width=34;avatar.height=34;
         avatar.style.margin='0';avatar.style.flexShrink='0';
         avatar.onmousedown=e=>e.preventDefault();
@@ -1389,7 +1466,7 @@ export default class GlobalChat extends Screen {
         keepChatInputFocus(nick, this.input);
         nick.onclick=()=>this.addNickToInput(username);
         div.appendChild(avatar);div.appendChild(divM);divM.appendChild(nick);divM.appendChild(msg);
-        this.messagesElem.appendChild(div);
+        target.appendChild(div);
         this.lastMessage={user,senderKey,divM};
         this.updateGlobalTime(this.lastMessage,created,isMe);
       }
@@ -1403,57 +1480,16 @@ export default class GlobalChat extends Screen {
         div.appendChild(nickElement);
         div.appendChild(document.createTextNode(type==2?' вошёл':' вышел'));
       }else div.textContent=noXSS(text);
+      div.dataset.chatIndex = String(index);
       div.className='bgc-system'+(type==2?' bgc-system-join':type==3?' bgc-system-leave':'');
       div.style.color=type==2?'#22640A':type==3?'#940000':'#392c31';
       div.style.userSelect='text';div.style.margin='3px';
-      this.messagesElem.appendChild(div);
+      target.appendChild(div);
       this.lastMessage={};
       if(type==2||type==3){
         if(this.joinLeaveMessages[username])this.joinLeaveMessages[username].remove();
         this.joinLeaveMessages[username]=div;
       }
-    }
-
-    const appendedTopLevel =
-      this.messagesElem.children.length >
-      childrenBefore;
-
-    /*
-      A same-sender message only appends a <span> to the existing row.
-      Do not delete a top-level row in that case; that was the same detached
-      lastMessage bug we already fixed in PrivateChat.
-    */
-    if(
-      deleteFirst &&
-      childrenBefore > 0 &&
-      appendedTopLevel &&
-      this.messagesElem.firstElementChild
-    ) {
-      this.messagesElem.removeChild(
-        this.messagesElem.firstElementChild
-      );
-    }
-
-    if(
-      !this.renderingHistory &&
-      (
-        isMe ||
-        wasNearBottom
-      )
-    ) {
-      const pinToBottom = () => {
-        const maxScroll = Math.max(
-          0,
-          this.messagesElem.scrollHeight -
-          this.messagesElem.clientHeight
-        );
-
-        this.messagesElem.scrollTop =
-          maxScroll;
-      };
-
-      pinToBottom();
-      requestAnimationFrame(pinToBottom);
     }
   }
 
@@ -1481,14 +1517,15 @@ export default class GlobalChat extends Screen {
   }
 
   sendMessage(message: string, options: { messageStyle?: MessageStyle, messageSticker?: boolean } = {}){
+    if (!this.currentLoad(App.server.webSocket) || !App.server.canSend() || this.historySocket !== App.server.webSocket) return false;
     if(message.startsWith(App.settings.data.game.barmanEffect)){
       const symbols = "?!&@#%^~<>*";
       message = Array.from({ length: [...message].length-1 }, () => symbols[Math.random() * symbols.length | 0]).join("");
     }
     
-    if(CommandManager.executeCommand(message)) return;
+    if(CommandManager.executeCommand(message)) return true;
 
-    App.server.send(PacketDataKeys.CHAT_MESSAGE_CREATE, {
+    return App.server.send(PacketDataKeys.CHAT_MESSAGE_CREATE, {
       [PacketDataKeys.MESSAGE]: {
         [PacketDataKeys.MESSAGE_STYLE]: options.messageStyle ?? 0,
         [PacketDataKeys.MESSAGE_STICKER]: options.messageSticker ?? false,
@@ -1511,7 +1548,7 @@ export default class GlobalChat extends Screen {
       div.style.textAlign = 'left';
       div.style.alignItems = 'center';
       const avatar = document.createElement('img');
-      getAvatarImg(user).then(e => avatar.src = e);
+      bindChatAvatar(avatar,user);
       avatar.style.borderRadius = '100%'
       avatar.width = avatar.height = 25;
       avatar.className='bgc-avatar';
@@ -1537,6 +1574,9 @@ export default class GlobalChat extends Screen {
     }
   }
   destroy(){
+    this.earlyMessages = [];
+    this.earlyUsers = undefined;
+    this.chatWindow?.destroy();
     this.screenDestroyed = true;
     this.input?.blur();
     this.initialTouchFocusCleanup?.();

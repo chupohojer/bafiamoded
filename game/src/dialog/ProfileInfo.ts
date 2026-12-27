@@ -275,10 +275,11 @@ function bannerPreviewScene(mode: string, source: HTMLElement | null): {deck:HTM
     return {deck,width};
   }
   const width=Math.max(300,Math.min(390,viewport-18))-2;
+  const portraitSize=window.matchMedia('(max-width:350px)').matches?94:window.matchMedia('(min-width:650px)').matches?108:100;
   const deck=document.createElement('div');
-  Object.assign(deck.style,{display:'grid',width:width+'px',gridTemplateColumns:'78px minmax(0,1fr)',gap:'11px 14px',alignItems:'center',padding:'18px 16px 12px',boxSizing:'border-box',color:'#fff8ee',fontFamily:'-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif',fontVariantNumeric:'tabular-nums'});
+  Object.assign(deck.style,{display:'grid',width:width+'px',gridTemplateColumns:portraitSize+'px minmax(0,1fr)',gap:'11px 14px',alignItems:'center',padding:'18px 16px 12px',boxSizing:'border-box',color:'#fff8ee',fontFamily:'-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif',fontVariantNumeric:'tabular-nums'});
   const avatar=document.createElement('div');
-  Object.assign(avatar.style,{width:'78px',height:'78px',position:'relative',borderRadius:'50%',outline:'1px solid #ddaa98',outlineOffset:'3px',background:'#31282a'});
+  Object.assign(avatar.style,{width:portraitSize+'px',height:portraitSize+'px',position:'relative',borderRadius:'50%',outline:'1px solid #ddaa98',outlineOffset:'3px',background:'#31282a'});
   const img=bannerLocalImage(source?.querySelector('.bfd-avatar img') as HTMLImageElement|null);
   if(img){Object.assign(img.style,{width:'100%',height:'100%',objectFit:'cover',borderRadius:'50%',display:'block'});avatar.appendChild(img);}
   const dot=document.createElement('span');Object.assign(dot.style,{position:'absolute',bottom:'2px',right:'1px',width:'14px',height:'14px',background:'#65c94a',border:'2px solid #30272d',borderRadius:'50%'});avatar.appendChild(dot);
@@ -501,19 +502,62 @@ export function attachLocalBanner(target: HTMLElement, host: HTMLElement | null,
 
 
 
-export default async function ProfileInfo(playerObjectId: string){
-  App.server.send(PacketDataKeys.GET_USER_PROFILE, {
-    [PacketDataKeys.USER_RECEIVER]: playerObjectId,
-    [PacketDataKeys.USER_OBJECT_ID]: App.user.objectId,
-    [PacketDataKeys.TOKEN]: App.user.token
-  });
-  let data;
-  try {
-    data = await App.server.awaitPacket(PacketDataKeys.USER_PROFILE, 3000);
-  }catch{
-    return;
+// Only the most recently read public profile is kept in memory for a few seconds.
+// Avoid rapid duplicate gup calls; no disk cache, automatic retries, or rate-limit bypass.
+type ProfileRequestState = {busy: boolean, account: string, socket: any, until: number, last?: {target: string, at: number, data: any}};
+const profileRequests = new WeakMap<object,ProfileRequestState>();
+function profileRequestState(server:any, account:string):ProfileRequestState {
+  let s=profileRequests.get(server);
+  if(!s || s.account!==account || s.socket!==server.webSocket) {
+    s={busy:false,account,socket:server.webSocket,until:0};
+    profileRequests.set(server,s);
   }
+  return s;
+}
+export async function readPlayerProfile(server:any, K:any, target:string, account:string, token:string, force=false, signal?:AbortSignal):Promise<{kind:string,data?:any}> {
+  if(signal?.aborted || !target||!account||!token||!server?.webSocket||server.webSocket.readyState!==1) return {kind:'offline'};
+  const s=profileRequestState(server,account);
+  if(s.busy) return {kind:'busy'};
+  if(!force && s.last?.target===target && Date.now()-s.last.at<5000) return {kind:'ok',data:s.last.data};
+  if(Date.now()<s.until) return {kind:'cooldown'};
+  s.busy=true;
+  try {
+    const data=await new Promise<any|null>(resolve=>{
+      let done=false;let timer:any;let sub:any;
+      const finish=(data:any|null)=>{if(done)return;done=true;clearTimeout(timer);sub?.remove();App.closeSignal.removeEventListener('abort',stop);signal?.removeEventListener('abort',stop);resolve(data);};
+      const stop=()=>finish(null);
+      App.closeSignal.addEventListener('abort',stop,{once:true});
+      signal?.addEventListener('abort',stop,{once:true});
+      sub=server.on('message',(packet:any)=>{
+        if(packet?.[K.TYPE]!==K.USER_PROFILE)return;
+        const ud=packet?.[K.USER_PROFILE],pud=ud?.[K.PROFILE_USER_DATA];
+        if(!pud||typeof pud!=='object')return;
+        const player=String(pud[K.PLAYER_OBJECT_ID]??''),object=String(pud[K.OBJECT_ID]??'');
+        if(player!==target&&object!==target)return;
+        finish(packet);
+      });
+      timer=setTimeout(()=>finish(null),7000);
+      try{if(!server.send(K.GET_USER_PROFILE,{[K.USER_RECEIVER]:target,[K.USER_OBJECT_ID]:account,[K.TOKEN]:token}))finish(null);}catch{finish(null);}
+    });
+    if(profileRequests.get(server)!==s||server.webSocket!==s.socket)return{kind:'offline'};
+    if(signal?.aborted)return{kind:'cancelled'};
+    if(!data){s.until=Date.now()+2500;return{kind:'timeout'};}
+    s.last={target,at:Date.now(),data};return{kind:'ok',data};
+  }finally{s.busy=false;}
+}
 
+export default async function ProfileInfo(playerObjectId: string, force=false){
+    const sourceScreen = App.screen;
+    const profileServer = App.server;
+    const profileAccount = String(App.user?.objectId ?? '');
+    const result = await readPlayerProfile(profileServer,PacketDataKeys,String(playerObjectId??''),profileAccount,String(App.user?.token??''),force);
+    if(!App.isAlive || App.screen !== sourceScreen || App.server !== profileServer || String(App.user?.objectId??'') !== profileAccount) return;
+    if(result.kind==='busy') return;
+    if(result.kind!=='ok') {
+      void MessageBox(result.kind==='cooldown' ? 'Слишком много запросов профиля. Подождите немного.' : 'Профиль пока не загрузился. Попробуйте ещё раз через несколько секунд.');
+      return;
+    }
+    let data = result.data;
   /*
     Do not calculate modal size from App.width / getZoom().
 
@@ -581,6 +625,14 @@ export default async function ProfileInfo(playerObjectId: string){
     canCloseAnywhere: true
   });
 
+    let profileClosed=false;
+    let stopInvitePresence=()=>{};
+    const closedProfile=new Promise<void>(resolve=>box.once('destroy',()=>{
+      profileClosed=true;
+      try{stopInvitePresence();}catch(error){console.warn('Profile presence cleanup failed',error);}
+      resolve();
+    }));
+    try {
   /*
     Second line of defence: even if a future Box implementation changes,
     the profile itself can never grow outside the visible browser area.
@@ -642,11 +694,13 @@ export default async function ProfileInfo(playerObjectId: string){
 .bf-title:before{content:'◆';color:#ffc7c6;font-size:12px}.bf-title:after{content:'BAFIA  /  ONLINE';color:#ffe0db;font-size:9px;font-weight:650;letter-spacing:.17em;margin-left:auto}
 .bf-scroll{scrollbar-width:thin;scrollbar-color:#a6948d #f4efe6}.bf-scroll::-webkit-scrollbar{width:5px}.bf-scroll::-webkit-scrollbar-thumb{background:#ac9992;border-radius:6px}
 .bf-page{width:100%;box-sizing:border-box;display:flex;flex-direction:column;align-items:stretch;gap:0;color:var(--ink);font:500 15px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
-.bf-identity{position:relative;isolation:isolate;color:#fff8ee;background:linear-gradient(115deg,#2b262c 0%,#432933 52%,#772f3e 100%);padding:18px 16px 12px;box-sizing:border-box;display:grid;grid-template-columns:78px minmax(0,1fr);gap:11px 14px;align-items:center}
+.bf-identity{--bf-portrait-size:100px;position:relative;isolation:isolate;color:#fff8ee;background:linear-gradient(115deg,#2b262c 0%,#432933 52%,#772f3e 100%);padding:18px 16px 12px;box-sizing:border-box;display:grid;grid-template-columns:var(--bf-portrait-size) minmax(0,1fr);gap:11px 14px;align-items:center}
 .bf-identity:before,.bf-identity:after{content:'';pointer-events:none;position:absolute;z-index:-1}
 .bf-identity:before{right:10px;top:3px;border:1px solid #f4b7a82c;width:90px;height:90px;border-radius:50%}
 .bf-identity:after{right:0;bottom:0;width:61%;height:75%;opacity:.4;background:#261d28;clip-path:polygon(0 100%,0 73%,7% 73%,7% 60%,13% 60%,13% 67%,19% 67%,19% 42%,23% 42%,23% 36%,26% 36%,26% 42%,30% 42%,30% 78%,36% 78%,36% 57%,43% 57%,43% 47%,48% 47%,48% 72%,54% 72%,54% 53%,59% 53%,59% 28%,61% 28%,61% 15%,63% 28%,68% 28%,68% 66%,75% 66%,75% 43%,82% 43%,82% 64%,87% 64%,87% 37%,94% 37%,94% 55%,100% 55%,100% 100%)}
-.bf-portrait{width:78px;height:78px;position:relative;align-self:center;border-radius:50%;outline:1px solid #ddaa98;outline-offset:3px;background:#31282a}.bf-portrait>img{box-sizing:border-box}
+.bf-portrait{width:var(--bf-portrait-size);height:var(--bf-portrait-size);position:relative;align-self:center;border-radius:50%;outline:1px solid #ddaa98;outline-offset:3px;background:#31282a}.bf-portrait>img{box-sizing:border-box}
+@media(max-width:350px){.bf-sheet .bf-identity{--bf-portrait-size:94px}}
+@media(min-width:650px){.bf-sheet .bf-identity{--bf-portrait-size:108px}}
 .bf-bio{min-width:0;display:flex;align-items:flex-start;flex-direction:column;gap:3px}
 .bf-name{display:flex;align-items:center;flex-wrap:wrap;gap:4px;max-width:100%}.bf-name h4{letter-spacing:-.02em}.bf-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;color:#e4d1ca}.bf-sex{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;flex:none;line-height:1;color:#a9d7ff}.bf-sex.bf-female{color:#f3bdc3}.bf-sex svg{display:block;width:16px;height:16px}.bf-presence{font-size:13px}
 .bf-rank{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:5px 8px;grid-column:1/-1;padding-top:10px;border-top:1px solid #fff2}.bf-rank img{width:19px}.bf-level{font-size:13px;font-weight:650}.bf-xp{font:600 11px/1.2 ui-monospace,monospace;color:#f1d5cc;letter-spacing:.02em}.bf-rank progress{appearance:none;-webkit-appearance:none;grid-column:1/-1;width:100%;height:4px;border:0;border-radius:8px;overflow:hidden;background:#ffffff24}.bf-rank progress::-webkit-progress-bar{background:#ffffff24}.bf-rank progress::-webkit-progress-value{background:#fb8e77;border-radius:8px}.bf-rank progress::-moz-progress-bar{background:#fb8e77}
@@ -689,7 +743,7 @@ export default async function ProfileInfo(playerObjectId: string){
     objectId: pud[PacketDataKeys.OBJECT_ID],
     playerObjectId: pud[PacketDataKeys.PLAYER_OBJECT_ID],
     photo: pud[PacketDataKeys.PHOTO],
-    roleStats: pud[PacketDataKeys.PLAYER_ROLE_STATISTICS],
+    roleStats: pud[PacketDataKeys.PLAYER_ROLE_STATISTICS] ?? {},
     sex: pud[PacketDataKeys.SEX],
     playedGames: pud[PacketDataKeys.PLAYED_GAMES],
     serverLanguage: pud[PacketDataKeys.SERVER_LANGUAGE],
@@ -705,8 +759,8 @@ export default async function ProfileInfo(playerObjectId: string){
     winsAsMafia: pud[PacketDataKeys.WINS_AS_MAFIA],
     winsAsPeaceful: pud[PacketDataKeys.WINS_AS_PEACEFUL],
 
-    sliver: ud[PacketDataKeys.USER_ACCOUNT_COINS][PacketDataKeys.SILVER_COINS],
-    gold: ud[PacketDataKeys.USER_ACCOUNT_COINS][PacketDataKeys.GOLD_COINS],
+    sliver: ud[PacketDataKeys.USER_ACCOUNT_COINS]?.[PacketDataKeys.SILVER_COINS],
+    gold: ud[PacketDataKeys.USER_ACCOUNT_COINS]?.[PacketDataKeys.GOLD_COINS],
 
     friend: ud[PacketDataKeys.FRIENDSHIP],
     friendFlag: ud[PacketDataKeys.FRIENDSHIP_FLAG]
@@ -744,7 +798,7 @@ export default async function ProfileInfo(playerObjectId: string){
 
       const backpackPacket =
         await App.server.awaitPacket(
-          PacketDataKeys.BACKPACK_GET
+          PacketDataKeys.BACKPACK_GET, 4000
         );
 
       profile.decorations =
@@ -759,6 +813,7 @@ export default async function ProfileInfo(playerObjectId: string){
     }
   }
 
+  if(profileClosed) return;
   const div = createElement('div', {
     css: {
       width: '100%',
@@ -1036,7 +1091,7 @@ export default async function ProfileInfo(playerObjectId: string){
     badge.style.fontVariantNumeric = "tabular-nums";
 
     const value = document.createElement('span');
-    value.textContent = `${Number(amount) || 0}`;
+    value.textContent = amount==null ? "—" : `${Number(amount) || 0}`;
     value.style.minWidth = "0";
     value.style.overflowWrap = "anywhere";
     value.style.textAlign = "center";
@@ -1340,6 +1395,8 @@ export default async function ProfileInfo(playerObjectId: string){
     resetD(identityCard,'bf-identity');
     resetD(avatarWrap,'bf-portrait');
     resetD(profileNameRow,'bf-name');
+    profileNameWrap.style.maxWidth='100%';
+    profileNameWrap.style.minWidth=profileNameWrap.style.minWidth?'min(132px, 100%)':'0';
     profileName.style.fontSize='26px'; profileName.style.lineHeight='1.1'; profileName.style.textAlign='left';
     if (!profile.decorations?.['3']?.['1'] && !profile.decorations?.['1']?.['1'] && !profile.decorations?.['0']?.['2']) profileName.style.color='#fff8ed';
     const bio=document.createElement('div'); bio.className='bf-bio';
@@ -1371,7 +1428,6 @@ export default async function ProfileInfo(playerObjectId: string){
     attachLocalBanner(identityCard,null,App.user.playerObjectId,!isMe);
 
     div.insertBefore(btns,identityCard.nextSibling);
-    let stopInvitePresence=()=>{};
     if(!isMe){
       let localPoolButton=null;
       stopInvitePresence=getBafiaPoolOnline(App).watchPlayerAvailable(playerObjectId,available=>{
@@ -1396,13 +1452,14 @@ export default async function ProfileInfo(playerObjectId: string){
             [PacketDataKeys.FRIEND_USER_OBJECT_ID]: playerObjectId
           });
           const data = await App.server.awaitPacket([PacketDataKeys.ADD_FRIEND, PacketDataKeys.YOUR_FRIENDSHIP_LIST_FULL]);
+          if (!data) return;
           if(data[PacketDataKeys.TYPE] == PacketDataKeys.YOUR_FRIENDSHIP_LIST_FULL){
             MessageBox(`Список ваших друзей полон. Вы уже добавили ${data[PacketDataKeys.FRIENDSHIP_LIST_LIMIT]} друзей в список друзей\n\nВы сможете добавить 200 друзей, если подключите VIP\n\nПожалуйста, освободите список ваших друзей`);
             return;
           }
           if(data[PacketDataKeys.TYPE] == PacketDataKeys.ADD_FRIEND){
             box.destroy();
-            ProfileInfo(playerObjectId);
+            ProfileInfo(playerObjectId,true);
           }
         }
       });
@@ -1414,13 +1471,14 @@ export default async function ProfileInfo(playerObjectId: string){
             [PacketDataKeys.FRIEND_USER_OBJECT_ID]: playerObjectId
           });
           const data = await App.server.awaitPacket([PacketDataKeys.ADD_FRIEND, PacketDataKeys.YOUR_FRIENDSHIP_LIST_FULL]);
+          if (!data) return;
           if(data[PacketDataKeys.TYPE] == PacketDataKeys.YOUR_FRIENDSHIP_LIST_FULL){
             MessageBox(`Список ваших друзей полон. Вы уже добавили ${data[PacketDataKeys.FRIENDSHIP_LIST_LIMIT]} друзей в список друзей\n\nВы сможете добавить 200 друзей, если подключите VIP\n\nПожалуйста, освободите список ваших друзей`);
             return;
           }
           if(data[PacketDataKeys.TYPE] == PacketDataKeys.ADD_FRIEND){
             box.destroy();
-            ProfileInfo(playerObjectId);
+            ProfileInfo(playerObjectId,true);
           }
         }
       });
@@ -1432,9 +1490,10 @@ export default async function ProfileInfo(playerObjectId: string){
             [PacketDataKeys.FRIEND_USER_OBJECT_ID]: playerObjectId
           });
           const data = await App.server.awaitPacket([PacketDataKeys.REMOVE_FRIEND]);
+          if (!data) return;
           if(data[PacketDataKeys.TYPE] == PacketDataKeys.REMOVE_FRIEND){
             box.destroy();
-            ProfileInfo(playerObjectId);
+            ProfileInfo(playerObjectId,true);
           }
         }
       });
@@ -1446,9 +1505,10 @@ export default async function ProfileInfo(playerObjectId: string){
             [PacketDataKeys.FRIEND_USER_OBJECT_ID]: playerObjectId
           });
           const data = await App.server.awaitPacket([PacketDataKeys.REMOVE_FRIEND]);
+          if (!data) return;
           if(data[PacketDataKeys.TYPE] == PacketDataKeys.REMOVE_FRIEND){
             box.destroy();
-            ProfileInfo(playerObjectId);
+            ProfileInfo(playerObjectId,true);
           }
         }
       });
@@ -1627,6 +1687,7 @@ export default async function ProfileInfo(playerObjectId: string){
     let roomJoinNoticeTimer:
       number | undefined;
 
+    box.on('destroy',()=>window.clearTimeout(roomJoinNoticeTimer));
     roomElem.onJoinBlocked(message => {
       window.clearTimeout(
         roomJoinNoticeTimer
@@ -1831,5 +1892,11 @@ addH(`Сыгранные роли`);
     div.appendChild(statRoles);
 box.content.appendChild(div);
 
-  try{return await box.wait("destroy");}finally{stopInvitePresence();}
+    return await closedProfile;
+    } catch(error) {
+      console.warn('Could not display player profile',error);
+      box.destroy();
+      if(!profileClosed) profileClosed=true;
+      void MessageBox('Не удалось открыть профиль. Попробуйте ещё раз.');
+    }
 }

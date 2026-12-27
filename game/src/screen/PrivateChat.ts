@@ -1,19 +1,20 @@
+import { ChatWindow, ChatAuthors } from "../utils/ChatWindow";
+import { missingRoomSnapshotMessages } from "../utils/RoomStallWatch";
 import PacketDataKeys from "../../../core/src/PacketDataKeys";
 import { formatDate } from "../../../core/src/utils/format";
 import { isIOS, isMobile } from "../../../core/src/utils/mobile";
 import { noXSS } from "../../../core/src/utils/utils";
 import App from "../App";
-import ProfileInfo from "../dialog/ProfileInfo";
+import ProfileInfo, { readPlayerProfile } from "../dialog/ProfileInfo";
 import { MessageStyle } from "../enums";
 import { createElement, keepChatInputFocus, insertAtCaret } from '../../../core/src/utils/DOM'
-import { getAvatarImg, getTexture } from "../utils/Resources";
+import { bindChatAvatar, getAvatarImg, getTexture, getDefaultAvatar } from "../utils/Resources";
 import Friends from "./Friends";
 import Screen from "./Screen";
 import { applyMessageStyleBackground, currentUserHasVip, makeMessageStylePaletteButton, normalizeMessageStyle, openMessageStylePicker, readSelectedMessageStyle, saveSelectedMessageStyle } from "../utils/MessageStyleUI";
 
 export default class PrivateChat extends Screen {
   messagesElem!: HTMLDivElement
-  writingElem!: HTMLDivElement
   input!: HTMLInputElement
   emojiPanel!: HTMLDivElement;
 
@@ -133,17 +134,37 @@ export default class PrivateChat extends Screen {
     messages and this screen already sends ACCEPT_MESSAGES when the chat
     opens. We only add the missing UI on top of that existing protocol.
 
-    renderedPrivateMessageIds lets us recognize a later status update for
+    privateMessagesById lets us recognize a later status update for
     an already-rendered message instead of accidentally rendering the same
     message twice.
   */
-  private renderedPrivateMessageIds =
-    new Set<string>();
+  private privateMessagesById = new Map<string, any>();
 
   private receiptByMessageId =
     new Map<string, HTMLElement>();
 
   private latestReceiptMessageId?: string;
+
+  private notificationReadBefore = 0;
+  private notificationClearedBefore = 0;
+
+  private confirmReadNotifications() {
+    const before = this.notificationReadBefore;
+    if(!before || before<=this.notificationClearedBefore || this.lifecycleClosed ||
+      this.renderingHistory || App.screen!==this || document.visibilityState!=='visible' ||
+      !this.historySocket || !this.currentLoad(this.historySocket)) return;
+    const peer=String(this.friendUserObjectId??'');
+    const friendship=String(this.friendObjectId??'');
+    if(!peer || !friendship) return;
+    const incoming=this.chatHistory.filter(m=>String(m?.[PacketDataKeys.PLAYER_OBJECT_ID]??'')===peer);
+    const isAccepted=(v:unknown)=>v===true||v===1||v==='1'||String(v??'').toLowerCase()==='true';
+    // The local send of ACCEPT_MESSAGES is not a server acknowledgement.
+    if(!incoming.length || !incoming.every(m=>m[PacketDataKeys.OBJECT_ID] && isAccepted(m[PacketDataKeys.ACCEPTED]))) return;
+    this.notificationClearedBefore=before;
+    void App.closeConfirmedPrivateNotifications([{friendship,player:peer,before}]);
+  }
+
+
 
   constructor(
     public friendObjectId: string,
@@ -153,7 +174,7 @@ export default class PrivateChat extends Screen {
       onBack?: () => void
     } = {}
   ){
-    super('PrivateChat');
+    super('PrivateChat', true);
 
     /*
       IMPORTANT FOR SAFARI:
@@ -223,7 +244,7 @@ export default class PrivateChat extends Screen {
       Safari keyboard dismissal is animated, so re-assert the normal
       entry position while it settles.
     */
-    requestAnimationFrame(
+    this.chatFrame(
       restoreDocumentOrigin
     );
 
@@ -233,7 +254,7 @@ export default class PrivateChat extends Screen {
       320,
       520
     ]) {
-      window.setTimeout(
+      this.chatDelay(
         restoreDocumentOrigin,
         delay
       );
@@ -264,11 +285,21 @@ export default class PrivateChat extends Screen {
 
     this.element.id='bafia-private-chat';
     const privateStyle=document.createElement('style');privateStyle.textContent=`#bafia-private-chat{background:linear-gradient(160deg,#f3efea,#eae2da);color:#392c31;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
-#bafia-private-chat .bpc-header{height:auto;min-height:48px;display:flex;align-items:center;gap:10px;padding:5px 12px;box-sizing:border-box;background:linear-gradient(105deg,#c73b44,#a92a34);border-bottom:1px solid #973039;color:#fff5ef}
+#bafia-private-chat .bpc-header{height:auto;min-height:68px;display:grid;grid-template-columns:48px minmax(0,1fr) 48px;align-items:center;gap:8px;padding:7px 12px;box-sizing:border-box;background:linear-gradient(105deg,#c73b44,#a92a34);border-bottom:1px solid #973039;color:#fff5ef}
 #bafia-private-chat button.bpc-back{display:grid;place-items:center;width:40px;height:40px;min-height:40px;padding:0;margin:0;flex:0 0 40px;border:1px solid #ec8d8e75;border-radius:10px;background:#9c26346b;box-shadow:none;cursor:pointer;touch-action:manipulation}
 #bafia-private-chat button.bpc-back:enabled:hover,#bafia-private-chat button.bpc-back:enabled:active{background:#90232ec9;transform:none}
 #bafia-private-chat .bpc-back img{width:21px;height:21px;object-fit:contain}
-#bafia-private-chat .bpc-title{min-width:0;flex:1;margin:0;font-size:18px;font-weight:750;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#bafia-private-chat .bpc-peer-details{min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;text-align:center}
+#bafia-private-chat .bpc-title{display:block;width:100%;min-width:0;margin:0;font-size:19px;font-weight:750;letter-spacing:-.02em;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;color:#fff5ef}
+#bafia-private-chat .bpc-peer-status{display:flex;align-items:center;justify-content:center;gap:6px;max-width:100%;font-size:13px;font-weight:500;line-height:1.2;color:#f0d7d2;white-space:nowrap}
+#bafia-private-chat .bpc-peer-status::before{content:'';width:8px;height:8px;border-radius:50%;background:#d7c5c6;flex:none}
+#bafia-private-chat .bpc-peer-status[data-state="online"]{color:#e4f6dd}
+#bafia-private-chat .bpc-peer-status[data-state="online"]::before{background:#a8e29b}
+#bafia-private-chat .bpc-peer-status[data-state="typing"]{color:#e4f6dd;font-weight:650}
+#bafia-private-chat .bpc-peer-status[data-state="typing"]::before{background:#a8e29b}
+#bafia-private-chat .bpc-peer-photo{display:block;width:48px;height:48px;padding:0;border:1px solid #e8c1aa;border-radius:50%;overflow:hidden;background:#5b3e44;box-sizing:border-box;cursor:pointer;box-shadow:none}
+#bafia-private-chat .bpc-peer-photo img{display:block;width:100%;height:100%;object-fit:cover;border-radius:50%}
+#bafia-private-chat .bpc-peer-photo:focus-visible{outline:2px solid #f4c5bd;outline-offset:2px}
 #bafia-private-chat .bpc-messages{padding:10px 12px 6px;scrollbar-width:thin;scrollbar-color:#bba7a1 transparent}
 #bafia-private-chat .bpc-row{flex:0 0 auto;gap:8px;margin-top:8px;min-width:0;justify-content:flex-start}
 #bafia-private-chat .bpc-row-own{flex-direction:row-reverse}
@@ -311,7 +342,15 @@ export default class PrivateChat extends Screen {
     back.appendChild(backImg);
     const title = document.createElement('label');title.className="bpc-title";
     title.textContent = user[PacketDataKeys.USERNAME];
-    header.appendChild(title);
+    this.peerHeaderName=title;
+    const details=document.createElement('div');details.className='bpc-peer-details';
+    const status=document.createElement('span');status.className='bpc-peer-status';
+    this.peerHeaderStatus=status;this.showPeerStatus(user[PacketDataKeys.IS_ONLINE]);
+    details.append(title,status);header.appendChild(details);
+    const avatarButton=document.createElement('button');avatarButton.type='button';avatarButton.className='bpc-peer-photo';
+    avatarButton.setAttribute('aria-label','Открыть профиль собеседника');avatarButton.onclick=()=>void this.openPeerProfile();
+    const avatar=document.createElement('img');avatar.alt='';this.peerHeaderAvatar=avatar;
+    avatarButton.appendChild(avatar);header.appendChild(avatarButton);this.showPeerAvatar(user);
 
     this.on('back', () => {
       /*
@@ -337,6 +376,7 @@ export default class PrivateChat extends Screen {
       App.screen = new Friends();
     });
 
+    this.on('message', data=>this.readPeerTypingPacket(data));
     this.init();
   }
 
@@ -456,7 +496,7 @@ export default class PrivateChat extends Screen {
 
     if(
       !isMe ||
-      !objectId
+      !objectId || this.chatHistory.at(-1)?.[PacketDataKeys.OBJECT_ID] !== objectId
     ) {
       return;
     }
@@ -534,13 +574,16 @@ export default class PrivateChat extends Screen {
 
     if(
       !objectId ||
-      !this.renderedPrivateMessageIds.has(
+      !this.privateMessagesById.has(
         objectId
       )
     ) {
       return false;
     }
 
+    const saved = this.privateMessagesById.get(objectId);
+    if (PacketDataKeys.ACCEPTED in message) saved[PacketDataKeys.ACCEPTED] = message[PacketDataKeys.ACCEPTED];
+    else return true;
     const receipt =
       this.receiptByMessageId.get(
         objectId
@@ -563,19 +606,208 @@ export default class PrivateChat extends Screen {
     return true;
   }
 
-  async init(){
-    /*
-      Do not force-scroll here. Constructor may still be waiting for the
-      previous Safari keyboard to finish closing.
-    */
-    App.server.send(PacketDataKeys.ADD_CLIENT_TO_PRIVATE_CHAT, {
-      [PacketDataKeys.TOKEN]: App.user.token,
+  private chatTimers = new Set<number>();
+  private chatFrames = new Set<number>();
+
+  private chatDelay(callback: () => void, delay: number) {
+    if (this.lifecycleClosed) return 0;
+    const id = window.setTimeout(() => {
+      this.chatTimers.delete(id);
+      if (!this.lifecycleClosed) callback();
+    }, delay);
+    this.chatTimers.add(id);
+    return id;
+  }
+
+  private clearChatDelay(id: number) {
+    if (this.chatTimers.delete(id)) window.clearTimeout(id);
+  }
+
+  private chatFrame(callback: FrameRequestCallback) {
+    if (this.lifecycleClosed) return 0;
+    const id = requestAnimationFrame(time => {
+      this.chatFrames.delete(id);
+      if (!this.lifecycleClosed) callback(time);
+    });
+    this.chatFrames.add(id);
+    return id;
+  }
+
+  private clearChatFrame(id: number) {
+    if (this.chatFrames.delete(id)) cancelAnimationFrame(id);
+  }
+
+  private historySocket?: WebSocket;
+  private chatHistory: any[] = [];
+
+  
+  private peerHeaderName!: HTMLLabelElement;
+  private peerHeaderStatus!: HTMLElement;
+  private peerHeaderAvatar!: HTMLImageElement;
+  private peerHeaderPhotoKey = '';
+  private peerPresencePending?: Promise<void>;
+  private peerProfileOpening = false;
+
+  
+  private peerTyping = false;
+  private peerOnlineValue: unknown = null;
+  private lastTypingSent = -Infinity;
+
+  private renderPeerPresence() {
+    const value=this.peerOnlineValue;
+    const online=value===true || value===1 || value==='1';
+    const offline=value===false || value===0 || value==='0';
+    this.peerHeaderStatus.dataset.state=this.peerTyping?'typing':online?'online':offline?'offline':'unknown';
+    this.peerHeaderStatus.textContent=this.peerTyping?'Печатает…':online?'В сети':offline?'Не в сети':'Статус уточняется';
+  }
+
+  private showPeerStatus(value: unknown) {
+    this.peerOnlineValue=value;
+    this.renderPeerPresence();
+  }
+
+  private setPeerTyping(typing: boolean) {
+    this.removeTimeout('private-peer-typing');
+    this.peerTyping=typing;
+    if(typing){
+      this.peerOnlineValue=true;
+      this.setTimeout('private-peer-typing',()=>this.setPeerTyping(false),12000);
+    }
+    this.renderPeerPresence();
+  }
+
+  private readPeerTypingPacket(data: any) {
+    const type=data?.[PacketDataKeys.TYPE];
+    if(type!=='pruit'&&type!=='pruint')return;
+    const socket=App.server.webSocket;
+    if(this.lifecycleClosed || this.loadSocket!==socket || !App.server.currentSocket(socket))return;
+    const friend=data[PacketDataKeys.FRIENDSHIP];
+    if(typeof friend==='string'&&friend!==this.friendObjectId)return;
+    const origin=data[PacketDataKeys.PLAYER_OBJECT_ID]??data[PacketDataKeys.USER]?.[PacketDataKeys.PLAYER_OBJECT_ID];
+    if(typeof origin==='string'&&origin!==this.friendUserObjectId)return;
+    this.setPeerTyping(type==='pruit');
+  }
+
+  private notifyPeerTyping() {
+    const socket=App.server.webSocket;
+    if(!this.input?.value.trim()||!this.friendObjectId||this.historySocket!==socket||!this.currentLoad(socket)||!App.server.canSend())return;
+    const now=performance.now();
+    if(now-this.lastTypingSent<3000)return;
+    // The official Android client sends only pruit + friendship ID; the server emits pruint.
+    if(App.server.send('pruit',{[PacketDataKeys.FRIENDSHIP]:this.friendObjectId}))this.lastTypingSent=now;
+  }
+
+  private showPeerAvatar(peer: any) {
+    const target=String(this.friendUserObjectId??'');
+    const data={...peer,[PacketDataKeys.PLAYER_OBJECT_ID]:target};
+    const key=JSON.stringify([target,data[PacketDataKeys.PHOTO]??data.photo??'']);
+    if(this.peerHeaderPhotoKey===key)return;
+    this.peerHeaderPhotoKey=key;
+    this.peerHeaderAvatar.dataset.bafiaAvatarId=target;
+    this.peerHeaderAvatar.dataset.bafiaAvatarPhoto=String(data[PacketDataKeys.PHOTO]??data.photo??'').trim();
+    getDefaultAvatar().then(src=>{
+      if(!this.lifecycleClosed&&this.peerHeaderPhotoKey===key&&src&&!this.peerHeaderAvatar.getAttribute('src'))this.peerHeaderAvatar.src=src;
+    }).catch(()=>{});
+    this.peerHeaderAvatar.onerror=()=>{
+      const fallback=App.resources.defaultAvatar_local;
+      if(fallback&&this.peerHeaderAvatar.getAttribute('src')!==fallback)this.peerHeaderAvatar.src=fallback;
+    };
+    getAvatarImg(data).then(src=>{
+      if(!this.lifecycleClosed&&this.peerHeaderPhotoKey===key&&src)this.peerHeaderAvatar.src=src;
+    }).catch(()=>{});
+  }
+
+  private startPeerPresence(socket: WebSocket) {
+    this.removeTimeout('private-peer-presence');
+    const signal=this.network.signal;
+    const valid=()=>!signal.aborted&&this.currentLoad(socket)&&this.historySocket===socket;
+    const schedule=(delay:number)=>{if(valid())this.setTimeout('private-peer-presence',poll,delay);};
+    const poll=()=>{
+      if(!valid()){if(!this.lifecycleClosed&&!signal.aborted)this.showPeerStatus(null);return;}
+      if(document.visibilityState==='hidden'||App.boxs.length||this.peerPresencePending||!App.server.canSend()){
+        schedule(8000);return;
+      }
+      const server=App.server;
+      const task=(async()=>{
+        let delay=8000;
+        try{
+          const result=await readPlayerProfile(server,PacketDataKeys,String(this.friendUserObjectId??''),String(App.user?.objectId??''),String(App.user?.token??''),false,signal);
+          if(!valid()||App.server!==server)return;
+          if(result.kind==='ok'){
+            const peer=result.data?.[PacketDataKeys.USER_PROFILE]?.[PacketDataKeys.PROFILE_USER_DATA];
+            if(peer){
+              this.showPeerStatus(peer[PacketDataKeys.IS_ONLINE]);
+              if(typeof peer[PacketDataKeys.USERNAME]==='string')this.peerHeaderName.textContent=peer[PacketDataKeys.USERNAME];
+              this.showPeerAvatar(peer);
+            }else this.showPeerStatus(null);
+          }else if(result.kind!=='busy'&&result.kind!=='cancelled'){
+            this.showPeerStatus(null);delay=30000;
+          }
+        }finally{if(valid())schedule(delay);}
+      })();
+      this.peerPresencePending=task;
+      void task.catch(()=>{if(valid())this.showPeerStatus(null);}).finally(()=>{if(this.peerPresencePending===task)this.peerPresencePending=undefined;});
+    };
+    schedule(0);
+  }
+
+  private async openPeerProfile() {
+    if(this.peerProfileOpening||this.lifecycleClosed)return;
+    this.peerProfileOpening=true;
+    try{
+      await this.peerPresencePending?.catch(()=>{});
+      if(!this.lifecycleClosed&&App.screen===this)await ProfileInfo(this.friendUserObjectId);
+    }finally{this.peerProfileOpening=false;}
+  }
+
+  reconnect() { void this.init(); }
+
+  async init() {
+    if (!this.beginLoad()) return;
+    const socket = App.server.webSocket;
+    this.setPeerTyping(false);
+    this.lastTypingSent=-Infinity;
+    if(this.historySocket)this.showPeerStatus(null);
+    this.removeTimeout('private-peer-presence');
+    this.historySocket = undefined;
+    this.notificationReadBefore = Date.now();
+    const requested = App.server.send(PacketDataKeys.ADD_CLIENT_TO_PRIVATE_CHAT, {
       [PacketDataKeys.USER_OBJECT_ID]: App.user.objectId,
+      [PacketDataKeys.TOKEN]: App.user.token,
       [PacketDataKeys.FRIENDSHIP]: this.friendObjectId
     });
-
-    const data = await App.server.awaitPacket("pcmsr");
-
+    const data = requested ? await this.readPacket("pcmsr", 10000, packet => {
+      const peer = packet[PacketDataKeys.FRIENDSHIP];
+      return typeof peer !== "string" || peer === this.friendObjectId;
+    }) : null;
+    if (this.lifecycleClosed || this.loadSocket !== socket) return;
+    if (!requested || !this.currentLoad(socket) || !Array.isArray(data?.[PacketDataKeys.MESSAGES])) {
+      if (!requested) this.loadSocket = undefined;
+      this.networkError("Не удалось загрузить сообщения.", () => void this.init());
+      return;
+    }
+    this.historySocket = socket;
+    this.startPeerPresence(socket);
+    if (this.input) {
+      // Keep the composer, selection, keyboard handlers and unsent text intact.
+      const history = data[PacketDataKeys.MESSAGES];
+      const seen = new Set(this.chatHistory.map(m => m[PacketDataKeys.OBJECT_ID]).filter(Boolean));
+      this.renderingHistory = true;
+      try {
+        for (const m of missingRoomSnapshotMessages(this.chatHistory, history)) {
+          const id = m?.[PacketDataKeys.OBJECT_ID];
+          if (m && this.tryUpdateExistingReceipt(m)) continue;
+          if (!m || (id && seen.has(id))) continue;
+          if (id) seen.add(id);
+          this.addMessage(m, false);
+        }
+      } finally {
+        this.renderingHistory = false;
+      }
+      App.server.send(PacketDataKeys.ACCEPT_MESSAGES, {[PacketDataKeys.FRIENDSHIP]:this.friendObjectId});
+      this.confirmReadNotifications();
+      return;
+    }
     this.element.style.transform =
       'translate3d(0, 0, 0)';
 
@@ -610,14 +842,7 @@ export default class PrivateChat extends Screen {
     this.messagesElem.style.boxSizing = 'border-box';
     this.element.appendChild(this.messagesElem);
 
-    this.writingElem = createElement('div', {
-      css: {
-        width: '100%',
-        display: 'none',
-        flexShrink: '0'
-      },
-      appendTo: this.element
-    });
+    
 
     const footer = createElement('div', {className:"bpc-footer",
       css: {
@@ -662,10 +887,14 @@ export default class PrivateChat extends Screen {
         return;
 
       const msg = this.input.value;
-      this.input.value = '';
-      this.sendMessage(msg, {
+      if (!this.sendMessage(msg, {
         messageStyle: (currentUserHasVip() ? selectedMessageStyle : 0) as MessageStyle
-      });
+      })) {
+        this.input.title = "Сообщение не отправлено. Проверьте соединение.";
+        return;
+      }
+      this.input.title = "";
+      this.input.value = "";
       updateComposerAction();
     };
 
@@ -846,7 +1075,7 @@ export default class PrivateChat extends Screen {
           touchstart.preventDefault() should preserve focus. Only restore it
           if WebKit actually moved focus away.
         */
-        requestAnimationFrame(() => {
+        this.chatFrame(() => {
           if(
             document.activeElement !==
             this.input
@@ -857,7 +1086,7 @@ export default class PrivateChat extends Screen {
           }
         });
 
-        window.setTimeout(
+        this.chatDelay(
           () => {
             sendTouchLocked = false;
           },
@@ -917,7 +1146,7 @@ export default class PrivateChat extends Screen {
       this.input.blur();
       closeStylePicker?.();
 
-      window.setTimeout(() => {
+      this.chatDelay(() => {
         closeStylePicker = openMessageStylePicker(
           this.element,
           selectedMessageStyle,
@@ -947,9 +1176,13 @@ export default class PrivateChat extends Screen {
     };
 
     this.input.addEventListener('input', updateComposerAction);
+    this.input.addEventListener('input',event=>{if(event.isTrusted)this.notifyPeerTyping();});
     updateComposerAction();
 
     this.on('message', data => {
+      if (!this.currentLoad(App.server.webSocket)) return;
+      const peer = data[PacketDataKeys.FRIENDSHIP];
+      if (typeof peer === "string" && peer !== this.friendObjectId) return;
       const packetMessage =
         data[
           PacketDataKeys.MESSAGE
@@ -989,26 +1222,12 @@ export default class PrivateChat extends Screen {
         data[PacketDataKeys.TYPE] ==
           "pcmr"
       ){
-        if(
-          !updatedExisting
-        ) {
-          this.addMessage(
-            packetMessage
-          );
+        if(!updatedExisting) {
+          if(String(packetMessage?.[PacketDataKeys.PLAYER_OBJECT_ID]??'')===String(this.friendUserObjectId))this.setPeerTyping(false);
+          this.addMessage(packetMessage);
         }
-      } else if(
-        data[PacketDataKeys.TYPE] ==
-          'pruint'
-      ){
-        this.writingElem.style.display =
-          'none';
-      } else if(
-        data[PacketDataKeys.TYPE] ==
-          'pruit'
-      ) {
-        this.writingElem.style.display =
-          'block';
       }
+      if(updatedExisting || Array.isArray(packetMessages)) this.confirmReadNotifications();
     });
 
     /*
@@ -1162,7 +1381,7 @@ export default class PrivateChat extends Screen {
         if(isStandaloneMode)
           return;
 
-        window.clearTimeout(
+        this.clearChatDelay(
           keyboardOpenTransitionTimer
         );
 
@@ -1180,7 +1399,7 @@ export default class PrivateChat extends Screen {
           'padding-bottom 120ms ease-out';
 
         keyboardOpenTransitionTimer =
-          window.setTimeout(
+          this.chatDelay(
             () => {
               this.element.style.transition =
                 '';
@@ -1191,7 +1410,7 @@ export default class PrivateChat extends Screen {
 
     const stopKeyboardOpenTransition =
       () => {
-        window.clearTimeout(
+        this.clearChatDelay(
           keyboardOpenTransitionTimer
         );
 
@@ -1340,12 +1559,12 @@ export default class PrivateChat extends Screen {
         return;
       }
 
-      cancelAnimationFrame(
+      this.clearChatFrame(
         viewportRaf
       );
 
       viewportRaf =
-        requestAnimationFrame(() => {
+        this.chatFrame(() => {
           /*
             Re-check inside RAF. A character can make Safari start its
             caret pan between the event and this callback.
@@ -1422,7 +1641,7 @@ export default class PrivateChat extends Screen {
 
           applyStableKeyboardInset();
 
-          requestAnimationFrame(() => {
+          this.chatFrame(() => {
             this.messagesElem.scrollTop =
               this.messagesElem.scrollHeight;
           });
@@ -1494,17 +1713,17 @@ export default class PrivateChat extends Screen {
         /*
           Keyboard animation reports several intermediate viewport sizes.
         */
-        window.setTimeout(
+        this.chatDelay(
           keyboardLayout,
           60
         );
 
-        window.setTimeout(
+        this.chatDelay(
           keyboardLayout,
           180
         );
 
-        window.setTimeout(
+        this.chatDelay(
           keyboardLayout,
           320
         );
@@ -1537,7 +1756,7 @@ export default class PrivateChat extends Screen {
 
         normalLayout();
 
-        window.clearTimeout(
+        this.clearChatDelay(
           baselineRefreshTimer
         );
 
@@ -1548,7 +1767,7 @@ export default class PrivateChat extends Screen {
           480,
           750
         ]) {
-          window.setTimeout(
+          this.chatDelay(
             normalLayout,
             delay
           );
@@ -1559,7 +1778,7 @@ export default class PrivateChat extends Screen {
           Wait until Safari has restored the closed visual viewport.
         */
         baselineRefreshTimer =
-          window.setTimeout(
+          this.chatDelay(
             () => {
               refreshClosedBaseline();
               normalLayout();
@@ -1575,12 +1794,12 @@ export default class PrivateChat extends Screen {
       } else {
         normalLayout();
 
-        window.clearTimeout(
+        this.clearChatDelay(
           baselineRefreshTimer
         );
 
         baselineRefreshTimer =
-          window.setTimeout(
+          this.chatDelay(
             refreshClosedBaseline,
             120
           );
@@ -1594,12 +1813,12 @@ export default class PrivateChat extends Screen {
       ) {
         normalLayout();
 
-        window.clearTimeout(
+        this.clearChatDelay(
           baselineRefreshTimer
         );
 
         baselineRefreshTimer =
-          window.setTimeout(
+          this.chatDelay(
             refreshClosedBaseline,
             120
           );
@@ -1613,11 +1832,11 @@ export default class PrivateChat extends Screen {
 
     this.keyboardCleanup = () => {
       this.initialTouchFocusCleanup?.();
-      cancelAnimationFrame(
+      this.clearChatFrame(
         viewportRaf
       );
 
-      window.clearTimeout(
+      this.clearChatDelay(
         baselineRefreshTimer
       );
 
@@ -1660,7 +1879,7 @@ export default class PrivateChat extends Screen {
     normalLayout();
     refreshClosedBaseline();
 
-    requestAnimationFrame(
+    this.chatFrame(
       () => {
         normalLayout();
         refreshClosedBaseline();
@@ -1673,7 +1892,7 @@ export default class PrivateChat extends Screen {
       420,
       700
     ]) {
-      window.setTimeout(
+      this.chatDelay(
         () => {
           /*
             If our own chat input is already focused, keyboardLayout owns
@@ -1704,36 +1923,12 @@ export default class PrivateChat extends Screen {
 
     this.renderingHistory = false;
 
-    const pinInitialHistoryToBottom =
-      () => {
-        const maxScroll =
-          Math.max(
-            0,
-            this.messagesElem.scrollHeight -
-            this.messagesElem.clientHeight
-          );
-
-        this.messagesElem.scrollTop =
-          maxScroll;
-      };
-
-    pinInitialHistoryToBottom();
-
-    requestAnimationFrame(() => {
-      pinInitialHistoryToBottom();
-
-      window.setTimeout(
-        pinInitialHistoryToBottom,
-        60
-      );
-    });
-
     App.server.send(PacketDataKeys.ACCEPT_MESSAGES, {
       [PacketDataKeys.FRIENDSHIP]: this.friendObjectId
     });
+    this.confirmReadNotifications();
   }
 
-  messages = 0
   lastMessage!: {
     objectId?: string
     playerObjectId?: string,
@@ -1758,33 +1953,28 @@ export default class PrivateChat extends Screen {
     }
   }
 
-  addMessage(
-    m: any,
-    deleteFirst =
-      this.messages > 100
-        ? true
-        : false,
-    suppressAutoScroll = false
-  ){
-    /*
-      Capture these BEFORE touching the DOM.
+  private chatWindow?: ChatWindow;
+  private readonly chatAuthors = new ChatAuthors();
 
-      Two bugs lived here in the old code:
-      1) after 100 messages it removed firstElementChild even when a new
-         same-sender message only appended a <span> inside the last row;
-      2) it started a smooth scroll and THEN removed a top row, changing
-         scrollHeight underneath the running Safari animation.
-    */
-    const childrenBefore =
-      this.messagesElem.children.length;
+  addMessage(m: any, _deleteFirst = false) {
+    if (this.lifecycleClosed || !m || this.tryUpdateExistingReceipt(m)) return;
+    m = this.chatAuthors.compact(m, PacketDataKeys.USER);
+    const id = m[PacketDataKeys.OBJECT_ID];
+    if (id) this.privateMessagesById.set(id, m);
+    this.chatHistory.push(m);
+    if (!this.chatWindow) {
+      this.chatWindow = new ChatWindow(this.messagesElem, (i, target) => {
+        this.paintMessage(this.chatHistory[i], i, target);
+      }, () => {
+        this.lastMessage = {};
+        this.clearVisibleReceipt();
+        this.lastMessageDate = {};
+      });
+    }
+    this.chatWindow.append(!this.renderingHistory && m[PacketDataKeys.PLAYER_OBJECT_ID] === App.user.playerObjectId);
+  }
 
-    const wasNearBottom =
-      (
-        this.messagesElem.scrollHeight -
-        this.messagesElem.clientHeight -
-        this.messagesElem.scrollTop
-      ) < 90;
-
+  private paintMessage(m: any, index: number, target: DocumentFragment) {
     const text = m[PacketDataKeys.TEXT];
     const type = m[PacketDataKeys.MESSAGE_TYPE];
     const sticker = m[PacketDataKeys.MESSAGE_STICKER];
@@ -1819,6 +2009,7 @@ export default class PrivateChat extends Screen {
       ){
         const msg =
           document.createElement('span');
+        msg.dataset.chatIndex = String(index);
         this.renderPrivateBubble(msg,text,isMe,messageStyle);
         if(messageStyle){this.lastMessage.divM.classList.add("bpc-styled-column");this.lastMessage.divM.style.width="min(82%,600px)";}
 
@@ -1870,7 +2061,7 @@ div.className="bpc-row"+(isMe?" bpc-row-own":"");div.style.display="flex";
         divM.style.minWidth = '0';
         divM.style.width="fit-content";
         const avatar = document.createElement('img');avatar.className="bpc-avatar";avatar.alt="";
-        getAvatarImg(user).then(e => avatar.src = e);
+        bindChatAvatar(avatar,user);
         avatar.style.borderRadius = '100%'
         avatar.width = 34;
         avatar.height = 34;
@@ -1891,10 +2082,11 @@ div.className="bpc-row"+(isMe?" bpc-row-own":"");div.style.display="flex";
         nick.onclick = () => this.addNickToInput(username);
         const msg =
           document.createElement('span');
+        msg.dataset.chatIndex = String(index);
         this.renderPrivateBubble(msg,text,isMe,messageStyle);
         if(messageStyle){divM.classList.add("bpc-styled-column");divM.style.width="min(82%,600px)";}
 
-        this.messagesElem.appendChild(
+        target.appendChild(
           div
         );
 
@@ -1908,7 +2100,7 @@ div.className="bpc-row"+(isMe?" bpc-row-own":"");div.style.display="flex";
         divM.appendChild(nick);
         divM.appendChild(msg);
 
-        this.addMessage(
+        this.paintMessage(
           {
             isDate: true,
             [PacketDataKeys.TEXT]:
@@ -1922,8 +2114,7 @@ div.className="bpc-row"+(isMe?" bpc-row-own":"");div.style.display="flex";
             [PacketDataKeys.CREATED]:
               created
           },
-          deleteFirst,
-          true
+          index, target
         );
       }
     } else {
@@ -1933,7 +2124,7 @@ div.className="bpc-row"+(isMe?" bpc-row-own":"");div.style.display="flex";
       div.style.userSelect =
         'text';
 
-      this.messagesElem.appendChild(
+      target.appendChild(
         div
       );
 
@@ -1951,78 +2142,22 @@ div.className="bpc-row"+(isMe?" bpc-row-own":"");div.style.display="flex";
         objectId
       );
     }
-    if(
-      objectId &&
-      !m.isDate
-    ) {
-      this.renderedPrivateMessageIds.add(
-        objectId
-      );
-    }
-
-    /*
-      Did THIS call really append a direct child to messagesElem?
-
-      Same-sender messages do NOT: they only append a <span> into divM.
-      The old code still deleted firstElementChild in that case. In a long
-      dialog (>100 messages), repeated sends could shrink the DOM until the
-      row referenced by lastMessage was detached. New text was then appended
-      to that detached row and visually "flew away"/disappeared.
-    */
-    const appendedTopLevel =
-      this.messagesElem.children.length >
-      childrenBefore;
-
-    /*
-      If we really added a new top-level row, perform the old cap BEFORE
-      scrolling. Never change scrollHeight underneath an active scroll.
-    */
-    if(
-      deleteFirst &&
-      appendedTopLevel &&
-      this.messagesElem.firstElementChild
-    ) {
-      this.messagesElem.removeChild(
-        this.messagesElem.firstElementChild
-      );
-    }
-
-    if(
-      !this.renderingHistory &&
-      !suppressAutoScroll &&
-      (
-        isMe ||
-        wasNearBottom
-      )
-    ) {
-      const pinToBottom = () => {
-        const maxScroll =
-          Math.max(
-            0,
-            this.messagesElem.scrollHeight -
-            this.messagesElem.clientHeight
-          );
-
-        this.messagesElem.scrollTop =
-          maxScroll;
-      };
-
-      /*
-        No smooth animation. Own/new-bottom messages are pinned to the real
-        bounded bottom immediately, then once after layout settles.
-      */
-      pinToBottom();
-
-      requestAnimationFrame(
-        pinToBottom
-      );
-    }
-
-    this.messages++
   }
 
-  destroy(){
-    try{this.initialTouchFocusCleanup?.();super.destroy();}finally{this.restorePrivateViewportHost();}
+  destroy() {
+    this.chatWindow?.destroy();
+    if (this.lifecycleClosed) return;
+    try {
+      this.keyboardCleanup?.();
+      this.initialTouchFocusCleanup?.();
+      super.destroy();
+    } finally {
+      for (const id of this.chatTimers) window.clearTimeout(id);
+      for (const id of this.chatFrames) cancelAnimationFrame(id);
+      this.chatTimers.clear();
+      this.chatFrames.clear();
+      this.restorePrivateViewportHost();
+    }
   }
 
   addNickToInput(username: string){
@@ -2047,12 +2182,13 @@ div.className="bpc-row"+(isMe?" bpc-row-own":"");div.style.display="flex";
   }
 
   sendMessage(message: string, options: { messageStyle?: MessageStyle, messageSticker?: boolean } = {}){
+    if (!this.currentLoad(App.server.webSocket) || !App.server.canSend() || this.historySocket !== App.server.webSocket) return false;
     if(message.startsWith(App.settings.data.game.barmanEffect)){
       const symbols = "?!&@#%^~<>*";
       message = Array.from({ length: [...message].length-1 }, () => symbols[Math.random() * symbols.length | 0]).join("");
     }
 
-    App.server.send(PacketDataKeys.PRIVATE_CHAT_MESSAGE_CREATE, {
+    return App.server.send(PacketDataKeys.PRIVATE_CHAT_MESSAGE_CREATE, {
       [PacketDataKeys.FRIENDSHIP]: this.friendObjectId,
       [PacketDataKeys.MESSAGE]: {
         [PacketDataKeys.TEXT]: message,

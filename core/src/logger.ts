@@ -100,6 +100,37 @@ function formatAligned(e: LogEntry) {
   return `${e.time}  ${e.level.padEnd(5, " ")}  ${name}  ${e.message}`;
 }
 
+const maxLogEntries = 1000;
+const maxLogBytes = 512 * 1024;
+const logEncoder = new TextEncoder();
+const logSizes: number[] = [];
+let logBytes = 0;
+
+function clipLogText(value: string, limit: number) {
+  if (value.length <= limit) return value;
+  // Copy the prefix so a small slice cannot retain a large packet.
+  return new TextDecoder().decode(logEncoder.encode(value.slice(0, limit - 1))) + "…";
+}
+
+function appendBoundedLog(entry: LogEntry) {
+  entry.name = clipLogText(entry.name, 64);
+  entry.message = clipLogText(entry.message, 4096);
+  cachedWidth = Math.max(cachedWidth, entry.name.length);
+  const line = formatAligned(entry);
+  // Reserve padding for getLogs() plus the newline in the exported text.
+  const bytes = logEncoder.encode(line).length + (64 - cachedWidth) + 1;
+  while (entries.length >= maxLogEntries || logBytes + bytes > maxLogBytes) {
+    logBytes -= logSizes.shift()!;
+    entries.shift();
+    logReport.shift();
+  }
+  entries.push(entry);
+  logReport.push(line);
+  logSizes.push(bytes);
+  logBytes += bytes;
+  renderConsole(entry);
+}
+
 function push(level: LogLevel, name: string, args: any[]) {
   if(levelPriority[level] < currentLevelPriority()) return;
 
@@ -112,13 +143,7 @@ function push(level: LogLevel, name: string, args: any[]) {
     message,
   };
 
-  entries.push(entry);
-  recalcLayout();
-
-  const line = formatAligned(entry);
-  logReport.push(line);
-
-  renderConsole(entry);
+  appendBoundedLog(entry);
 }
 
 function renderConsole(entry: LogEntry) {
@@ -194,13 +219,7 @@ function pushSystemError(kind: BrowserErrorKind, data: any) {
     message,
   };
 
-  entries.push(entry);
-  recalcLayout();
-
-  const line = formatAligned(entry);
-  logReport.push(line);
-
-  renderConsole(entry);
+  appendBoundedLog(entry);
 }
 
 export function installBrowserErrorHooks() {

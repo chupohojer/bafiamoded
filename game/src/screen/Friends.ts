@@ -224,6 +224,7 @@ export default class Friends extends Screen {
           [PacketDataKeys.FRIENDSHIP_LIST],
           2200
         );
+      if (!packet) return null;
 
       const payload =
         packet?.[
@@ -365,6 +366,7 @@ export default class Friends extends Screen {
         await App.server.awaitPacket(
           [PacketDataKeys.FRIENDSHIP_LIST]
         );
+      if (!packet) return this.requestEntries;
 
       const entries =
         packet?.[
@@ -721,6 +723,7 @@ export default class Friends extends Screen {
       await App.server.awaitPacket(
         [PacketDataKeys.FRIENDSHIP_LIST]
       );
+    if (!data) return;
 
     const initialEntries =
       data?.[
@@ -988,6 +991,7 @@ export default class Friends extends Screen {
           await App.server.awaitPacket(
             [PacketDataKeys.SEARCH_USER]
           );
+        if (!response) return;
 
         this.updateFriends(
           response[
@@ -1648,6 +1652,7 @@ export default class Friends extends Screen {
                   PacketDataKeys.YOUR_FRIENDSHIP_LIST_FULL
                 ]
               );
+            if (!response) return;
 
             if(
               response[
@@ -1756,6 +1761,7 @@ export default class Friends extends Screen {
                   PacketDataKeys.REMOVE_FRIEND
                 ]
               );
+            if (!response) return;
 
             if(
               response[
