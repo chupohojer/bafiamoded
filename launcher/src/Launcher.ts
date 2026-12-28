@@ -218,7 +218,7 @@ export default class Launcher {
   async readData(){
     // if(!(await fs.existsFile('/urlsVersions.json'))) fs.writeFile(`/urlsVersions.json`, JSON.stringify(['./images/vanilla.js', './vanilla.js']));
     // if(!(await fs.existsFile('/versions.json'))) fs.writeFile(`/versions.json`, '[]');
-    if(!(await fs.existsFile('/config.json'))) fs.writeFile(`/config.json`, JSON.stringify({
+    if(!(await fs.existsFile('/config.json'))) await fs.writeFile(`/config.json`, JSON.stringify({
       path: '/game',
       version: 1,
       auth: null,
@@ -226,8 +226,8 @@ export default class Launcher {
       uriServer: uriServer,
       userAgent: null
     }));
-    if(!(await fs.existsFile('/profiles.json'))) fs.writeFile(`/profiles.json`, '[]');
-    if(!(await fs.existsFile('/options.json'))) fs.writeFile(`/options.json`, JSON.stringify({
+    if(!(await fs.existsFile('/profiles.json'))) await fs.writeFile(`/profiles.json`, '[]');
+    if(!(await fs.existsFile('/options.json'))) await fs.writeFile(`/options.json`, JSON.stringify({
       images: ['assets', 'image'],
       profile: '',
       windowsInFS: false,
@@ -1058,6 +1058,13 @@ Telegram канал: <a href="https://t.me/bafiaonline">t.me/bafiaonline</a>`.re
       zoom: .7
     });
 
+    if (this.edition === 'modern' && !isMobile() && !this.options.windowsInFS && !this.options.hideDock && App.dock) {
+      const bottom = App.dock.win.y - 4;
+      if (win.y + win.height > bottom) {
+        win.height = Math.min(win.height, Math.max(win.minHeight, bottom - 4));
+        win.y = Math.max(0, bottom - win.height);
+      }
+    }
     (window as any)['main'](this.config, win, win.content);
 
     this.openedWindows.push(win);

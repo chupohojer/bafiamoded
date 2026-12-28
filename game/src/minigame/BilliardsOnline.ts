@@ -67,7 +67,7 @@ function makeSession(app,id){
  let disposed=false,initialized=false,hash='',uid='',fb=null,auth=null,db=null,approved=false,connected=false,offset=0;
  let pair=null,view=null,inbox=[],mail={},error='',enabled=true,touched=false,connecting=null,pairId='',pairOff=null,mailOff=null;
  let offs=[],expiryTimer=null;
- let pairLoaded=false;
+ let pairLoaded=false,pairVersion=0,directBusy=false;
  const listeners=new Set(),dismissed=new Set();
  const current=()=>!disposed&&app?.isAlive!==false&&idOf(app)===id;
  const check=()=>{if(!current())fail('Профиль изменился. Откройте мини-игры заново.');};
@@ -129,9 +129,15 @@ function makeSession(app,id){
     if(pair.linked)view={slot:s,peerHash:other,invite:actual??null,match:pair.match??null,serverNow:now()};
     else if(pending(inv)&&inv.from===s)view={slot:s,peerHash:null,invite:inv,match:null,serverNow:now()};
   }
-  if(approved&&enabled&&!view)for(const m of Object.values(mail)){
-   if(m&&m.expiresAt>now()&&!dismissed.has(m.inviteId)&&hashRx.test(m.fromHash)&&typeof m.pairId==='string'&&typeof m.fromUid==='string')
+  // If the same two players invite each other simultaneously, choose
+  // exactly one invitation to display. Different peers remain suppressed.
+  const outgoingPeer=view&&!view.peerHash&&pair&&!pair.linked&&pending(inv)&&inv.from===s
+    ?(s===0?pair.b:pair.a):null;
+  if(approved&&enabled&&(!view||outgoingPeer))for(const m of Object.values(mail)){
+   if(m&&m.expiresAt>now()&&!dismissed.has(m.inviteId)&&hashRx.test(m.fromHash)&&typeof m.pairId==='string'&&typeof m.fromUid==='string'){
+     if(view&&(m.fromHash!==outgoingPeer||hash<=m.fromHash))continue;
      inbox.push({inviteId:m.inviteId,peerHash:m.fromHash,expiresAt:m.expiresAt,game:gameOf(m.game),pairId:m.pairId,fromUid:m.fromUid});
+   }
   }
   inbox.sort((a,b)=>b.expiresAt-a.expiresAt);
   const times=[...(pending(inv)?[inv.expiresAt]:[]),...inbox.map(x=>x.expiresAt)];
@@ -139,16 +145,19 @@ function makeSession(app,id){
   emit();
  }
  function remember(){try{if(pairId)localStorage.setItem(ptrKey(),pairId);else localStorage.removeItem(ptrKey());}catch{}}
- function clearPair(){pairOff?.();pairOff=null;pairId='';pair=null;pairLoaded=false;remember();recompute();}
+ function clearPair(){pairOff?.();pairOff=null;pairId='';pair=null;pairLoaded=false;pairVersion=0;remember();recompute();}
  function listenPair(id){
-  pairOff?.();pairOff=null;pairId=id;pair=null;pairLoaded=false;remember();
-  pairOff=onValue(path(),s=>{
+  pairOff?.();pairOff=null;pairId=id;pair=null;pairLoaded=false;pairVersion=0;remember();
+  const off=onValue(path(),s=>{
    if(!current()||pairId!==id)return;
    try{const raw=s.val(),next=parseEnvelope(raw);const wasPending=view?.invite?.status==='pending'&&!view.peerHash;
     if(!next){if(wasPending)error='Приглашение отклонено или отменено.';clearPair();return;}
-    pair=next;pairLoaded=true;error='';recompute();
+    if(raw.version<pairVersion)return;
+    pairVersion=raw.version;pair=next;pairLoaded=true;error='';recompute();
    }catch(e){error=String(e.message||e);clearPair();}
   },()=>{if(current()&&pairId===id){error='Связь завершена или больше недоступна.';clearPair();}});
+  // Guard a synchronous initial callback that already cleared the pair.
+  if(pairId===id)pairOff=off;else off();
  }
  function watchInbox(){
   mailOff?.();mailOff=null;
@@ -189,7 +198,16 @@ function makeSession(app,id){
    },{applyLocally:false});
    if(!result.committed)fail('Действие не подтверждено.');
    check();
-   if(pairId===pid){const next=parseEnvelope(result.snapshot.val());if(!(['match3','bowling','guess'].includes(next?.match?.game)&&pair?.match?.id===next.match.id&&pair.match.rev>next.match.rev))pair=next;if(!pair)clearPair();error='';recompute();}
+   if(pairId===pid){
+    // onValue may already have delivered the peer's later transaction.
+    const raw=result.snapshot.val();
+    if(!raw)clearPair();
+    else if(raw.version>=pairVersion){
+     const next=parseEnvelope(raw);
+     if(!next)clearPair();
+     else {pairVersion=raw.version;pair=next;error='';recompute();}
+    }
+   }
    return clone(view);
   }catch(e){if(current()){error=String(e.message||e).slice(0,200);emit();}throw e;}
  }
@@ -206,24 +224,47 @@ function makeSession(app,id){
  }
  function newInvite(s,kind,inviteId,t){return {id:inviteId,from:s,status:'pending',expiresAt:t+120000,game:gameOf(kind)};}
  async function createDirectInvite(playerId,kind='pool'){
+  if(directBusy)fail('Уже обрабатывается приглашение.');
+  directBusy=true;
+  try{
   await ready;check();if(!approved||!connected)fail('Нет соединения с Firebase.');
   const target=await hashId(playerId),inviteId=crypto.randomUUID(),pid=crypto.randomUUID();
   await requireAvailable(target);
   if(view?.match?.status==='active'||pending(view?.invite))fail('Сначала завершите текущую игру или приглашение.');
-  if(pairId)await unpair();
+  if(pairId)await dropPair();
   const t=now(),inv=newInvite(0,kind,inviteId,t),p={a:hash,b:target,linked:false,invite:inv,match:null};
   const dst=ref(db,'auto/pairs/'+pid),messageRef=ref(db,'auto/mail/'+target+'/'+uid);
   await set(dst,{aUid:uid,bUid:'',aHash:hash,bHash:target,expiresAt:inv.expiresAt,version:1,updatedBy:uid,updatedAt:serverTimestamp(),payload:JSON.stringify(p)});
-  try{await set(messageRef,{pairId:pid,inviteId,fromUid:uid,fromHash:hash,game:inv.game,expiresAt:inv.expiresAt});}
+  try{check();await set(messageRef,{pairId:pid,inviteId,fromUid:uid,fromHash:hash,game:inv.game,expiresAt:inv.expiresAt});}
   catch(e){try{await remove(dst);}catch{}throw e;}
-  listenPair(pid);pair=p;pairLoaded=true;recompute();return {view:clone(view),inviteId};
+  check();
+  listenPair(pid);
+  // A recipient may have already accepted or declined before the sender
+  // receives the mail write acknowledgement. Never overwrite its snapshot.
+  if(pairId!==pid)fail('Приглашение отклонено или отменено.');
+  if(!pairLoaded){pair=p;recompute();}
+  return {view:clone(view),inviteId};
+  }finally{directBusy=false;}
  }
  async function acceptDirectInvite(arg){
+  if(directBusy)fail('Уже обрабатывается приглашение.');
+  directBusy=true;
+  try{return await acceptIncoming(arg);}finally{directBusy=false;}
+ }
+ async function acceptIncoming(arg){
+  check();
   if(!enabled)fail('Приглашения отключены.');
   const m=inbox.find(x=>x.inviteId===arg.inviteId&&x.peerHash===arg.peerHash&&gameOf(arg.game)===gameOf(x.game));
   if(!m)fail('Приглашение уже завершено или истекло.');
   if(view?.match?.status==='active')fail('Сначала завершите текущую игру.');
-  if(pairId)await unpair();
+  // In a crossed invitation, withdraw only the still-pending outgoing offer.
+  if(pairId){
+   const outgoing=pair?.invite,other=pair?.b;
+   if(!pair||pair.linked||other!==m.peerHash||!pending(outgoing)||outgoing.from!==slot(pair))fail('Приглашение изменилось.');
+   await cancel(outgoing.id);
+   try{await remove(ref(db,'auto/mail/'+other+'/'+uid));}catch{}
+   check();
+  }
   // Obtain the current pending pair before the transaction so the first
   // callback has a populated local cache.
   const dst=ref(db,'auto/pairs/'+m.pairId),snap=await get(dst);check();
@@ -280,12 +321,26 @@ function makeSession(app,id){
   const verified=action?.kind==='reveal'?await BafiaGuessEngine.commitment(mid,who,action.id,action.salt):null;
   return change(p=>{const s=checkPair(p);if(p.match?.id!==mid||s!==who)fail('Партия изменилась.');p.match=BafiaGuessEngine.apply(p.match,s,rev,action,verified);return p;});
  }
- function leave(mid){return change(p=>{const s=checkPair(p);if(!p.match||p.match.id!==mid)fail('Партия не найдена.');if(p.match.status!=='closed')p.match={...p.match,status:'closed',closedBy:s,busyUntil:0};return p;});}
+ function leave(mid){return change(p=>{const s=checkPair(p);if(!p.match||p.match.id!==mid)fail('Партия не найдена.');if(p.match.status==='active')p.match={...p.match,status:'closed',closedBy:s,busyUntil:0};return p;});}
  async function unpair(){
-  const p=pair;if(!pairId)return null;
+  if(directBusy)fail('Уже обрабатывается приглашение.');
+  directBusy=true;
+  try{return await dropPair();}finally{directBusy=false;}
+ }
+ async function dropPair(){
+  const p=pair,pid=pairId;if(!pid)return null;
+  if(!p||!pairLoaded)fail('Дождитесь загрузки текущей связи.');
   if(p?.match?.status==='active')fail('Сначала завершите игру.');
-  if(p&&!p.linked&&p.a===hash)try{await remove(ref(db,'auto/mail/'+p.b+'/'+uid));}catch{}
-  const dst=path();try{await remove(dst);}catch(e){if(pairLoaded)throw e;}clearPair();return null;
+  // A peer can accept while this sender still sees a pending offer.
+  // Check again in the same transaction that removes the pair.
+  await change(latest=>{
+   if(pairId!==pid||slot(latest)<0||latest.linked!==p.linked||
+      latest.invite?.id!==p.invite?.id||latest.match?.id!==p.match?.id||
+      latest.match?.status==='active')fail('Состояние связи изменилось.');
+   return null;
+  });
+  if(!p.linked&&p.a===hash&&current())try{await remove(ref(db,'auto/mail/'+p.b+'/'+uid));}catch{}
+  return null;
  }
  function dispose(){if(disposed)return;if(approved&&connected)void remove(presenceRef()).catch(()=>{});disposed=true;app.closeSignal?.removeEventListener('abort',dispose);clearInterval(presenceTimer);document.removeEventListener('visibilitychange',syncPresence);for(const stop of [...availabilityStops])stop();for(const off of offs)off();offs=[];pairOff?.();mailOff?.();if(expiryTimer)clearTimeout(expiryTimer);if(db)goOffline(db);listeners.clear();}
  return {

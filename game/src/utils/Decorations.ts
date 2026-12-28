@@ -196,6 +196,30 @@ export function trackDecoration(layer: HTMLElement, player: ReturnType<typeof lo
   if (!layer.isConnected) scheduleDecorationCheck();
 }
 
+// Standard, neutral animation plate: never change the nickname or purchased tint.
+export function neutralAnimationTone(color: unknown): number | null {
+  const hex = String(color ?? '');
+  if (!/^#(?:[0-9a-f]{6}|[0-9a-f]{8})$/i.test(hex)) return null;
+  const rgb = hex.slice(-6);
+  const channels = [0, 2, 4].map(i => parseInt(rgb.slice(i, i + 2), 16));
+  const low = Math.min(...channels), high = Math.max(...channels);
+  return high - low <= 18 ? (high + low) / 2 : null;
+}
+
+export function applyNeutralAnimationContrast(wrapper: HTMLElement, decorations: DecorationMap): boolean {
+  if (decorations?.['1']?.['1'] || decorations?.['3']?.['1']) return false;
+  const layer = wrapper.querySelector('[data-bafia-username-animation="1"]');
+  if (!(layer instanceof HTMLElement)) return false;
+  const tone = neutralAnimationTone(decorations?.['0']?.['1']);
+  if (tone === null) return false;
+  wrapper.style.background = tone >= 190 ? '#898481' : '#ded7d1';
+  if (tone >= 105 && tone < 215) {
+    layer.style.filter = 'drop-shadow(0 0 0.65px rgba(30,24,27,.75))';
+    layer.style.clipPath = 'inset(0 round ' + (wrapper.style.borderRadius || '8px') + ')';
+  }
+  return true;
+}
+
 export function renderUsernameDecorations(
   wrapper: HTMLElement,
   usernameElement: HTMLElement,

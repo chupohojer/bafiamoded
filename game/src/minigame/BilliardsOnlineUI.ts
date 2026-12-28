@@ -4,6 +4,7 @@ import { getBafiaDartsGame, openBafiaDarts } from "./Darts";
 import { getBafiaMatch3Game, openBafiaMatch3 } from "./Match3";
 import { getBafiaBowlingGame, openBafiaBowling } from "./Bowling";
 import { getBafiaGuessGame, openBafiaGuess, isBafiaGuessResultDismissed } from "./Guess";
+import { isBafiaResultDismissed } from "./FinishedResult";
 import { makeBafiaPoolFriendCache } from "./BilliardsFriendCache";
 import PacketDataKeys from "../../../core/src/PacketDataKeys";
 
@@ -102,8 +103,8 @@ export function initBafiaPoolOnline(app) {
   function gameOpen(kind,options=null){return gameKind(kind)==='guess'?openBafiaGuess(app,options):gameKind(kind)==='bowling'?openBafiaBowling(app,options):gameKind(kind)==='match3'?openBafiaMatch3(app,options):gameKind(kind)==='darts'?openBafiaDarts(app,options):openBafiaBilliards(app,options);}
   function pairReady(){return !!view?.peerHash;}
   function activeMatch(){return view?.match?.status==='active';}
-  function openableMatch(){return view?.match&&(view.match.status==='active'||view.match.status==='finished'&&(view.match.game!=='guess'||!isBafiaGuessResultDismissed(app,view.match.id,view.slot)));}
-  function directInvite(){return transport.hasPair||!transport.getIncomingInvitesEnabled()?null:(transport.getIncomingDirectInvites()[0]??null);}
+  function openableMatch(){return view?.match&&(view.match.status==='active'||view.match.status==='finished'&&!isBafiaResultDismissed(app,view.match.id,view.slot)&&(view.match.game!=='guess'||!isBafiaGuessResultDismissed(app,view.match.id,view.slot)));}
+  function directInvite(){return !transport.getIncomingInvitesEnabled()?null:(transport.getIncomingDirectInvites()[0]??null);}
   function incomingPending(){return transport.getIncomingInvitesEnabled()&&(!!directInvite()||(view?.invite?.status==='pending'&&view.invite.from!==view.slot&&!activeMatch()&&view.invite.expiresAt>Date.now()+serverOffset));}
   function closeSetup(){setupOpen=false;confirmUnpair=false;inviteTarget=null;setup.hidden=true;}
   function render(){
@@ -248,7 +249,8 @@ export function initBafiaPoolOnline(app) {
       if(transport.hasPair){memo='Первое приглашение уже ожидает подтверждения.';render();return;}
       await action(async()=>{
         if(target.name)await friendCache?.rememberProfile(target.id,target.name);
-        await transport.createDirectInvite(target.id,game);
+        const sent=await transport.createDirectInvite(target.id,game);
+        if(view?.invite?.id!==sent.inviteId||view.invite.status!=='pending')return;
         memo='Приглашение в '+gameName(game)+' отправлено. Ждём принятия.';
       });
       return;

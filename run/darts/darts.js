@@ -352,7 +352,7 @@
     $('minimizeGame').onclick=()=>post('minimize');
     $('closeGame').onclick=()=>{
       if(closePending)return;closePending=true;resetPending=true;$('resetModal').hidden=false;
-      $('modalTitle').textContent='Закрыть дартс?';$('modalText').textContent=online?'Онлайн-матч завершится для обоих игроков.':'Текущая локальная партия будет завершена.';
+      $('modalTitle').textContent='Закрыть дартс?';$('modalText').textContent=online?(net?.status==='finished'?'Результат останется доступен сопернику.':'Онлайн-матч завершится для обоих игроков.'):'Текущая локальная партия будет завершена.';
       $('confirmReset').textContent='Закрыть';$('confirmReset').disabled=false;$('cancelReset').disabled=false;update();$('cancelReset').focus({preventScroll:true});
     };
     window.addEventListener('message',event=>{

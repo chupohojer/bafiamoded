@@ -404,7 +404,16 @@ export default class PrivateChat extends Screen {
       App.screen = new Friends();
     });
 
-    this.on('message', data=>this.readPeerTypingPacket(data));
+    this.on('message', data => {
+      this.readPeerTypingPacket(data);
+      // Only during first load, on this socket, with explicit friendship.
+      if (!this.input && this.currentLoad(App.server.webSocket) &&
+          data?.[PacketDataKeys.TYPE] === 'pcmr' &&
+          data[PacketDataKeys.FRIENDSHIP] === this.friendObjectId &&
+          this.friendObjectId && data[PacketDataKeys.MESSAGE]) {
+        this.earlyDirect.push(data[PacketDataKeys.MESSAGE]);
+      }
+    });
     this.init();
   }
 
@@ -667,6 +676,7 @@ export default class PrivateChat extends Screen {
 
   private historySocket?: WebSocket;
   private chatHistory: any[] = [];
+  private readonly earlyDirect: any[] = [];
 
   
   private peerHeaderName!: HTMLLabelElement;
@@ -800,6 +810,7 @@ export default class PrivateChat extends Screen {
     if(this.historySocket)this.showPeerStatus(null);
     this.removeTimeout('private-peer-presence');
     this.historySocket = undefined;
+    this.earlyDirect.length = 0;
     this.notificationReadBefore = Date.now();
     const requested = App.server.send(PacketDataKeys.ADD_CLIENT_TO_PRIVATE_CHAT, {
       [PacketDataKeys.USER_OBJECT_ID]: App.user.objectId,
@@ -1957,6 +1968,10 @@ export default class PrivateChat extends Screen {
       );
     }
 
+    for (const m of missingRoomSnapshotMessages(data[PacketDataKeys.MESSAGES], this.earlyDirect)) {
+      this.addMessage(m, false);
+    }
+    this.earlyDirect.length = 0;
     this.renderingHistory = false;
 
     App.server.send(PacketDataKeys.ACCEPT_MESSAGES, {

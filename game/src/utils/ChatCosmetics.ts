@@ -1,4 +1,4 @@
-import { applyPhotoBorder, renderUsernameDecorations } from './Decorations';
+import { applyPhotoBorder, renderUsernameDecorations, applyNeutralAnimationContrast } from './Decorations';
 
 const headerKeys = new WeakMap<HTMLElement, string>();
 
@@ -34,7 +34,7 @@ export function paintChatIdentity(
       animationMinHeight: "0px", animationMinWidth: "100px", animationPadding: compact ? "2px 12px" : "4px 16px",
       backgroundPadding: compact ? "2px 6px" : "4px 8px", borderRadius: "6px"
     });
-    if (player && !d[1]?.[1]) wrap.style.background = "#ccc6";
+    if (player && !d[1]?.[1] && !applyNeutralAnimationContrast(wrap, d)) wrap.style.background = "#ccc6";
     if (!player && !d[1]?.[1] && !d[3]?.[1]) label.style.color = "inherit";
     const row = document.createElement("span");
     row.style.cssText = "display:inline-flex;align-items:center;max-width:100%;vertical-align:middle";

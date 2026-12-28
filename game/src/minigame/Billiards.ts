@@ -1,3 +1,4 @@
+import { dismissBafiaResult, isBafiaResultDismissed } from "./FinishedResult";
 import { BafiaPoolEngine } from "./BilliardsEngine";
 
 const BafiaPoolSessions = new WeakMap<HTMLElement, any>();
@@ -42,6 +43,7 @@ export function openBafiaBilliards(app, online = null) {
   const mode=online?'online':'local';
   const incoming=online?.view?.match;
   if(online&&(!incoming||incoming.status==='closed'))return;
+  if(online&&incoming?.status==='finished'&&isBafiaResultDismissed(app,incoming.id,online.view.slot))return;
   let games=BafiaPoolSessions.get(host);
   if(!games){games={};BafiaPoolSessions.set(host,games);}
   if(!online&&games.online?.isActive()){games.online.open();return games.online;}
@@ -375,7 +377,7 @@ export function openBafiaBilliards(app, online = null) {
   function onlineBusy(){const m=onlineMatch();return !!m&&Date.now()+serverOffset<m.busyUntil;}
   function canAim(){
     if(state.moving||state.winner!==null||locked(app.screen))return false;
-    return !online||(!sending&&!leaving&&onlineMatch()?.status==='active'&&networkView.slot===state.turn&&!onlineBusy());
+    return !online||(online.transport.canInvite!==false&&!sending&&!leaving&&onlineMatch()?.status==='active'&&networkView.slot===state.turn&&!onlineBusy());
   }
   function stopPlayback(){
     if(frame)cancelAnimationFrame(frame);frame=0;last=0;
@@ -529,7 +531,7 @@ export function openBafiaBilliards(app, online = null) {
     if(leaving){if(leaveWait.delayed()) minimized(true);return;}
     request=kind;confirm.hidden=false;
     confirmTitle.textContent=kind==='close'?'Закрыть бильярд?':'Начать партию заново?';
-    confirmBody.textContent=online?'Вы покинете онлайн-партию. Соперник увидит, что матч завершён.':'Текущий счёт и положение шаров будут сброшены.';
+    confirmBody.textContent=online?(onlineMatch()?.status==='finished'?'Результат останется доступен сопернику.':'Вы покинете онлайн-партию. Соперник увидит, что матч завершён.'):'Текущий счёт и положение шаров будут сброшены.';
     accept.textContent=kind==='close'?'Закрыть':'Начать заново';
     focus(cancel);
   }
@@ -545,6 +547,7 @@ export function openBafiaBilliards(app, online = null) {
     if(leaving)return;
     if(request==='close'){
       const m=onlineMatch();
+      if(online&&m?.status==='finished'){dismissBafiaResult(app,m.id,networkView.slot);dispose(shown);return;}
       if(online&&m&&m.status!=='closed'){
         leaveWait.start();
         leaving=true;accept.disabled=true;cancel.disabled=true;confirmBody.textContent='Завершаем матч…';update();

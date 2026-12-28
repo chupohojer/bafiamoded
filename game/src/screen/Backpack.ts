@@ -812,7 +812,7 @@ export default class Backpack extends Screen {
           wrap.style.justifyContent = "center";
           wrap.style.width = "116px";
           wrap.style.maxWidth = "100%";
-          wrap.style.height = "30px";
+          wrap.style.minHeight = "30px";
           wrap.style.overflow = "hidden";
           wrap.style.borderRadius = "9px";
           wrap.style.background =
@@ -838,6 +838,7 @@ export default class Backpack extends Screen {
           name.style.zIndex = "2";
           name.style.fontSize = "16px";
           name.style.fontWeight = "bold";
+          Object.assign(name.style, { minWidth: "0", maxWidth: "100%", boxSizing: "border-box", overflowWrap: "anywhere", textAlign: "center" });
           name.style.color = "#111";
 
           wrap.appendChild(name);
@@ -870,6 +871,7 @@ export default class Backpack extends Screen {
           name.style.background = color;
           name.style.fontSize = "16px";
           name.style.fontWeight = "bold";
+          Object.assign(name.style, { minWidth: "0", maxWidth: "100%", boxSizing: "border-box", overflowWrap: "anywhere", textAlign: "center" });
           name.style.color = "#111";
 
           parent.appendChild(name);
@@ -886,6 +888,7 @@ export default class Backpack extends Screen {
 
           name.style.fontSize = "18px";
           name.style.fontWeight = "bold";
+          Object.assign(name.style, { minWidth: "0", maxWidth: "100%", boxSizing: "border-box", overflowWrap: "anywhere", textAlign: "center" });
           name.style.color = "#111";
           name.style.textShadow =
             `0 2px 5px ${color}, 0 0 3px ${color}`;
@@ -1072,6 +1075,7 @@ export default class Backpack extends Screen {
               no.style.border = "1px solid #777";
               no.style.borderRadius = "9px";
               no.style.background = "#bbb";
+              no.style.color = "#30292b";
               no.style.fontSize = "18px";
               no.style.fontWeight = "bold";
 
@@ -1158,9 +1162,7 @@ export default class Backpack extends Screen {
         const bottom =
           document.createElement("div");
 
-        bottom.style.display = "grid";
-        bottom.style.gridTemplateColumns =
-          "1fr auto";
+        Object.assign(bottom.style, { display: "flex", flexWrap: "wrap", justifyContent: "space-between" });
         bottom.style.alignItems = "end";
         bottom.style.gap = "6px";
         bottom.style.marginTop = "3px";
@@ -1237,6 +1239,7 @@ export default class Backpack extends Screen {
               no.style.border = "1px solid #777";
               no.style.borderRadius = "9px";
               no.style.background = "#bbb";
+              no.style.color = "#30292b";
               no.style.fontSize = "18px";
               no.style.fontWeight = "bold";
 
@@ -1464,6 +1467,7 @@ export default class Backpack extends Screen {
               no.style.border = "1px solid #777";
               no.style.borderRadius = "9px";
               no.style.background = "#bbb";
+              no.style.color = "#30292b";
               no.style.fontSize = "18px";
               no.style.fontWeight = "bold";
               no.onclick = close;
@@ -1848,9 +1852,7 @@ export default class Backpack extends Screen {
         const bottom =
           document.createElement("div");
 
-        bottom.style.display = "grid";
-        bottom.style.gridTemplateColumns =
-          "1fr auto";
+        Object.assign(bottom.style, { display: "flex", flexWrap: "wrap", justifyContent: "space-between" });
         bottom.style.alignItems = "end";
         bottom.style.gap = "6px";
         bottom.style.marginTop = "3px";
@@ -1940,6 +1942,7 @@ export default class Backpack extends Screen {
               no.style.border = "1px solid #777";
               no.style.borderRadius = "9px";
               no.style.background = "#bbb";
+              no.style.color = "#30292b";
               no.style.fontSize = "18px";
               no.style.fontWeight = "bold";
               no.onclick = close;

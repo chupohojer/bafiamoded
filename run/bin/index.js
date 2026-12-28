@@ -47108,7 +47108,7 @@ function readBafiaEdition() {
       await fs_default.writeFile(`/options.json`, JSON.stringify(this.options));
     }
     async readData() {
-      if (!await fs_default.existsFile("/config.json")) fs_default.writeFile(`/config.json`, JSON.stringify({
+      if (!await fs_default.existsFile("/config.json")) await fs_default.writeFile(`/config.json`, JSON.stringify({
         path: "/game",
         version: 1,
         auth: null,
@@ -47116,8 +47116,8 @@ function readBafiaEdition() {
         uriServer,
         userAgent: null
       }));
-      if (!await fs_default.existsFile("/profiles.json")) fs_default.writeFile(`/profiles.json`, "[]");
-      if (!await fs_default.existsFile("/options.json")) fs_default.writeFile(`/options.json`, JSON.stringify({
+      if (!await fs_default.existsFile("/profiles.json")) await fs_default.writeFile(`/profiles.json`, "[]");
+      if (!await fs_default.existsFile("/options.json")) await fs_default.writeFile(`/options.json`, JSON.stringify({
         images: ["assets", "image"],
         profile: "",
         windowsInFS: false,
@@ -47788,6 +47788,13 @@ Telegram \u043A\u0430\u043D\u0430\u043B: <a href="https://t.me/bafiaonline">t.me
         fillScreen: this.options.windowsInFS,
         zoom: 0.7
       });
+      if (this.edition === 'modern' && !isMobile() && !this.options.windowsInFS && !this.options.hideDock && App_default.dock) {
+        const bottom = App_default.dock.win.y - 4;
+        if (win.y + win.height > bottom) {
+          win.height = Math.min(win.height, Math.max(win.minHeight, bottom - 4));
+          win.y = Math.max(0, bottom - win.height);
+        }
+      }
       window["main"](this.config, win, win.content);
     this.openedWindows.push(win);
     this.activeEditionWindows++;

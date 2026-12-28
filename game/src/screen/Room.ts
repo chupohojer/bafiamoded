@@ -26,7 +26,7 @@ import CommandManager from "../command/CommandManager";
 import Dashboard from "./Dashboard";
 import { Logger } from "../../../core/src/logger";
 import { applyMessageStyleBackground, currentUserHasVip, makeMessageStylePaletteButton, normalizeMessageStyle, openMessageStylePicker, readSelectedMessageStyle, saveSelectedMessageStyle } from "../utils/MessageStyleUI";
-import { applyPhotoBorder, decorationsFromActiveBackpack, renderUsernameDecorations } from "../utils/Decorations";
+import { applyPhotoBorder, decorationsFromActiveBackpack, renderUsernameDecorations, applyNeutralAnimationContrast } from "../utils/Decorations";
 
 export function isMafia(role: Role): boolean {
   return [Role.MAFIA, Role.BARMAN, Role.TERRORIST, Role.INFORMER].includes(role);
@@ -364,7 +364,8 @@ export default class Room extends Screen {
       gameDayTime?: number
     }
   } = {}){
-    super('Room');
+    // Subscribe before the first handshake so a fast room update is not lost.
+    super('Room', true);
 
     if(typeof options.sendRoomEnter != 'boolean') options.sendRoomEnter = true;
     if(options.isHistory) {
@@ -478,6 +479,11 @@ export default class Room extends Screen {
 #bafia-room.brc-active.brc-night{--brc-game-ink:#eee8e6;--brc-game-mafia:#ffb1b1;--brc-game-civil:#b8e4ac;--brc-timer-urgent:#ff8792;--brc-timer-red:#ffb1b1;--brc-timer-amber:#ffcf89}
 #bafia-room.brc-active :is(.brc-roster-panel,.brc-info-panel) .black{color:var(--brc-game-ink)}
 #bafia-room.brc-active .brc-messages{padding:4px}
+#bafia-room.brc-active .brc-info-panel{container-type:inline-size}
+@container (max-width:235px){
+  #bafia-room.brc-active .brc-info-panel>div:last-child{padding:4px!important;line-height:1.08}
+  #bafia-room.brc-active .brc-info-panel>div:last-child>.black{margin-top:auto!important;padding-block:0!important}
+}
 #bafia-room.brc-active .brc-row{gap:6px;margin:5px 0 4px}
 #bafia-room.brc-active .brc-avatar{width:38px;height:38px;flex:0 0 38px}
 #bafia-room.brc-active .brc-composer input.brc-input{height:46px;min-height:46px;font-size:16px}
@@ -854,12 +860,14 @@ export default class Room extends Screen {
     if (!current()) return false;
     const snapshot = stats?.[PacketDataKeys.ROOM_STATISTICS];
     if (!Array.isArray(snapshot?.[PacketDataKeys.PLAYERS])) return this.joinProblem("Не получены данные комнаты.");
-    const status = Number(snapshot[PacketDataKeys.GAME_STATUS]?.[PacketDataKeys.STATUS] ?? this.status);
-    const applyCounters = (data:any) => { if (data && current()) this.playersStat = data; };
-    if (status === 3 || status === 4) {
-      applyCounters(await counters);
-      if (!current()) return false;
-    } else void counters.then(applyCounters);
+    // Counters are supplementary; don't postpone live listeners/phase updates.
+    // An early counter fills the initial display, and later ones are applied
+    // by the normal active-game handler after initialization.
+    const counterBaseline = this.playersStat;
+    const applyCounters = (data:any) => {
+      if (data && current() && this.playersStat === counterBaseline) this.playersStat = data;
+    };
+    void counters.then(applyCounters);
     this.confirmViewer(snapshot, true);
     this.tableSocket = socket;
     this.knownMafiaRoles.clear();
@@ -3320,6 +3328,7 @@ export default class Room extends Screen {
     this.chatWindow = undefined;
     this.messagesElem.replaceChildren();
     this.messages = [];
+    this.chatMessageIds.clear();
     this.chatFlags.length = 0;
     this.deadPlayers.clear();
     this.waitingLastWord.clear();
@@ -3351,8 +3360,14 @@ export default class Room extends Screen {
     }).key('kick');
   }
 
+  private readonly chatMessageIds = new Set<string>();
   addMessage(m: any, _deleteFirst = false, live = false) {
     if (this.lifecycleClosed || !m) return;
+    const messageId = m[PacketDataKeys.OBJECT_ID];
+    if (typeof messageId === 'string' && messageId) {
+      if (this.chatMessageIds.has(messageId)) return;
+      this.chatMessageIds.add(messageId);
+    }
     const user = m[PacketDataKeys.USER];
     const id = user?.[PacketDataKeys.PLAYER_OBJECT_ID];
     const type = Number(m[PacketDataKeys.MESSAGE_TYPE]);
@@ -3575,6 +3590,7 @@ export default class Room extends Screen {
           }
         );
 
+        applyNeutralAnimationContrast(nickWrap, userDecorations);
         if(!userDecorations?.['3']?.['1']&&!userDecorations?.['1']?.['1']&&!userDecorations?.['0'])
           nickText.style.color='var(--brc-nick-color,'+(nickText.style.color||'#111')+')';
 
@@ -4874,6 +4890,7 @@ export default class Room extends Screen {
             borderRadius: '6px'
         }
       );
+      applyNeutralAnimationContrast(nickWrap, userDecorations);
       nickWrap.style.flexShrink='1';nickWrap.style.maxWidth='100%';
 
       const vipVariant =

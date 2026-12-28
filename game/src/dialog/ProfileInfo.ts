@@ -15,7 +15,7 @@ import MessageBox from './MessageBox';
 import ConfirmBox from './ConfirmBox';
 import PrivateChat from '../screen/PrivateChat';
 import { createElement } from '../../../core/src/utils/DOM';
-import { applyPhotoBorder, decorationsFromActiveBackpack, renderUsernameDecorations } from '../utils/Decorations';
+import { applyPhotoBorder, decorationsFromActiveBackpack, renderUsernameDecorations, applyNeutralAnimationContrast } from '../utils/Decorations';
 
 function calculateStatsWithRoles(profile: any) {
   const mafiaRoles = [Role.MAFIA, Role.TERRORIST, Role.BARMAN, Role.INFORMER];
@@ -1302,6 +1302,8 @@ export default async function ProfileInfo(playerObjectId: string, force=false){
       borderRadius: '8px'
     }
   );
+
+  applyNeutralAnimationContrast(profileNameWrap, profile.decorations);
 
   /*
     Avoid chained ?? here: VS Code/TS can mark it as an error when

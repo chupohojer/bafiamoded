@@ -121,7 +121,7 @@ export default class Auth {
         socket.close();
         return false;
       }
-      const resume = this.lastAuth?.userId === userId && App.screen.name !== "Authorization";
+      const resume = this.lastAuth?.userId === userId && !(App.screen instanceof Authorization);
       const profile = {name:user[PacketDataKeys.USERNAME], email:auth.email, password:auth.password,
         token, userId, playerUserId:auth.playerUserId ?? '', photo:auth.photo ?? ''};
       const needsUpdate = await this.addProfile(profile, valid);

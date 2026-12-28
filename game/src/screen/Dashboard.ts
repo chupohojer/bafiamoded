@@ -3495,8 +3495,9 @@ bottomMenu.appendChild(btnShop);
         ''
       );
 
-    App.user.goldCoins = db[PacketDataKeys.USER_ACCOUNT_COINS][PacketDataKeys.GOLD_COINS];
-    App.user.sliverCoins = db[PacketDataKeys.USER_ACCOUNT_COINS][PacketDataKeys.SILVER_COINS];
+    const wallet = db[PacketDataKeys.USER_ACCOUNT_COINS];
+    if (wallet?.[PacketDataKeys.GOLD_COINS] != null) App.user.goldCoins = wallet[PacketDataKeys.GOLD_COINS];
+    if (wallet?.[PacketDataKeys.SILVER_COINS] != null) App.user.sliverCoins = wallet[PacketDataKeys.SILVER_COINS];
     
     /*
       Restore active Dashboard decorations.
@@ -3582,6 +3583,8 @@ bottomMenu.appendChild(btnShop);
       .catch(() => {});
 
     updateInfo();
+    if (wallet?.[PacketDataKeys.GOLD_COINS] == null) goldCoinsValue.textContent = "—";
+    if (wallet?.[PacketDataKeys.SILVER_COINS] == null) silverCoinsValue.textContent = "—";
 
     if(du[PacketDataKeys.USERNAME] == '') (async () => {
       async function send() {

@@ -1416,8 +1416,14 @@ export default class GlobalChat extends Screen {
   private chatWindow?: ChatWindow;
   private readonly chatAuthors = new ChatAuthors();
 
+  private readonly chatMessageIds = new Set<string>();
   addMessage(m: any, _deleteFirst = false) {
     if (this.lifecycleClosed || !m) return;
+    const messageId = m[PacketDataKeys.OBJECT_ID];
+    if (typeof messageId === 'string' && messageId) {
+      if (this.chatMessageIds.has(messageId)) return;
+      this.chatMessageIds.add(messageId);
+    }
     m = this.chatAuthors.compact(m, PacketDataKeys.USER);
     this.chatHistory.push(m);
     if (!this.chatWindow) {

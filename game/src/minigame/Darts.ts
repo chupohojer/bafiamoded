@@ -1,3 +1,4 @@
+import { dismissBafiaResult, isBafiaResultDismissed } from "./FinishedResult";
 import { isBafiaPoolBlocked, getBafiaPoolGame, watchBafiaLeave } from "./Billiards";
 
 const BafiaDartsSessions = new WeakMap();
@@ -9,6 +10,7 @@ export function openBafiaDarts(app, online = null) {
   if (!(host instanceof HTMLElement)||!host.isConnected||app.isAlive===false||isBafiaPoolBlocked(app.screen))return;
   const mode=online?'online':'local',incoming=online?.view?.match;
   if(online&&(!incoming||incoming.game!=='darts'||incoming.status==='closed'))return;
+  if(online&&incoming?.status==='finished'&&isBafiaResultDismissed(app,incoming.id,online.view.slot))return;
   let games=BafiaDartsSessions.get(host);
   if(!games){games={};BafiaDartsSessions.set(host,games);}
   if(!online&&games.online?.isActive()){games.online.open();return games.online;}
@@ -129,6 +131,7 @@ export function openBafiaDarts(app, online = null) {
   async function close(){
     if(disposed||!shown)return;
     if(leaving){if(leaveWait.delayed()) showPendingExit();return;}
+    if(online&&current()?.status==='finished'){dismissBafiaResult(app,matchId,view.slot);dispose(true);return;}
     if(!online||current()?.status==='closed'){dispose(true);return;}
     leaving=true;leaveWait.start();snapshot();
     try{await online.transport.leave(matchId);dispose(shown);}
