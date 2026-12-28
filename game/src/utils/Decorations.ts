@@ -35,6 +35,24 @@ const usernameAnimations: Record<string, any> = {
   "sky_birds_0.json": skyBirds0
 };
 
+// Only files verified in the official market catalogue. New assets are served
+// locally with the client and fetched by Lottie only when actually rendered.
+const additionalUsernameAnimations = new Set<string>(["anime_0.json","anime_1.json","bats_0.json","bats_1.json","blots_0.json","blots_1.json","branches_0.json","branches_1.json","cats_0.json","cats_1.json","christmas_toys_0.json","christmas_toys_1.json","crosses_0.json","crosses_1.json","fireworks_0.json","fireworks_1.json","fish_0.json","fish_1.json","flame_0.json","flame_1.json","flashes_0.json","flashes_1.json","grass_0.json","grass_1.json","hearts_0.json","hearts_1.json","kawaii_kitty_0.json","kawaii_kitty_1.json","lightning_0.json","lightning_1.json","playing_cards_0.json","playing_cards_1.json","rain_0.json","rain_1.json","sea_waves_0.json","sea_waves_1.json","skulls_0.json","skulls_1.json","snowflakes_0.json","snowflakes_1.json","space_cat_0.json","space_cat_1.json","spiders_0.json","spiders_1.json","stars_0.json","stars_1.json","teddy_bears_0.json","teddy_bears_1.json","wind_0.json","wind_1.json"]);
+
+export function getUsernameAnimationAsset(filename: unknown): any {
+  if(typeof filename !== "string") return null;
+  if(Object.prototype.hasOwnProperty.call(usernameAnimations,filename)) return usernameAnimations[filename];
+  if(!additionalUsernameAnimations.has(filename)) return null;
+  return new URL("username_animations/"+filename,document.baseURI).href;
+}
+
+// Android Lottie uses max(widthScale,heightScale), centered and clipped.
+export const USERNAME_ANIMATION_ASPECT = "xMidYMid slice";
+
+export function usernameLottieInput(asset: any): {path:string}|{animationData:any} {
+  return typeof asset === "string" ? {path:asset} : {animationData:JSON.parse(JSON.stringify(asset))};
+}
+
 export function androidColorToCss(
   color?: string
 ) {
@@ -99,6 +117,7 @@ export function applyPhotoBorder(
     decorations?.["8"];
 
   avatar.style.boxSizing = "border-box";
+  avatar.toggleAttribute("data-bafia-photo-border", Boolean(photoBorder?.["1"]));
 
   if(photoBorder?.["1"]) {
     avatar.style.border =
@@ -287,7 +306,7 @@ export function renderUsernameDecorations(
   }
 
   const animationData =
-    usernameAnimations[filename];
+    getUsernameAnimationAsset(filename);
 
   /*
     В отличие от старого Ratings.ts тут есть guard:
@@ -354,13 +373,10 @@ export function renderUsernameDecorations(
       autoplay: true,
 
       rendererSettings: {
-        preserveAspectRatio: "none"
+        preserveAspectRatio: USERNAME_ANIMATION_ASPECT
       },
 
-      animationData:
-        JSON.parse(
-          JSON.stringify(animationData)
-        )
+      ...usernameLottieInput(animationData)
     });
 
   const speed =

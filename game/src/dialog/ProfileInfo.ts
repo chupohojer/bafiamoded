@@ -124,14 +124,14 @@ function validBanner(value: unknown): value is string {
     /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(value);
 }
 
-type BannerConfig={data:string,x:number,y:number,zoom:number,allProfiles:boolean};
+type BannerConfig={data:string,x:number,y:number,zoom:number,allProfiles:boolean,darkness:number};
 
 function bannerClamp(value: unknown, min: number, max: number, fallback: number): number {
   return typeof value==='number' && Number.isFinite(value) ? Math.min(max,Math.max(min,value)) : fallback;
 }
 
-function bannerConfig(data = '', x = 50, y = 50, zoom = 1, allProfiles = false): BannerConfig {
-  return {data:validBanner(data)?data:'',x:bannerClamp(x,0,100,50),y:bannerClamp(y,0,100,50),zoom:bannerClamp(zoom,1,3,1),allProfiles:validBanner(data)&&allProfiles===true};
+function bannerConfig(data = '', x = 50, y = 50, zoom = 1, allProfiles = false, darkness = 12): BannerConfig {
+  return {data:validBanner(data)?data:'',x:bannerClamp(x,0,100,50),y:bannerClamp(y,0,100,50),zoom:bannerClamp(zoom,1,3,1),allProfiles:validBanner(data)&&allProfiles===true,darkness:bannerClamp(darkness,0,80,12)};
 }
 
 function readLocalBanner(id: string): BannerConfig {
@@ -141,15 +141,15 @@ function readLocalBanner(id: string): BannerConfig {
     if(validBanner(saved))return bannerConfig(saved);
     if(!saved || saved.length>BANNER_MAX_DATA+256)return bannerConfig();
     const cfg=JSON.parse(saved);
-    return cfg && validBanner(cfg.data)?bannerConfig(cfg.data,cfg.x,cfg.y,cfg.zoom,cfg.allProfiles===true):bannerConfig();
+    return cfg && validBanner(cfg.data)?bannerConfig(cfg.data,cfg.x,cfg.y,cfg.zoom,cfg.allProfiles===true,cfg.darkness):bannerConfig();
   }catch{return bannerConfig();}
 }
 
 function sameBanner(a: BannerConfig,b: BannerConfig): boolean {
-  return a.data===b.data && a.x===b.x && a.y===b.y && a.zoom===b.zoom && a.allProfiles===b.allProfiles;
+  return a.data===b.data && a.x===b.x && a.y===b.y && a.zoom===b.zoom && a.allProfiles===b.allProfiles && a.darkness===b.darkness;
 }
 
-function paintLocalBanner(target: HTMLElement,cfg: BannerConfig): HTMLImageElement | null {
+function paintLocalBanner(target: HTMLElement,cfg: BannerConfig,profile=target.classList.contains('bf-identity')): HTMLImageElement | null {
   let layer=target.querySelector('.bfb-image-layer') as HTMLElement | null;
   if(!validBanner(cfg.data)){
     target.classList.remove('bfb-custom');layer?.remove();
@@ -166,6 +166,11 @@ function paintLocalBanner(target: HTMLElement,cfg: BannerConfig): HTMLImageEleme
   }
   const image=layer.firstElementChild as HTMLImageElement;
   if(image.getAttribute('src')!==cfg.data)image.src=cfg.data;
+  const shade=layer.lastElementChild;
+  if(shade instanceof HTMLElement){
+    const base='rgba(23,14,23,'+(cfg.darkness/100)+')';
+    shade.style.background='linear-gradient(0deg,rgba(23,14,23,.94) 0%,rgba(23,14,23,.86) '+(profile?22:28)+'%,'+base+' '+(profile?33:42)+'%,'+base+' 100%)';
+  }
   const pos=cfg.x+'% '+cfg.y+'%';
   image.style.objectPosition=pos;image.style.transformOrigin=pos;image.style.transform='scale('+cfg.zoom+')';
   return image;
@@ -265,6 +270,12 @@ function bannerCopyVisual(source: HTMLElement): HTMLElement {
   return copy;
 }
 
+function profileWalletIcon(index: number): HTMLElement {
+  const icon=document.createElement('span');icon.setAttribute('aria-hidden','true');
+  icon.innerHTML=["<svg width=\"28\" height=\"28\" viewBox=\"0 0 24 24\"\n       fill=\"none\" stroke=\"#9b6a00\" stroke-width=\"1.5\"\n       stroke-linecap=\"round\" stroke-linejoin=\"round\">\n    <path fill=\"#f5c542\" d=\"M7 3h10v6a5 5 0 0 1-10 0V3Z\"/>\n    <path d=\"M7 5H4v2a3 3 0 0 0 3 3\"/>\n    <path d=\"M17 5h3v2a3 3 0 0 1-3 3\"/>\n    <path d=\"M12 14v4\"/>\n    <path d=\"M8 21h8\"/>\n    <path d=\"M9 18h6\"/>\n  </svg>","<svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\">\n    <circle cx=\"12\" cy=\"12\" r=\"10\"\n            fill=\"#e5e8eb\"\n            stroke=\"#9ca4ab\"\n            stroke-width=\"2\"/>\n    <circle cx=\"12\" cy=\"12\" r=\"6.5\"\n            fill=\"none\"\n            stroke=\"#bcc3c9\"\n            stroke-width=\"1.5\"/>\n  </svg>","<svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\">\n    <circle cx=\"12\" cy=\"12\" r=\"10\"\n            fill=\"#ffd438\"\n            stroke=\"#c99500\"\n            stroke-width=\"2\"/>\n    <circle cx=\"12\" cy=\"12\" r=\"6.5\"\n            fill=\"none\"\n            stroke=\"#e4ad00\"\n            stroke-width=\"1.5\"/>\n  </svg>"][index]||'';
+  Object.assign(icon.style,{display:'flex',alignItems:'center'});return icon;
+}
+
 function bannerPreviewScene(mode: string, source: HTMLElement | null): {deck:HTMLElement,width:number} {
   const u=App.user;
   const val=(selector:string,fallback:string)=>source?.querySelector(selector)?.textContent?.trim()||fallback;
@@ -275,33 +286,40 @@ function bannerPreviewScene(mode: string, source: HTMLElement | null): {deck:HTM
     return {deck,width};
   }
   const width=Math.max(300,Math.min(390,viewport-18))-2;
-  const portraitSize=window.matchMedia('(max-width:350px)').matches?94:window.matchMedia('(min-width:650px)').matches?108:100;
+  const narrow=window.matchMedia('(max-width:350px)').matches;
+  const portraitSize=narrow?94:window.matchMedia('(min-width:650px)').matches?108:100;
   const deck=document.createElement('div');
-  Object.assign(deck.style,{display:'grid',width:width+'px',gridTemplateColumns:portraitSize+'px minmax(0,1fr)',gap:'11px 14px',alignItems:'center',padding:'18px 16px 12px',boxSizing:'border-box',color:'#fff8ee',fontFamily:'-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif',fontVariantNumeric:'tabular-nums'});
+  Object.assign(deck.style,{display:'grid',width:width+'px',gridTemplateColumns:portraitSize+'px minmax(0,1fr)',gridTemplateRows:'minmax(59px,auto) minmax(41px,auto) auto',gap:narrow?'0 10px':'0 17px',padding:narrow?'21px 12px 0':'27px 16px 0',boxSizing:'border-box',color:'#fff8ee',fontFamily:'-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif',fontVariantNumeric:'tabular-nums'});
   const avatar=document.createElement('div');
-  Object.assign(avatar.style,{width:portraitSize+'px',height:portraitSize+'px',position:'relative',borderRadius:'50%',outline:'1px solid #ddaa98',outlineOffset:'3px',background:'#31282a'});
-  const img=bannerLocalImage(source?.querySelector('.bfd-avatar img') as HTMLImageElement|null);
-  if(img){Object.assign(img.style,{width:'100%',height:'100%',objectFit:'cover',borderRadius:'50%',display:'block'});avatar.appendChild(img);}
+  Object.assign(avatar.style,{gridArea:'1/1/3/2',alignSelf:'start',width:portraitSize+'px',height:portraitSize+'px',position:'relative',borderRadius:'50%',boxShadow:'0 0 0 2px #291c24,0 0 0 3.5px #ffcfaa,0 4px 16px #10061466',background:'#31282a'});
+  const sourceAvatar=source?.querySelector('.bfd-avatar img') as HTMLImageElement|null;
+  const img=bannerLocalImage(sourceAvatar||null);
+  if(img){Object.assign(img.style,{width:'100%',height:'100%',objectFit:'cover',borderRadius:'50%',display:'block',boxSizing:'border-box'});if(sourceAvatar?.hasAttribute('data-bafia-photo-border')){avatar.style.boxShadow='0 4px 16px #10061466';img.style.border=getComputedStyle(sourceAvatar).border;}avatar.appendChild(img);}
   const dot=document.createElement('span');Object.assign(dot.style,{position:'absolute',bottom:'2px',right:'1px',width:'14px',height:'14px',background:'#65c94a',border:'2px solid #30272d',borderRadius:'50%'});avatar.appendChild(dot);
-  const bio=document.createElement('div');Object.assign(bio.style,{minWidth:'0',display:'flex',flexDirection:'column',gap:'3px'});
+  const bio=document.createElement('div');Object.assign(bio.style,{gridArea:'1/2',alignSelf:'start',paddingTop:'6px',minWidth:'0',display:'flex',flexDirection:'column',gap:'3px',textShadow:'0 1px 2px #110a13,0 0 4px #170e17a8'});
   const nick=bannerText('h4',val('.bfd-nick',String(u.username||'—')));Object.assign(nick.style,{margin:'0',fontSize:'26px',lineHeight:'1.1',fontWeight:'750',overflowWrap:'anywhere',color:'#fff8ed'});
   const liveNick=source?.querySelector('.bfd-nick');if(liveNick instanceof HTMLElement&&liveNick.style.filter)nick.style.filter=liveNick.style.filter;
-  const status=bannerText('span','В сети');Object.assign(status.style,{fontSize:'13px',color:'#e4d1ca'});bio.append(nick,status);
-  const rank=document.createElement('div');Object.assign(rank.style,{display:'grid',gridTemplateColumns:'auto 1fr auto',gridColumn:'1/-1',alignItems:'center',gap:'5px 8px',paddingTop:'10px',borderTop:'1px solid #fff2'});
+  const status=bannerText('span','В сети');Object.assign(status.style,{fontSize:'13px',color:'#ffeadb'});bio.append(nick,status);
+  const starScale=Number(u.level)>=9?'scale(1.0625)':'none';
+  const rank=document.createElement('div');Object.assign(rank.style,{display:'grid',gridArea:'2/2',alignSelf:'end',marginBottom:'3px',gridTemplateColumns:narrow?'14px minmax(0,1fr)':'16px auto minmax(0,1fr)',alignItems:'center',gap:narrow?'4px':'10px 4px',minWidth:'0',filter:'drop-shadow(0 1px 1.5px #110a13) drop-shadow(0 0 4px #170e17a8)'});
   const rankImage=bannerLocalImage(source?.querySelector('.bfd-rank img') as HTMLImageElement|null);
-  const rankIcon=document.createElement('span');Object.assign(rankIcon.style,{width:'19px',height:'19px',display:'grid',placeItems:'center'});
-  if(rankImage){Object.assign(rankImage.style,{width:'19px',height:'19px',objectFit:'contain'});rankIcon.appendChild(rankImage);}
+  const rankIcon=document.createElement('span');Object.assign(rankIcon.style,{width:'16px',height:'16px',display:'grid',placeItems:'center'});
+  if(rankImage){Object.assign(rankImage.style,{width:'16px',height:'16px',objectFit:'contain',transform:starScale});rankIcon.appendChild(rankImage);}
   const level=bannerText('span',val('.bfd-level','Уровень '+(u.level??'—')));Object.assign(level.style,{fontSize:'13px',fontWeight:'650'});
-  const exp=bannerText('span',val('.bfd-xpnum',(u.experience??'—')+' / '+(u.nextLevelExperience??'—')));Object.assign(exp.style,{font:'600 11px/1.2 ui-monospace,monospace',color:'#f1d5cc',textAlign:'right'});
-  const track=document.createElement('div');Object.assign(track.style,{gridColumn:'1/-1',height:'4px',borderRadius:'8px',overflow:'hidden',background:'#ffffff24'});
+  const exp=bannerText('span',val('.bfd-xpnum',(u.experience??'—')+' / '+(u.nextLevelExperience??'—')));Object.assign(exp.style,{font:'700 11px/1.2 sans-serif',color:'#f9e6df',textAlign:narrow?'left':'right',minWidth:'0',overflowWrap:'anywhere'});if(narrow)exp.style.gridColumn='1/-1';
+  const track=document.createElement('div');Object.assign(track.style,{gridColumn:'1/-1',height:'4px',borderRadius:'8px',overflow:'hidden',background:'#ffede63d'});
   const fill=document.createElement('div');const pct=Math.max(0,Math.min(100,(Number(u.experience)||0)/Math.max(1,Number(u.nextLevelExperience)||1)*100));
-  Object.assign(fill.style,{height:'100%',width:pct+'%',background:'var(--bafia-button-border,#fb8e77)',borderRadius:'8px'});track.appendChild(fill);rank.append(rankIcon,level,exp,track);
-  const wallet=document.createElement('div');Object.assign(wallet.style,{gridColumn:'1/-1',display:'flex',flexWrap:'wrap',alignItems:'center',gap:'4px 15px',fontSize:'14px',fontWeight:'650'});
+  Object.assign(fill.style,{height:'100%',width:pct+'%',background:'linear-gradient(90deg,#e84963,#ffb278)',borderRadius:'8px'});track.appendChild(fill);rank.append(rankIcon,level,exp,track);
+  const wallet=document.createElement('div');Object.assign(wallet.style,{gridArea:'3/1/4/-1',display:'grid',gridTemplateColumns:'repeat(3,minmax(0,1fr))',marginTop:narrow?'10px':'13px',alignItems:'center',minHeight:'46px',marginInline:narrow?'-12px':'-16px',paddingInline:narrow?'12px':'16px',borderTop:'1px solid #fccebc40',borderRadius:'0',background:'rgba(23,14,23,.28)',gap:'0'});
   const currencies=source?.querySelectorAll('.bfd-currency');
-  for(const [i,symbol,value] of [[0,'🏆',u.matchMakingScore],[1,'◉',u.sliverCoins],[2,'●',u.goldCoins]] as const){
+  for(const [i,label,value] of [[0,'Рейтинг',u.matchMakingScore],[1,'Серебро',u.sliverCoins],[2,'Золото',u.goldCoins]] as const){
     const shown=currencies?.[i]?.querySelector('span:nth-child(2)')?.textContent?.trim()||String(value??'—');
-    const pair=document.createElement('span');Object.assign(pair.style,{display:'flex',gap:'5px',alignItems:'center'});
-    const icon=bannerText('span',symbol);icon.style.color=i===1?'#d2dbe2':'#f0c16c';pair.append(icon,bannerText('span',shown));wallet.appendChild(pair);
+    const pair=document.createElement('span');Object.assign(pair.style,{display:'grid',gridTemplateColumns:narrow?'16px minmax(0,max-content)':'20px minmax(0,max-content)',gap:narrow?'2px 4px':'2px 7px',justifyContent:'start',alignItems:'center',padding:narrow?'0 2px':'0 6px',fontSize:narrow?'12px':'13px',fontWeight:'730',position:'relative',minWidth:'0'});
+    const icon=profileWalletIcon(i);icon.style.gridRow='1/3';const svg=icon.querySelector('svg');if(svg){svg.style.width=narrow?'16px':'20px';svg.style.height=narrow?'16px':'20px';}
+    const amount=bannerText('span',shown);Object.assign(amount.style,{minWidth:'0',overflowWrap:'anywhere'});
+    const labelEl=bannerText('small',label);Object.assign(labelEl.style,{gridColumn:'2',color:'#ecdcd9',fontSize:'10px',fontWeight:'400'});
+    if(i){const sep=document.createElement('span');Object.assign(sep.style,{position:'absolute',left:'0',top:'50%',transform:'translateY(-50%)',width:'1px',height:'21px',background:'#fccebc30'});pair.appendChild(sep);}
+    pair.append(icon,amount,labelEl);wallet.appendChild(pair);
   }
   deck.append(avatar,bio,rank,wallet);return {deck,width};
 }
@@ -376,6 +394,7 @@ export function editLocalBanner(id: string) {
   const zoomControl=slider('Масштаб',1,3,.05);
   const xControl=slider('Горизонталь',0,100,1);
   const yControl=slider('Вертикаль',0,100,1);
+  const darknessControl=slider('Затемнение',0,80,1);
   const center=bannerButton('Сбросить кадр');Object.assign(center.style,{minHeight:'33px',fontSize:'12px',padding:'4px 8px'});
   controls.appendChild(center);
   const input=document.createElement('input');input.type='file';input.accept='image/jpeg,image/png,image/webp,image/gif,image/avif,image/bmp,image/heic,image/heif';input.hidden=true;
@@ -405,7 +424,7 @@ export function editLocalBanner(id: string) {
   let cropImage: HTMLImageElement | null=null;
   let drag: {id:number,startX:number,startY:number,x:number,y:number,overflowX:number,overflowY:number} | null=null;
   const refresh=()=>{
-    cropImage=paintLocalBanner(preview,pending);
+    cropImage=paintLocalBanner(preview,pending,mode==='profile');
     const hasPhoto=!!pending.data;
     
     preview.style.touchAction=hasPhoto?'none':'auto';preview.style.cursor=hasPhoto?(drag?'grabbing':'grab'):'default';preview.style.userSelect='none';
@@ -413,7 +432,8 @@ export function editLocalBanner(id: string) {
     zoomControl.range.value=String(pending.zoom);zoomControl.value.textContent=pending.zoom.toFixed(2)+'×';
     xControl.range.value=String(pending.x);xControl.value.textContent=Math.round(pending.x)+'%';
     yControl.range.value=String(pending.y);yControl.value.textContent=Math.round(pending.y)+'%';
-    for(const item of [zoomControl,xControl,yControl])item.range.disabled=busy || !hasPhoto;
+    darknessControl.range.value=String(pending.darkness);darknessControl.value.textContent=Math.round(pending.darkness)+'%';
+    for(const item of [zoomControl,xControl,yControl,darknessControl])item.range.disabled=busy || !hasPhoto;
     center.disabled=busy || (pending.x===50&&pending.y===50&&pending.zoom===1);center.style.opacity=center.disabled?'.55':'1';
     save.disabled=busy || sameBanner(pending,previous);save.style.opacity=save.disabled?'.55':'1';
     reset.disabled=busy || !hasPhoto;reset.style.opacity=reset.disabled?'.55':'1';
@@ -427,11 +447,12 @@ export function editLocalBanner(id: string) {
   };
   wallNav.onclick=()=>switchAppearance('wall');colorNav.onclick=()=>switchAppearance('colors');
   menuTab.onclick=()=>{drag=null;mode='menu';renderScene();refresh();};profileTab.onclick=()=>{drag=null;mode='profile';renderScene();refresh();};
-  allCheck.onchange=()=>{pending=bannerConfig(pending.data,pending.x,pending.y,pending.zoom,allCheck.checked);refresh();};
-  zoomControl.range.oninput=()=>{pending=bannerConfig(pending.data,pending.x,pending.y,Number(zoomControl.range.value),pending.allProfiles);refresh();};
-  xControl.range.oninput=()=>{pending=bannerConfig(pending.data,Number(xControl.range.value),pending.y,pending.zoom,pending.allProfiles);refresh();};
-  yControl.range.oninput=()=>{pending=bannerConfig(pending.data,pending.x,Number(yControl.range.value),pending.zoom,pending.allProfiles);refresh();};
-  center.onclick=()=>{pending=bannerConfig(pending.data,50,50,1,pending.allProfiles);refresh();};
+  allCheck.onchange=()=>{pending=bannerConfig(pending.data,pending.x,pending.y,pending.zoom,allCheck.checked,pending.darkness);refresh();};
+  zoomControl.range.oninput=()=>{pending=bannerConfig(pending.data,pending.x,pending.y,Number(zoomControl.range.value),pending.allProfiles,pending.darkness);refresh();};
+  xControl.range.oninput=()=>{pending=bannerConfig(pending.data,Number(xControl.range.value),pending.y,pending.zoom,pending.allProfiles,pending.darkness);refresh();};
+  yControl.range.oninput=()=>{pending=bannerConfig(pending.data,pending.x,Number(yControl.range.value),pending.zoom,pending.allProfiles,pending.darkness);refresh();};
+  darknessControl.range.oninput=()=>{pending=bannerConfig(pending.data,pending.x,pending.y,pending.zoom,pending.allProfiles,Number(darknessControl.range.value));refresh();};
+  center.onclick=()=>{pending=bannerConfig(pending.data,50,50,1,pending.allProfiles,pending.darkness);refresh();};
   preview.onpointerdown=event=>{
     if(busy || !pending.data || !cropImage || !cropImage.naturalWidth || !cropImage.naturalHeight || (event.pointerType==='mouse'&&event.button!==0))return;
     const rect=preview.getBoundingClientRect();
@@ -445,7 +466,7 @@ export function editLocalBanner(id: string) {
     event.preventDefault();
     const nx=drag.overflowX>1?drag.x-(event.clientX-drag.startX)*100/drag.overflowX:drag.x;
     const ny=drag.overflowY>1?drag.y-(event.clientY-drag.startY)*100/drag.overflowY:drag.y;
-    pending=bannerConfig(pending.data,nx,ny,pending.zoom,pending.allProfiles);refresh();
+    pending=bannerConfig(pending.data,nx,ny,pending.zoom,pending.allProfiles,pending.darkness);refresh();
   };
   const stopDrag=(event: PointerEvent)=>{
     if(drag?.id!==event.pointerId)return;drag=null;preview.style.cursor=pending.data?'grab':'default';
@@ -459,7 +480,7 @@ export function editLocalBanner(id: string) {
     try{
       const next=await prepareLocalBanner(selected);
       if(!alive || attempt!==sequence)return;
-      pending=bannerConfig(next,50,50,1,pending.allProfiles);message.textContent='Выберите кадр и сохраните.';
+      pending=bannerConfig(next,50,50,1,pending.allProfiles,pending.darkness);message.textContent='Выберите кадр и сохраните.';
     }catch(error){
       if(!alive || attempt!==sequence)return;
       message.textContent=error instanceof Error?error.message:'Не удалось обработать файл.';
@@ -638,10 +659,10 @@ export default async function ProfileInfo(playerObjectId: string, force=false){
     the profile itself can never grow outside the visible browser area.
   */
   box.element.style.maxWidth =
-    'calc(100vw - 16px)';
+    'min(calc(100% - 16px), calc(100vw - 16px))';
 
   box.element.style.maxHeight =
-    'calc(100dvh - 18px)';
+    'min(calc(100% - 18px), calc(100dvh - 18px))';
 
   box.element.style.boxSizing =
     'border-box';
@@ -702,6 +723,7 @@ export default async function ProfileInfo(playerObjectId: string, force=false){
 @media(max-width:350px){.bf-sheet .bf-identity{--bf-portrait-size:94px}}
 @media(min-width:650px){.bf-sheet .bf-identity{--bf-portrait-size:108px}}
 .bf-bio{min-width:0;display:flex;align-items:flex-start;flex-direction:column;gap:3px}
+.bf-identity.bfb-custom .bf-bio{text-shadow:0 1px 3px #170e17,0 0 5px #170e17b0}
 .bf-name{display:flex;align-items:center;flex-wrap:wrap;gap:4px;max-width:100%}.bf-name h4{letter-spacing:-.02em}.bf-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;color:#e4d1ca}.bf-sex{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;flex:none;line-height:1;color:#a9d7ff}.bf-sex.bf-female{color:#f3bdc3}.bf-sex svg{display:block;width:16px;height:16px}.bf-presence{font-size:13px}
 .bf-rank{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:5px 8px;grid-column:1/-1;padding-top:10px;border-top:1px solid #fff2}.bf-rank img{width:19px}.bf-level{font-size:13px;font-weight:650}.bf-xp{font:600 11px/1.2 ui-monospace,monospace;color:#f1d5cc;letter-spacing:.02em}.bf-rank progress{appearance:none;-webkit-appearance:none;grid-column:1/-1;width:100%;height:4px;border:0;border-radius:8px;overflow:hidden;background:#ffffff24}.bf-rank progress::-webkit-progress-bar{background:#ffffff24}.bf-rank progress::-webkit-progress-value{background:#fb8e77;border-radius:8px}.bf-rank progress::-moz-progress-bar{background:#fb8e77}
 .bf-wallet{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:4px 15px;font-size:14px;color:#f8eae0}.bf-balance{display:flex;align-items:center;gap:5px;min-width:0;font-weight:650}.bf-balance small{order:-1;color:#e8c5ba;font-size:11px;font-weight:500}.bf-balance>span{max-width:100%;overflow-wrap:anywhere}.bf-wallet .bf-currency{width:14px;height:14px;font-size:8px;border-width:1px}
@@ -727,6 +749,34 @@ export default async function ProfileInfo(playerObjectId: string, force=false){
 .bf-room-players>span{min-width:0;overflow-wrap:anywhere}
 .bf-room-players>img{flex:none}
 .bf-room-notice{max-width:calc(100% - 28px);align-self:center}
+.bf-sheet .bf-identity{padding:27px 16px 0;grid-template-columns:var(--bf-portrait-size) minmax(0,1fr);grid-template-rows:minmax(59px,auto) minmax(41px,auto) auto;gap:0 17px}
+.bf-sheet .bf-portrait{grid-area:1/1/3/2;align-self:start;outline:0;box-shadow:0 0 0 2px #291c24,0 0 0 3.5px #ffcfaa,0 4px 16px #10061466}
+.bf-sheet .bf-portrait:has(>img[data-bafia-photo-border]){outline:0;box-shadow:0 4px 16px #10061466}
+.bf-sheet .bf-bio{grid-area:1/2;align-self:start;padding-top:6px;gap:3px}
+.bf-sheet .bf-bio,.bf-sheet .bf-rank{filter:drop-shadow(0 1px 1.5px #110a13) drop-shadow(0 0 4px #170e17a8)}
+.bf-sheet .bf-line{color:#ffeadb;gap:6px}
+.bf-sheet .bf-rank{grid-area:2/2;align-self:end;margin-bottom:3px;padding:0;border:none;grid-template-columns:16px auto minmax(0,1fr);gap:10px 4px}
+.bf-sheet .bf-rank img{width:16px;height:16px;object-fit:contain}
+.bf-sheet .bf-rank.bafia-star-rank img{transform:scale(1.0625)}
+.bf-sheet .bf-xp{font-family:inherit;color:#f9e6df;letter-spacing:0;font-weight:700;text-align:right}
+.bf-sheet .bf-rank progress::-webkit-progress-bar{background:#ffede63d}
+.bf-sheet .bf-rank progress::-webkit-progress-value{background:linear-gradient(90deg,#e84963,#ffb278)}
+.bf-sheet .bf-wallet{margin-top:13px;grid-area:3/1/4/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:center;min-height:46px;margin-inline:-16px;padding-inline:16px;border-top:1px solid #fccebc40;border-radius:0;background:rgba(23,14,23,.28);gap:0}
+.bf-sheet .bf-balance{position:relative;display:grid;grid-template-columns:20px minmax(0,max-content);gap:2px 7px;justify-content:start;align-items:center;padding:0 6px;line-height:1.1;font-size:13px;font-weight:730}
+.bf-sheet .bf-balance>span:first-child{grid-row:1/3;display:flex}
+.bf-sheet .bf-balance svg{width:20px;height:20px;display:block}
+.bf-sheet .bf-balance>small{order:initial;grid-column:2;color:#ecdcd9;font-size:10px;font-weight:400;text-align:left}
+.bf-sheet .bf-balance+.bf-balance:before{content:'';position:absolute;left:0;width:1px;height:21px;background:#fccebc30}
+.bf-sheet .bf-rank{min-width:0}
+.bf-sheet .bf-xp{min-width:0;overflow-wrap:anywhere;white-space:normal}
+.bf-sheet .bf-bio{filter:none;text-shadow:0 1px 2px #110a13,0 0 4px #170e17a8}
+.bf-sheet .bf-name{min-width:0;overflow-wrap:anywhere}
+.bf-sheet .bf-balance>span:nth-child(2){text-align:left;min-width:0;overflow-wrap:anywhere}
+.bf-sheet .bf-balance>span:first-child{min-width:0}
+@media(max-width:350px){.bf-sheet .bf-identity{padding:21px 12px 0;gap:0 10px}.bf-sheet .bf-rank{grid-template-columns:14px minmax(0,1fr);row-gap:4px}.bf-sheet .bf-rank .bf-xp{grid-column:1/-1;text-align:left}.bf-sheet .bf-wallet{margin-top:10px;margin-inline:-12px;padding-inline:12px}.bf-sheet .bf-balance{grid-template-columns:16px minmax(0,max-content);gap:2px 4px;padding:0 2px;font-size:12px}.bf-sheet .bf-balance svg{width:16px;height:16px}.bf-sheet .bf-balance>small{font-size:10px}}
+[data-bafia-button-theme="1"] .bf-sheet .bf-rank progress::-webkit-progress-value{background:var(--bafia-button-border,#fb8e77)!important}
+[data-bafia-button-theme="1"] .bf-sheet .bf-rank progress::-moz-progress-bar{background:var(--bafia-button-border,#fb8e77)!important}
+
 `;box.element.appendChild(profileVisualStyle);
 
 
@@ -850,6 +900,7 @@ export default async function ProfileInfo(playerObjectId: string, force=false){
     appendTo: rankEl,
   });
   rankImg.style.flexShrink = '0';
+  rankEl.classList.toggle('bafia-star-rank',Number(profile.level)>=9);
   getTexture(`rank/rank${Math.round(profile.level / 2)}_36.png`).then(e => rankImg.src = e);
   const rankLvl = createElement('span', {
     text: profile.level + '',
@@ -1207,6 +1258,7 @@ export default async function ProfileInfo(playerObjectId: string, force=false){
 
   profileName.textContent =
     profile.username;
+  if (isMe && App.settings.data.hideUsername) profileName.style.filter = "blur(5px)";
 
   profileName.style.color = 'black';
   profileName.style.margin = '0';
@@ -1397,6 +1449,7 @@ export default async function ProfileInfo(playerObjectId: string, force=false){
     resetD(avatarWrap,'bf-portrait');
     resetD(profileNameRow,'bf-name');
     profileNameWrap.style.maxWidth='100%';
+    if(profileNameWrap.style.minWidth)profileNameRow.style.width='100%';
     profileNameWrap.style.minWidth=profileNameWrap.style.minWidth?'min(132px, 100%)':'0';
     profileName.style.fontSize='26px'; profileName.style.lineHeight='1.1'; profileName.style.textAlign='left';
     if (!profile.decorations?.['3']?.['1'] && !profile.decorations?.['1']?.['1'] && !profile.decorations?.['0']?.['2']) profileName.style.color='#fff8ed';
@@ -1415,13 +1468,16 @@ export default async function ProfileInfo(playerObjectId: string, force=false){
     rankLvl2.textContent=String(profile.experience)+' / '+String(profile.nextLevelExperience);
     rankEl.append(rankImg,rankLvl,rankLvl2,rankProgress);
     const wallet=document.createElement('div');wallet.className='bf-wallet';
-    resetD(ratingBadge,'bf-balance');ratingIcon.setAttribute('aria-hidden','true');ratingIcon.style.fontSize='14px';ratingBadge.title='Рейтинг';
+    resetD(ratingBadge,'bf-balance');ratingBadge.title='Рейтинг';
+    ratingBadge.replaceChildren(profileWalletIcon(0),ratingValue,labelD('','Рейтинг'));
+    const ratingLabel=document.createElement('small');ratingLabel.textContent='Рейтинг';ratingBadge.lastElementChild?.replaceWith(ratingLabel);
     wallet.appendChild(ratingBadge);
     for(const [i,b] of Array.from(heroRight.children).entries()){
       if(!(b instanceof HTMLElement)) continue;
       resetD(b,'bf-balance');b.title=i===0?'Серебро':'Золото';
-      const currency=b.lastElementChild;
-      if(currency instanceof HTMLElement){currency.style.width='15px';currency.style.height='15px';currency.style.fontSize='9px';currency.style.order='-1';currency.setAttribute('aria-hidden','true');}
+      const value=b.firstElementChild;
+      const label=document.createElement('small');label.textContent=b.title;
+      if(value instanceof HTMLElement){value.style.textAlign="left";b.replaceChildren(profileWalletIcon(i+1),value,label);}
       wallet.appendChild(b);
     }
     resetD(btns,'bf-actionbar');

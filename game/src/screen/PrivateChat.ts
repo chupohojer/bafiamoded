@@ -1,3 +1,4 @@
+import { paintChatIdentity } from '../utils/ChatCosmetics';
 import { keyboardFocusAnchor, keyboardDismissalGuard } from "../utils/KeyboardFocusAnchor";
 import { ChatWindow, ChatAuthors } from "../utils/ChatWindow";
 import { missingRoomSnapshotMessages } from "../utils/RoomStallWatch";
@@ -377,6 +378,7 @@ export default class PrivateChat extends Screen {
     avatarButton.setAttribute('aria-label','Открыть профиль собеседника');avatarButton.onclick=()=>void this.openPeerProfile();
     const avatar=document.createElement('img');avatar.alt='';this.peerHeaderAvatar=avatar;
     avatarButton.appendChild(avatar);header.appendChild(avatarButton);this.showPeerAvatar(user);
+    paintChatIdentity(title, avatar, user[PacketDataKeys.USERNAME], user, "header");
 
     this.on('back', () => {
       /*
@@ -763,7 +765,9 @@ export default class PrivateChat extends Screen {
             const peer=result.data?.[PacketDataKeys.USER_PROFILE]?.[PacketDataKeys.PROFILE_USER_DATA];
             if(peer){
               this.showPeerStatus(peer[PacketDataKeys.IS_ONLINE]);
-              if(typeof peer[PacketDataKeys.USERNAME]==='string')this.peerHeaderName.textContent=peer[PacketDataKeys.USERNAME];
+              if(typeof peer[PacketDataKeys.USERNAME]==="string" && (String(peer[PacketDataKeys.PLAYER_OBJECT_ID] ?? "") === String(this.friendUserObjectId) || String(peer[PacketDataKeys.OBJECT_ID] ?? "") === String(this.friendUserObjectId))) {
+                paintChatIdentity(this.peerHeaderName, this.peerHeaderAvatar, peer[PacketDataKeys.USERNAME], peer, "header");
+              }
               this.showPeerAvatar(peer);
             }else this.showPeerStatus(null);
           }else if(result.kind!=='busy'&&result.kind!=='cancelled'){
@@ -2107,7 +2111,7 @@ div.className="bpc-row"+(isMe?" bpc-row-own":"");div.style.display="flex";
         //   getTexture(`vip/0M.png`).then(e => img.src = e);
         //   nick.appendChild(img);
         // }
-        createElement('span', { css: { marginLeft: '2px' }, text: user[PacketDataKeys.VIP] ? username + ` ${user[PacketDataKeys.VIP]}` : username, appendTo: nick });
+        paintChatIdentity(nick, avatar, username, (isMe || (playerObjectId && playerObjectId === user?.[PacketDataKeys.PLAYER_OBJECT_ID])) ? user : null, "private");
         if(App.settings.data.hideUsername && username == App.user.username) nick.style.filter = 'blur(5px)';
         nick.className="bpc-nick";
         keepChatInputFocus(nick, this.input);

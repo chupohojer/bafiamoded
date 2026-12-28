@@ -7,33 +7,8 @@ import Shop from "./Shop";
 import Screen from "./Screen";
 import lottie from "lottie-web";
 
-import arrows0 from "../assets/username_animations/arrows_0.json";
-import arrows1 from "../assets/username_animations/arrows_1.json";
-import arrows2 from "../assets/username_animations/arrows_2.json";
-import arrows3 from "../assets/username_animations/arrows_3.json";
-import gradient0 from "../assets/username_animations/gradient_0.json";
-import gradient1 from "../assets/username_animations/gradient_1.json";
-import gradient2 from "../assets/username_animations/gradient_2.json";
-import rings0 from "../assets/username_animations/rings_0.json";
-import starsPopStyle0 from "../assets/username_animations/stars_pop_style_0.json";
-import dots0 from "../assets/username_animations/dots_0.json";
-import dots1 from "../assets/username_animations/dots_1.json";
-import skyBirds0 from "../assets/username_animations/sky_birds_0.json";
+import { getUsernameAnimationAsset, usernameLottieInput, USERNAME_ANIMATION_ASPECT } from "../utils/Decorations";
 
-const usernameAnimations: Record<string, any> = {
-  "arrows_0.json": arrows0,
-  "arrows_1.json": arrows1,
-  "arrows_2.json": arrows2,
-  "arrows_3.json": arrows3,
-  "gradient_0.json": gradient0,
-  "gradient_1.json": gradient1,
-  "gradient_2.json": gradient2,
-  "rings_0.json": rings0,
-  "stars_pop_style_0.json": starsPopStyle0,
-  "dots_0.json": dots0,
-  "dots_1.json": dots1,
-  "sky_birds_0.json": skyBirds0
-};
 
 function androidColorToCss(color?: string) {
   if(!color) return "";
@@ -92,9 +67,9 @@ function renderTintedLottie(
     loop: true,
     autoplay: true,
     rendererSettings: {
-      preserveAspectRatio: "none"
+      preserveAspectRatio: USERNAME_ANIMATION_ASPECT
     },
-    animationData: JSON.parse(JSON.stringify(animationData))
+    ...usernameLottieInput(animationData)
   });
 
   trackDecoration(container, animation);
@@ -370,7 +345,8 @@ function vipAvailableIconOptions(
       The VIP emoji catalogue has many, so this
       safely distinguishes the icon map.
     */
-    return entries.length >= 5
+    // A named icon map needs no size heuristic. Keep it for legacy discovery.
+    return value === item?.itmaps?.["1"] || entries.length >= 5
       ? entries
       : [];
   };
@@ -632,10 +608,66 @@ export default class Backpack extends Screen {
       App.screen = new Dashboard();
     });
 
-    this.load();
+    this.element.addEventListener("click", event => {
+      if(this.pending && !back.contains(event.target as Node)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+    }, true);
+    void this.load();
+  }
+
+  private pending = false;
+
+  reconnect() { void this.load(); }
+
+  private clearInventory() {
+    this.pending = false;
+    this.removeInterval("expires");
+    this.element.replaceChildren(this.element.querySelector(".header")!);
+  }
+
+  private unavailable(message: string) {
+    this.network.abort();
+    this.clearInventory();
+    // Retry only the read. The previous command may already have succeeded.
+    this.networkError(message, () => void this.load());
+  }
+
+  private async change(card: HTMLElement, type: string, request: any, reply: string) {
+    const socket = this.loadSocket;
+    if(this.pending || !this.element.contains(card) || this.lifecycleClosed || App.screen !== this) return;
+    const id = (request.bia ?? request.birm ?? request.bied).bio;
+    if(!socket || !this.currentLoad(socket) || !this.validId(id) || !App.server.send(type, request)) {
+      this.unavailable("Не удалось отправить запрос. Обновите рюкзак.");
+      return;
+    }
+    this.pending = true;
+    // Android returns the consumed item's ID for activation and the removed
+    // item's ID for removal. Editing returns the changed active item.
+    const ack = await this.readPacket(reply, 12000, packet => {
+      const key = type === "bda" ? "bdrmd" : type === "bia" ? "birmd" : reply;
+      const echoed = type === "baied" ? packet[reply]?.aio : packet[key];
+      return this.validId(echoed) && String(echoed) === String(id);
+    });
+    if(this.lifecycleClosed || App.screen !== this || this.loadSocket !== socket) return;
+    if(!ack || !this.currentLoad(socket)) {
+      this.unavailable("Нет подтверждения. Обновите рюкзак перед следующим действием.");
+      return;
+    }
+    this.loadSocket = undefined;
+    void this.load();
+  }
+
+  private validId(id: unknown) {
+    return (typeof id === "string" && id.trim() !== "") ||
+      (typeof id === "number" && Number.isFinite(id));
   }
 
   async load(){
+    if(!this.beginLoad()) return;
+    const socket = App.server.webSocket;
+    this.clearInventory();
     const content = document.createElement("div");
 
     content.style.flex = "1";
@@ -655,15 +687,39 @@ export default class Backpack extends Screen {
     content.appendChild(loading);
 
     try {
-      App.server.send("bpg", {
+      if(!App.server.send("bpg", {
         [PacketDataKeys.USER_OBJECT_ID]: App.user.objectId,
         [PacketDataKeys.TOKEN]: App.user.token
+      })) throw new Error("Нет соединения");
+
+      const packet = await this.readPacket("bpg", 12000, ({bp}) => {
+        const lists = ["bds", "bads", "bits", "baits"];
+        return bp && typeof bp === "object" && !Array.isArray(bp) &&
+          (bp.bps == null || (Number.isSafeInteger(Number(bp.bps)) && Number(bp.bps) >= 0)) &&
+          (bp.bps != null || lists.some(k => Array.isArray(bp[k]))) &&
+          lists.every(k => bp[k] == null || Array.isArray(bp[k]));
       });
-
-      const packet =
-        await App.server.requirePacket("bpg");
-
-      const data = packet.bp ?? {};
+      if(this.lifecycleClosed || App.screen !== this || this.loadSocket !== socket) return;
+      if(!packet || !this.currentLoad(socket)) throw new Error("Нет данных рюкзака");
+      const data = packet.bp;
+      const received = Date.now();
+      const timers = new Map<HTMLElement, number>();
+      const addExpiry = (status: HTMLElement, seconds: number) => {
+        timers.set(status, received + (Number.isFinite(seconds) ? seconds : 0) * 1000);
+      };
+      const refreshExpiry = () => {
+        const now = Date.now();
+        for(const [status, end] of timers) {
+          const left = Math.ceil((end - now) / 1000);
+          const label = left > 0 ? formatBackpackDuration(left) : "⊘ Неактивно";
+          if(status.textContent !== label) status.textContent = label;
+          if(left <= 0) {
+            status.style.color = "#a50000";
+            timers.delete(status);
+          }
+        }
+        if(!timers.size) this.removeInterval("expires");
+      };
 
       const storedDecorations =
         Array.isArray(data.bds)
@@ -693,13 +749,9 @@ export default class Backpack extends Screen {
           ? data.baits
           : [];
 
-      console.log(
-        "BACKPACK GENERIC ITEMS:",
-        {
-          bits: storedItems,
-          baits: activeItems
-        }
-      );
+      // Keep unknown slots in the capacity count, but never bind commands to broken rows.
+      const decorationRow = (item: any) => item && (typeof item.dt === "number" || typeof item.dt === "string") &&
+        String(item.dt).trim() !== "" && Number.isInteger(Number(item.dt));
 
       const backpackSize =
         Number(data.bps) || 0;
@@ -793,11 +845,15 @@ export default class Backpack extends Screen {
           const filename =
             String(parameters?.["2"] ?? "");
 
-          renderTintedLottie(
+          const player = renderTintedLottie(
             layer,
-            usernameAnimations[filename],
+            getUsernameAnimationAsset(filename),
             color
           );
+          const speed = Number(parameters?.["3"] ?? 100) / 100;
+          const alpha = Number(parameters?.["0"] ?? 100) / 100;
+          if(Number.isFinite(speed)) player?.setSpeed(speed);
+          if(Number.isFinite(alpha)) layer.style.opacity = String(alpha);
 
           return;
         }
@@ -934,12 +990,8 @@ export default class Backpack extends Screen {
           createTrashButton();
 
         trash.onclick = () => {
-          const objectId =
-            String(
-              isActive
-                ? item.aio ?? ""
-                : item.bio ?? ""
-            );
+          const rawId = isActive ? item.aio : item.bio;
+          const objectId = this.validId(rawId) ? String(rawId) : "";
 
           if(!objectId) {
             openBackpackModal(
@@ -1058,98 +1110,7 @@ export default class Backpack extends Screen {
                     ? "badrmd"
                     : "bdrmd";
 
-                /*
-                  Точный Android-протокол из JADX:
-
-                  available decoration:
-                    ty = "bdrm"
-                    birm = { bio: objectId }
-
-                  activated decoration:
-                    ty = "badrm"
-                    birm = { bio: objectId }
-                */
-                const request = {
-                  birm: {
-                    bio: objectId
-                  }
-                };
-
-                console.log(
-                  "BACKPACK DECORATION REMOVE REQUEST:",
-                  {
-                    ty: requestType,
-                    ...request
-                  }
-                );
-
-                try {
-                  App.server.send(
-                    requestType,
-                    request
-                  );
-
-                  const response =
-                    await App.server.requirePacket(
-                      responseType
-                    );
-
-                  console.log(
-                    "BACKPACK DECORATION REMOVE RESPONSE:",
-                    response
-                  );
-
-                  close();
-
-                  /*
-                    После ответа перечитываем bpg,
-                    чтобы состояние снова пришло
-                    полностью с сервера.
-                  */
-                  App.screen = new Backpack();
-
-                } catch(error) {
-                  remove.disabled = false;
-                  remove.textContent = "Удалить";
-
-                  close();
-
-                  openBackpackModal(
-                    this.element,
-                    "ОШИБКА",
-                    (body2, close2) => {
-                      const info =
-                        document.createElement("div");
-
-                      info.textContent =
-                        `Не удалось удалить предмет: ${error}`;
-
-                      info.style.fontSize = "17px";
-                      info.style.textAlign = "center";
-                      info.style.lineHeight = "1.35";
-
-                      body2.appendChild(info);
-
-                      const ok =
-                        document.createElement("button");
-
-                      ok.textContent = "Понятно";
-                      ok.style.width = "100%";
-                      ok.style.height = "46px";
-                      ok.style.marginTop = "16px";
-                      ok.style.border = "1px solid #555";
-                      ok.style.borderRadius = "9px";
-                      ok.classList.add("bfa-primary");
-                      ok.style.background = "#d93d47";
-                      ok.style.color = "white";
-                      ok.style.fontSize = "17px";
-
-                      ok.onclick = close2;
-
-                      body2.appendChild(ok);
-                    }
-                  );
-                }
+                await this.change(card, requestType, {birm: {bio: objectId}}, responseType);
               };
             }
           );
@@ -1182,20 +1143,8 @@ export default class Backpack extends Screen {
           const status =
             document.createElement("div");
 
-          if(Number(item.iea) > 0) {
-            status.textContent =
-              formatBackpackDuration(
-                Number(item.iea)
-              );
-
-            status.style.color = "#333";
-          } else {
-            status.textContent =
-              "⊘ Неактивно";
-
-            status.style.color =
-              "#a50000";
-          }
+          status.style.color = "#333";
+          addExpiry(status, Number(item.iea));
 
           status.style.fontSize = "16px";
           status.style.marginTop = "5px";
@@ -1235,7 +1184,7 @@ export default class Backpack extends Screen {
 
         const apply =
           document.createElement("button");
-
+        apply.disabled = !this.validId(item.bio);
         apply.textContent = "Применить";
         apply.style.height = "36px";
         apply.style.padding = "0 10px";
@@ -1315,92 +1264,7 @@ export default class Backpack extends Screen {
                 apply.disabled = true;
                 apply.textContent = "Применяем...";
 
-                try {
-                  /*
-                    Точный Android-протокол из JADX:
-
-                    ty  = "bda"
-                    bia = { bio: <BackpackDecoration objectId> }
-
-                    success response:
-                    ty = "bdad"
-                  */
-                  const request = {
-                    bia: {
-                      bio: item.bio
-                    }
-                  };
-
-                  console.log(
-                    "BACKPACK DECORATION ACTIVATE REQUEST:",
-                    {
-                      ty: "bda",
-                      ...request
-                    }
-                  );
-
-                  App.server.send(
-                    "bda",
-                    request
-                  );
-
-                  const response =
-                    await App.server.requirePacket(
-                      "bdad"
-                    );
-
-                  console.log(
-                    "BACKPACK DECORATION ACTIVATE RESPONSE:",
-                    response
-                  );
-
-                  /*
-                    Сервер сам возвращает новое состояние
-                    activated decoration. После ответа просто
-                    перечитываем bpg через новый Backpack.
-                  */
-                  App.screen = new Backpack();
-
-                } catch(error) {
-                  apply.disabled = false;
-                  apply.textContent = "Применить";
-
-                  openBackpackModal(
-                    this.element,
-                    "ОШИБКА",
-                    (body2, close2) => {
-                      const info =
-                        document.createElement("div");
-
-                      info.textContent =
-                        `Не удалось применить предмет: ${error}`;
-
-                      info.style.fontSize = "17px";
-                      info.style.textAlign = "center";
-                      info.style.lineHeight = "1.35";
-
-                      body2.appendChild(info);
-
-                      const ok =
-                        document.createElement("button");
-
-                      ok.textContent = "Понятно";
-                      ok.style.width = "100%";
-                      ok.style.height = "46px";
-                      ok.style.marginTop = "16px";
-                      ok.style.border = "1px solid #555";
-                      ok.style.borderRadius = "9px";
-                      ok.classList.add("bfa-primary");
-                      ok.style.background = "#d93d47";
-                      ok.style.color = "white";
-                      ok.style.fontSize = "17px";
-
-                      ok.onclick = close2;
-
-                      body2.appendChild(ok);
-                    }
-                  );
-                }
+                await this.change(card, "bda", {bia: {bio: item.bio}}, "bdad");
               };
 
               actions.appendChild(yes);
@@ -1420,23 +1284,16 @@ export default class Backpack extends Screen {
           return item;
         }
 
-        return String(
-          item?.bio ??
-          item?.objectId ??
-          ""
-        );
+        const id = item?.bio ?? item?.objectId;
+        return this.validId(id) ? String(id) : "";
       };
 
 
       const getActiveItemObjectId = (
         item: any
       ) => {
-        return String(
-          item?.aio ??
-          item?.bio ??
-          item?.objectId ??
-          ""
-        );
+        const id = item?.aio ?? item?.bio ?? item?.objectId;
+        return this.validId(id) ? String(id) : "";
       };
 
 
@@ -1642,32 +1499,7 @@ export default class Backpack extends Screen {
                     ? "bairmd"
                     : "birmd";
 
-                try {
-                  App.server.send(
-                    requestType,
-                    {
-                      birm: {
-                        bio: objectId
-                      }
-                    }
-                  );
-
-                  await App.server.requirePacket(
-                    responseType
-                  );
-
-                  close();
-                  App.screen = new Backpack();
-
-                } catch(error) {
-                  remove.disabled = false;
-                  remove.textContent = "Удалить";
-                  close();
-
-                  showItemError(
-                    `Не удалось удалить VIP-предмет: ${error}`
-                  );
-                }
+                await this.change(card, requestType, {birm: {bio: objectId}}, responseType);
               };
             }
           );
@@ -1784,43 +1616,8 @@ export default class Backpack extends Screen {
           visibilityButton.appendChild(eyeArrow);
 
 
-          const editVipParameter = async(
-            parameter: "0" | "1",
-            value: number
-          ) => {
-            if(!objectId) {
-              showItemError(
-                "У активного VIP нет objectId."
-              );
-              return false;
-            }
-
-            try {
-              App.server.send(
-                "baied",
-                {
-                  bied: {
-                    bio: objectId,
-                    itmps: {
-                      [parameter]: value
-                    }
-                  }
-                }
-              );
-
-              await App.server.requirePacket(
-                "baiedd"
-              );
-
-              return true;
-
-            } catch(error) {
-              showItemError(
-                `Не удалось изменить VIP: ${error}`
-              );
-              return false;
-            }
-          };
+          const editVipParameter = (parameter: "0" | "1", value: number) =>
+            this.change(card, "baied", {bied: {bio: objectId, itmps: {[parameter]: value}}}, "baiedd");
 
 
           iconButton.onclick = () => {
@@ -1893,19 +1690,7 @@ export default class Backpack extends Screen {
                     option.onclick = async() => {
                       option.disabled = true;
 
-                      const ok =
-                        await editVipParameter(
-                          "1",
-                          value
-                        );
-
-                      if(!ok) {
-                        option.disabled = false;
-                        return;
-                      }
-
-                      close();
-                      App.screen = new Backpack();
+                      await editVipParameter("1", value);
                     };
                   }
                 );
@@ -1977,19 +1762,7 @@ export default class Backpack extends Screen {
                   option.onclick = async() => {
                     option.disabled = true;
 
-                    const ok =
-                      await editVipParameter(
-                        "0",
-                        value
-                      );
-
-                    if(!ok) {
-                      option.disabled = false;
-                      return;
-                    }
-
-                    close();
-                    App.screen = new Backpack();
+                    await editVipParameter("0", value);
                   };
 
                   return option;
@@ -2037,17 +1810,10 @@ export default class Backpack extends Screen {
               0
             ) || 0;
 
-          status.textContent =
-            expireAfter > 0
-              ? formatBackpackDuration(expireAfter)
-              : "⊘ Неактивно";
-
+          addExpiry(status, expireAfter);
           status.style.fontSize = "16px";
           status.style.marginTop = "auto";
-          status.style.color =
-            expireAfter > 0
-              ? "#333"
-              : "#a50000";
+          status.style.color = "#333";
           status.style.whiteSpace = "nowrap";
 
           card.appendChild(status);
@@ -2201,37 +1967,7 @@ export default class Backpack extends Screen {
                 apply.disabled = true;
                 apply.textContent = "Применяем...";
 
-                try {
-                  /*
-                    Exact Android sender:
-                      ty = "bia"
-                      bia = { bio: itemObjectId }
-                    response:
-                      ty = "biad"
-                  */
-                  App.server.send(
-                    "bia",
-                    {
-                      bia: {
-                        bio: objectId
-                      }
-                    }
-                  );
-
-                  await App.server.requirePacket(
-                    "biad"
-                  );
-
-                  App.screen = new Backpack();
-
-                } catch(error) {
-                  apply.disabled = false;
-                  apply.textContent = "Применить";
-
-                  showItemError(
-                    `Не удалось активировать VIP: ${error}`
-                  );
-                }
+                await this.change(card, "bia", {bia: {bio: objectId}}, "biad");
               };
             }
           );
@@ -2247,6 +1983,7 @@ export default class Backpack extends Screen {
       */
       activeItems.forEach(
         (item: any) => {
+          if(!item || (typeof item !== "string" && typeof item !== "object") || Array.isArray(item)) return;
           if(getGenericItemType(item) !== 0) {
             return;
           }
@@ -2263,6 +2000,7 @@ export default class Backpack extends Screen {
 
       activeDecorations.forEach(
         (item: any) => {
+          if(!decorationRow(item)) return;
           activeGrid.appendChild(
             createDecorationCard(
               item,
@@ -2356,6 +2094,7 @@ export default class Backpack extends Screen {
       */
       storedItems.forEach(
         (item: any) => {
+          if(!item || (typeof item !== "string" && typeof item !== "object") || Array.isArray(item)) return;
           if(getGenericItemType(item) !== 0) {
             console.warn(
               "Unknown backpack item type:",
@@ -2376,6 +2115,7 @@ export default class Backpack extends Screen {
 
       storedDecorations.forEach(
         (item: any) => {
+          if(!decorationRow(item)) return;
           inventoryGrid.appendChild(
             createDecorationCard(
               item,
@@ -2735,21 +2475,16 @@ export default class Backpack extends Screen {
         );
       };
 
+      refreshExpiry();
+      if(timers.size) {
+        this.setInterval("expires", refreshExpiry, 1000);
+        const signal = this.network.signal;
+        document.addEventListener("visibilitychange", refreshExpiry, {signal});
+        window.addEventListener("pageshow", refreshExpiry, {signal});
+      }
     } catch(error) {
-      content.innerHTML = "";
-
-      const errorText =
-        document.createElement("div");
-
-      errorText.textContent =
-        `Ошибка загрузки рюкзака: ${error}`;
-
-      errorText.style.padding = "14px";
-      errorText.style.background =
-        "rgba(0,0,0,0.65)";
-      errorText.style.borderRadius = "10px";
-
-      content.appendChild(errorText);
+      if(!this.lifecycleClosed && this.loadSocket === socket)
+        this.unavailable("Не удалось загрузить рюкзак. Проверьте соединение.");
     }
   }
 }

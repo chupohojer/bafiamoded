@@ -8,7 +8,7 @@ import MessageBox from '../dialog/MessageBox';
 import ProfileInfo from '../dialog/ProfileInfo';
 import RoomPlayers from '../dialog/RoomPlayers';
 import { getAvatarImg, getDefaultAvatar, getTexture } from '../utils/Resources';
-import { renderUsernameDecorations } from '../utils/Decorations';
+import { applyPhotoBorder, renderUsernameDecorations } from '../utils/Decorations';
 import Dashboard from './Dashboard';
 import PrivateChat from './PrivateChat';
 import Room from './Room';
@@ -1373,6 +1373,7 @@ export default class Friends extends Screen {
           {}
         );
 
+      if (decorations?.[8]?.[1]) applyPhotoBorder(avatar, decorations, 3);
       const nameRow =
         document.createElement('div');
 

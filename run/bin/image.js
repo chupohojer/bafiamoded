@@ -21364,6 +21364,7 @@ function rememberFinishedHistory(room    ,app                                ,st
   function applyPhotoBorder(avatar, decorations, widthPx = 5) {
     const photoBorder = decorations?.["8"];
     avatar.style.boxSizing = "border-box";
+  avatar.toggleAttribute("data-bafia-photo-border", Boolean(photoBorder?.["1"]));
     if (photoBorder?.["1"]) {
       avatar.style.border = `${widthPx}px solid ${androidColorToCss(
         String(photoBorder["1"])
@@ -21416,6 +21417,22 @@ function rememberFinishedHistory(room    ,app                                ,st
       });
       if (!layer.isConnected) scheduleDecorationCheck();
   }
+// Only files verified in the official market catalogue. New assets are served
+// locally with the client and fetched by Lottie only when actually rendered.
+var additionalUsernameAnimations = new Set(["anime_0.json","anime_1.json","bats_0.json","bats_1.json","blots_0.json","blots_1.json","branches_0.json","branches_1.json","cats_0.json","cats_1.json","christmas_toys_0.json","christmas_toys_1.json","crosses_0.json","crosses_1.json","fireworks_0.json","fireworks_1.json","fish_0.json","fish_1.json","flame_0.json","flame_1.json","flashes_0.json","flashes_1.json","grass_0.json","grass_1.json","hearts_0.json","hearts_1.json","kawaii_kitty_0.json","kawaii_kitty_1.json","lightning_0.json","lightning_1.json","playing_cards_0.json","playing_cards_1.json","rain_0.json","rain_1.json","sea_waves_0.json","sea_waves_1.json","skulls_0.json","skulls_1.json","snowflakes_0.json","snowflakes_1.json","space_cat_0.json","space_cat_1.json","spiders_0.json","spiders_1.json","stars_0.json","stars_1.json","teddy_bears_0.json","teddy_bears_1.json","wind_0.json","wind_1.json"]);
+
+function getUsernameAnimationAsset(filename) {
+  if(typeof filename !== "string") return null;
+  if(Object.prototype.hasOwnProperty.call(usernameAnimations,filename)) return usernameAnimations[filename];
+  if(!additionalUsernameAnimations.has(filename)) return null;
+  return new URL("username_animations/"+filename,document.baseURI).href;
+}
+
+var USERNAME_ANIMATION_ASPECT = "xMidYMid slice";
+function usernameLottieInput(asset) {
+  return typeof asset === "string" ? {path:asset} : {animationData:JSON.parse(JSON.stringify(asset))};
+}
+
   function renderUsernameDecorations(wrapper, usernameElement, decorations, options = {}) {
     const usernameAnimation = decorations?.["0"];
     const usernameBackground = decorations?.["1"];
@@ -21469,7 +21486,7 @@ function rememberFinishedHistory(room    ,app                                ,st
     if (!filename) {
       return null;
     }
-    const animationData2 = usernameAnimations[filename];
+    const animationData2 = getUsernameAnimationAsset(filename);
     if (!animationData2) {
       console.warn(
         "Unknown username animation:",
@@ -21505,11 +21522,9 @@ function rememberFinishedHistory(room    ,app                                ,st
       loop: true,
       autoplay: true,
       rendererSettings: {
-        preserveAspectRatio: "none"
+        preserveAspectRatio: USERNAME_ANIMATION_ASPECT
       },
-      animationData: JSON.parse(
-        JSON.stringify(animationData2)
-      )
+      ...usernameLottieInput(animationData2)
     });
     const speed = Number(
       usernameAnimation?.["3"] ?? 100
@@ -22462,6 +22477,24 @@ prepareOrientationLayout() {
         }
 
         tableSocket;
+        cardRevision = 0;
+        confirmedViewer = "";
+        confirmViewer(snapshot, reset) {
+          if (reset) this.confirmedViewer = "";
+          const id = this.viewerPlayerId();
+          const roster = snapshot?.[PacketDataKeys_default.PLAYERS];
+          if (id && Array.isArray(roster) && roster.some(
+            (row) => row?.[PacketDataKeys_default.PLAYER_USER]?.[PacketDataKeys_default.PLAYER_OBJECT_ID] === id
+          )) this.confirmedViewer = id;
+        }
+        liveParticipant() {
+          const id = this.viewerPlayerId();
+          return !!id && id === this.confirmedViewer && !this.isHistory && this.status === 3 && this.me()?.playerObjectId === id && this.me()?.alive === true;
+        }
+        canAct() {
+          return this.liveParticipant() && !this.roomRecoveryApplying && this.tableReady();
+        }
+        surrenderButton;
         tableReady() {
             const socket = App_default.server.webSocket;
             return this.tableSocket === socket && this.currentLoad(socket) && App_default.server.canSend();
@@ -22586,6 +22619,7 @@ prepareOrientationLayout() {
             }
             else
                 void counters.then(applyCounters);
+          this.confirmViewer(snapshot, true);
             this.tableSocket = socket;
     this.knownMafiaRoles.clear();
     function preInit() {
@@ -22870,6 +22904,8 @@ prepareOrientationLayout() {
             } else if (data2[PacketDataKeys_default.TYPE] == PacketDataKeys_default.GAME_STATUS) {
               const priorStatus=this.status;
               this.status = data2[PacketDataKeys_default.GAME_STATUS][PacketDataKeys_default.STATUS];
+              const startPhase = data2[PacketDataKeys_default.GAME_STATUS][PacketDataKeys_default.DAYTIME];
+              if (this.status === 3 && priorStatus !== 3 && [0, 1, 2, 3].includes(startPhase)) this.gameDayTime = startPhase;
               if(this.status===3&&priorStatus!==3)resetFinishedHistory(this);
         if(this.status!==3)this.knownMafiaRoles.clear();
               this.timer = data2[PacketDataKeys_default.GAME_STATUS][PacketDataKeys_default.TIMER];
@@ -22888,12 +22924,15 @@ prepareOrientationLayout() {
  if (this.roomReconnectInProgress) return;
         this.clearNetworkError();
         const restoredChat = this.tableSocket !== App_default.server.webSocket;
+              this.confirmViewer(data2[PacketDataKeys_default.ROOM_STATISTICS], restoredChat);
         this.tableSocket = App_default.server.webSocket;
         this.roomRecoveryApplying=recoverySnapshot;
  try {
               if (data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.GAME_STATUS]) {
                 const previousStatus = this.status;
- if(recoverySnapshot&&typeof data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.GAME_STATUS][PacketDataKeys_default.DAYTIME]==="number")this.gameDayTime=data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.GAME_STATUS][PacketDataKeys_default.DAYTIME];
+                  const state = data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.GAME_STATUS];
+                  const phase = state[PacketDataKeys_default.DAYTIME];
+                  if ((recoverySnapshot || previousStatus !== 3 && state[PacketDataKeys_default.STATUS] === 3) && [0, 1, 2, 3].includes(phase)) this.gameDayTime = phase;
           this.status = data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.GAME_STATUS][PacketDataKeys_default.STATUS];
           if(this.status===3&&previousStatus!==3)resetFinishedHistory(this);
         if(this.status!==3)this.knownMafiaRoles.clear();
@@ -24016,6 +24055,7 @@ const startKeyboardOpenTransition = () => {
                   display: "none"
                 }
               });
+              this.localAffectedByRoles = [];
               this.affectedByRolesElem = createElement("div", {
                 css: {
                   width: "125px",
@@ -24092,7 +24132,7 @@ const startKeyboardOpenTransition = () => {
                   transition: "color 3s"
                 }
               });
-              giveUpButton = createElement("button", {
+              giveUpButton = this.surrenderButton = createElement("button", {
                 text: "\u0421\u0434\u0430\u0442\u044C\u0441\u044F",
                 css: {
                   marginTop: "-5px",
@@ -24101,12 +24141,14 @@ const startKeyboardOpenTransition = () => {
               });
               {
                 const role = this.me()?.role ?? 1;
-                if (this.players.length > 7 && this.me()?.alive && (playersStat[PacketDataKeys_default.MAFIA_ALIVE] == 1 && isMafia(role) || (playersStat[PacketDataKeys_default.CIVILIAN_ALIVE] == 1 && !isMafia(role) || playersStat[PacketDataKeys_default.MAFIA_ALIVE] == 1 && playersStat[PacketDataKeys_default.CIVILIAN_ALIVE] == 1))) {
+                if (this.players.length > 7 && this.liveParticipant() && (playersStat[PacketDataKeys_default.MAFIA_ALIVE] == 1 && isMafia(role) || (playersStat[PacketDataKeys_default.CIVILIAN_ALIVE] == 1 && !isMafia(role) || playersStat[PacketDataKeys_default.MAFIA_ALIVE] == 1 && playersStat[PacketDataKeys_default.CIVILIAN_ALIVE] == 1))) {
                   this.timerEl.style.marginTop = "0";
                   giveUpButton.style.display = "block";
                 }
               }
-              giveUpButton.onclick = () => {if(!this.isHistory && this.tableReady())App_default.server.send(PacketDataKeys_default.GIVE_UP, { [PacketDataKeys_default.ROOM_OBJECT_ID]: this.roomObjectId });};
+              giveUpButton.onclick = () => {
+                if (this.canAct() && this.gameInfoElem.contains(giveUpButton)) App_default.server.send(PacketDataKeys_default.GIVE_UP, { [PacketDataKeys_default.ROOM_OBJECT_ID]: this.roomObjectId });
+              };
               div2.appendChild(mafia);
               div2.appendChild(mir);
               div2.appendChild(this.timerEl);
@@ -24139,15 +24181,19 @@ const startKeyboardOpenTransition = () => {
               );
               wait(500).then(() => {
                 const role = this.me()?.role ?? 1;
-                if (this.players.length > 7 && this.me()?.alive && (data2[PacketDataKeys_default.MAFIA_ALIVE] == 1 && isMafia(role) || (data2[PacketDataKeys_default.CIVILIAN_ALIVE] == 1 && !isMafia(role) || data2[PacketDataKeys_default.MAFIA_ALIVE] == 1 && data2[PacketDataKeys_default.CIVILIAN_ALIVE] == 1))) {
+                if (this.players.length > 7 && this.liveParticipant() && (data2[PacketDataKeys_default.MAFIA_ALIVE] == 1 && isMafia(role) || (data2[PacketDataKeys_default.CIVILIAN_ALIVE] == 1 && !isMafia(role) || data2[PacketDataKeys_default.MAFIA_ALIVE] == 1 && data2[PacketDataKeys_default.CIVILIAN_ALIVE] == 1))) {
                   giveUpButton.style.display = "block";
                   this.timerEl.style.marginTop = "0";
                 }
               });
             } else if (data2[PacketDataKeys_default.TYPE] == PacketDataKeys_default.USER_DATA) {
-              for (const pl of data2[PacketDataKeys_default.PLAYERS_DATA]) {
-                const uo = pl[PacketDataKeys_default.PLAYER_OBJECT_ID];
-                if (pl[PacketDataKeys_default.AFFECTED_BY_ROLES]) this.playersData[uo].affectedByRoles = pl[PacketDataKeys_default.AFFECTED_BY_ROLES];
+              const rows = data2[PacketDataKeys_default.PLAYERS_DATA];
+              if (!Array.isArray(rows)) return;
+              for (const pl of rows) {
+                const uo = pl?.[PacketDataKeys_default.PLAYER_OBJECT_ID];
+                if (typeof uo !== "string" || !uo || !Object.prototype.hasOwnProperty.call(this.playersData, uo)) continue;
+                const effects = pl[PacketDataKeys_default.AFFECTED_BY_ROLES];
+                if (Array.isArray(effects) && effects.every(Number.isInteger)) this.playersData[uo].affectedByRoles = effects;
                 if (typeof pl[PacketDataKeys_default.ALIVE] == "boolean") this.playersData[uo].alive = pl[PacketDataKeys_default.ALIVE];
                 if (typeof pl[PacketDataKeys_default.IS_DAY_ACTION_USED] == "boolean") this.playersData[uo].isDayActionUsed = pl[PacketDataKeys_default.IS_DAY_ACTION_USED];
                 if (typeof pl[PacketDataKeys_default.IS_NIGHT_ACTION_ALTERNATIVE] == "boolean") this.playersData[uo].isNightActionAlternative = pl[PacketDataKeys_default.IS_NIGHT_ACTION_ALTERNATIVE];
@@ -24174,6 +24220,9 @@ const startKeyboardOpenTransition = () => {
           }
         }
         async changeDayTime(resetAutoAction=true) {
+          if (resetAutoAction) for (const uo in this.playersData) {
+            this.playersData[uo].didAutoClick = false;
+          }
     this.element.classList.toggle('brc-night',this.gameDayTime<2);
     for(const panel of [this.playersListElem,this.gameInfoElem,this.messagesElem]){
       panel.style.outline = '1px solid var(--brc-outline,#c3ad9f)';
@@ -24184,9 +24233,6 @@ const startKeyboardOpenTransition = () => {
             this.element.style.background = `url(${await getBackgroundImg("night3")}) 0% 0% / cover`;
           } else {
             this.element.style.background = `url(${await getBackgroundImg("day3")}) 0% 0% / cover`;
-          }
-          if(resetAutoAction)for (const uo in this.playersData) {
-            this.playersData[uo].didAutoClick = false;
           }
         }
 
@@ -24211,10 +24257,12 @@ const startKeyboardOpenTransition = () => {
           const self2 = this;
           const entries2 = Object.entries(this.playersData).sort(([, a], [, b]) => (a.index ?? 0) - (b.index ?? 0));
           this.gamePlayersListElem.innerHTML = "";
+          if (this.surrenderButton && !this.liveParticipant()) this.surrenderButton.style.display = "none";
+          const revision = ++this.cardRevision;
           this.rememberVisibleMafiaRoles(entries2);
     for (const [uo, pl] of entries2) {
       const displayRole=this.roleForCard(uo,pl);
-            if (this.isHistory?uo===this.viewerPlayerId():pl.username == App_default.user.username) {
+            if (uo === this.viewerPlayerId()) {
               if (this.status == 4 && this.deadImgElem && this.yourRoleElem) {
                 if (pl.alive == false) {
                   this.deadImgElem.style.top = this.yourRoleElem.clientHeight + 1 + "px";
@@ -24366,7 +24414,7 @@ const startKeyboardOpenTransition = () => {
             })());
             if (action == "" && this.gameDayTime == 3) action = "kill";
             if (this.gameDayTime == 1 && this.me()?.affectedByRoles?.includes(9) && !this.me()?.isNightActionUsed) isActionUsed = false;
-            if (!this.isHistory&&action != "" && this.status == 3 && !isActionUsed && this.me()?.alive && this.playersData[uo].alive) {
+            if (!this.isHistory && action != "" && this.liveParticipant() && !isActionUsed && this.playersData[uo].alive) {
               const actionImg = document.createElement("img");
               getTexture(`roles/${action}.png`).then((e) => actionImg.src = e);
               actionImg.width = isMobile() ? 58 : 50;
@@ -24378,8 +24426,9 @@ const startKeyboardOpenTransition = () => {
               actionImg.style.animationDelay = ".3s";
               actionImg.onmousedown = (e) => e.preventDefault();
               actionImg.oncontextmenu = contextMenuCallback;
+              const actor = this.viewerPlayerId(), phase = this.gameDayTime;
               actionImg.onclick = roleImg.onclick = () => {
-          if (this.roomRecoveryApplying || !this.tableReady()) return;
+                if (!this.canAct() || actor !== this.viewerPlayerId() || phase !== this.gameDayTime || !this.playersData[uo]?.alive || revision !== this.cardRevision) return;
                 App_default.server.send(PacketDataKeys_default.ROLE_ACTION, {
                   [PacketDataKeys_default.PLAYER_OBJECT_ID]: uo,
                   [PacketDataKeys_default.ROOM_OBJECT_ID]: this.roomObjectId,
@@ -24391,6 +24440,7 @@ const startKeyboardOpenTransition = () => {
               if (this.tableReady() && !this.roomRecoveryApplying && this.playersData[uo].autoClick && !this.playersData[uo].didAutoClick) {
                 this.playersData[uo].didAutoClick = true;
                 actionImg.click();
+                if (revision !== this.cardRevision) return;
               }
             } else {
               keepChatInputFocus(roleImg, this.input);
@@ -24641,8 +24691,8 @@ const startKeyboardOpenTransition = () => {
                   */
                   backgroundPadding: '2px 6px',
             animationPadding: isMobile() ? '2px 12px' : '3px 14px',
-            animationMinHeight: isMobile() ? '22px' : '24px',
-            animationMinWidth: '100px',
+            animationMinHeight: isMobile() ? '24px' : '26px',
+            animationMinWidth: 'min(125px, 100%)',
             borderRadius: '6px'
                 }
               );
@@ -25294,7 +25344,7 @@ const startKeyboardOpenTransition = () => {
             return;
           }
           const myRole = this.me()?.role;
-          if (typeof myRole !== "number") {
+          if (typeof myRole !== "number" || !Number.isInteger(myRole) || myRole < 1 || myRole > 11 || this.confirmedViewer !== this.viewerPlayerId()) {
             return;
           }
           const myTeamIsMafia = isMafia(myRole);
@@ -25486,8 +25536,8 @@ const startKeyboardOpenTransition = () => {
                 */
                 backgroundPadding: '2px 6px',
             animationPadding: isMobile() ? '2px 12px' : '3px 14px',
-            animationMinHeight: isMobile() ? '22px' : '24px',
-            animationMinWidth: 'min(100px, 100%)',
+            animationMinHeight: isMobile() ? '24px' : '26px',
+            animationMinWidth: 'min(125px, 100%)',
             borderRadius: '6px'
               }
             );
@@ -25500,7 +25550,7 @@ const startKeyboardOpenTransition = () => {
               vip.textContent = vipVariant === "1" ? "\u{1F451}" : vipVariant;
               vip.style.flexShrink = "0";
               nameRow.appendChild(vip);
-        if(nickWrap.style.minWidth)nickWrap.style.minWidth='max(0px, min(100px, calc(100% - 24px)))';
+        if(nickWrap.style.minWidth)nickWrap.style.minWidth='max(0px, min(125px, calc(100% - 32px)))';
             }
             keepChatInputFocus(nameRow, this.input);
             nameRow.onclick = () => this.addNickToInput(username);
@@ -28681,6 +28731,7 @@ const rowCache = new Map();
             info.style.textAlign = "left";
             row.appendChild(info);
             const decorations = user?.[PacketDataKeys_default.DECORATIONS] ?? user?.dcrs ?? f?.[PacketDataKeys_default.DECORATIONS] ?? f?.dcrs ?? {};
+            if (decorations?.[8]?.[1]) applyPhotoBorder(avatar, decorations, 3);
             const nameRow = document.createElement("div");
             nameRow.style.display = "flex";
             nameRow.style.alignItems = "center";
@@ -28919,6 +28970,77 @@ const rowCache = new Map();
     }
   });
 
+  // game/src/utils/ChatCosmetics.ts
+const headerKeys = /* @__PURE__ */ new WeakMap();
+function paintChatIdentity(host, avatar, username, user, context) {
+  const d = context === "private" ? void 0 : user?.dcrs;
+  const variant = String(user?.v ?? "").trim();
+  const badge = variant && !["0", "null", "undefined"].includes(variant) ? variant === "1" ? "\u{1F451}" : variant : "";
+  if (context === "header") {
+    const key = JSON.stringify([username, badge, d]);
+    if (headerKeys.get(host) === key && host.firstElementChild) return;
+    headerKeys.set(host, key);
+  }
+  const label = document.createElement("span");
+  label.textContent = username;
+  host.replaceChildren();
+  if (context === "header") {
+    avatar.style.removeProperty("border");
+    avatar.removeAttribute("data-bafia-photo-border");
+  }
+  if (typeof d?.[8]?.[1] === "string") applyPhotoBorder(avatar, d, context === "header" ? 3 : 2);
+  const decorated = [0, 1, 2, 3].some((k) => d?.[k]?.[k === 0 ? 2 : 1]);
+  if (decorated) {
+    const wrap = document.createElement("span");
+    wrap.append(label);
+    const compact = context !== "header";
+    const player = renderUsernameDecorations(wrap, label, d, {
+      animationMinHeight: "0px",
+      animationMinWidth: "100px",
+      animationPadding: compact ? "2px 12px" : "4px 16px",
+      backgroundPadding: compact ? "2px 6px" : "4px 8px",
+      borderRadius: "6px"
+    });
+    if (player && !d[1]?.[1]) wrap.style.background = "#ccc6";
+    if (!player && !d[1]?.[1] && !d[3]?.[1]) label.style.color = "inherit";
+    const row = document.createElement("span");
+    row.style.cssText = "display:inline-flex;align-items:center;max-width:100%;vertical-align:middle";
+    wrap.style.flex = "1 1 auto";
+    wrap.style.minWidth = "0";
+    row.append(wrap);
+    if (player) {
+      row.style.minWidth = badge ? "calc(104px + 1.2em)" : "100px";
+      if (typeof IntersectionObserver !== "undefined") {
+        let visible = false;
+        const sync = () => {
+          if (!wrap.isConnected) return;
+          if (visible) player.play();
+          else player.pause();
+        };
+        player.addEventListener("DOMLoaded", sync);
+        const watch = new IntersectionObserver((entries) => {
+          visible = entries[entries.length - 1]?.isIntersecting ?? false;
+          sync();
+        });
+        watch.observe(wrap);
+        player.addEventListener("destroy", () => watch.disconnect());
+      }
+    }
+    Object.assign(label.style, { minWidth: "0", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" });
+    host.replaceChildren(row);
+    if (badge) {
+      const icon = document.createElement("span");
+      icon.textContent = badge;
+      icon.style.cssText = "margin-left:4px;flex:none;width:1.2em";
+      row.append(icon);
+    }
+  } else {
+    if (context !== "header") label.style.marginLeft = "2px";
+    label.textContent = username + (badge ? " " + badge : "");
+    host.append(label);
+  }
+}
+
   // game/src/screen/PrivateChat.ts
   var PrivateChat_exports = {};
   __export(PrivateChat_exports, {
@@ -29061,6 +29183,7 @@ const rowCache = new Map();
     avatarButton.setAttribute('aria-label','Открыть профиль собеседника');avatarButton.onclick=()=>void this.openPeerProfile();
     const avatar=document.createElement('img');avatar.alt='';this.peerHeaderAvatar=avatar;
     avatarButton.appendChild(avatar);header.appendChild(avatarButton);this.showPeerAvatar(user);
+    paintChatIdentity(title, avatar, user[PacketDataKeys_default.USERNAME], user, "header");
           this.on("back", () => {
             this.input?.blur();
             this.keyboardCleanup?.();
@@ -29469,7 +29592,9 @@ notificationReadBefore = 0;
             const peer=result.data?.[PacketDataKeys_default.USER_PROFILE]?.[PacketDataKeys_default.PROFILE_USER_DATA];
             if(peer){
               this.showPeerStatus(peer[PacketDataKeys_default.IS_ONLINE]);
-              if(typeof peer[PacketDataKeys_default.USERNAME]==='string')this.peerHeaderName.textContent=peer[PacketDataKeys_default.USERNAME];
+              if(typeof peer[PacketDataKeys_default.USERNAME]==="string" && (String(peer[PacketDataKeys_default.PLAYER_OBJECT_ID] ?? "") === String(this.friendUserObjectId) || String(peer[PacketDataKeys_default.OBJECT_ID] ?? "") === String(this.friendUserObjectId))) {
+                paintChatIdentity(this.peerHeaderName, this.peerHeaderAvatar, peer[PacketDataKeys_default.USERNAME], peer, "header");
+              }
               this.showPeerAvatar(peer);
             }else this.showPeerStatus(null);
           }else if(result.kind!=='busy'&&result.kind!=='cancelled'){
@@ -30310,7 +30435,7 @@ div2.className="bpc-row"+(isMe?" bpc-row-own":"");div2.style.display="flex";
               avatar.onmousedown = (e) => e.preventDefault();
               avatar.onclick = () => ProfileInfo(playerObjectId);
               const nick = document.createElement("span");
-              createElement("span", { css: { marginLeft: "2px" }, text: user[PacketDataKeys_default.VIP] ? username + ` ${user[PacketDataKeys_default.VIP]}` : username, appendTo: nick });
+              paintChatIdentity(nick, avatar, username, (isMe || (playerObjectId && playerObjectId === user?.[PacketDataKeys_default.PLAYER_OBJECT_ID])) ? user : null, "private");
               if (App_default.settings.data.hideUsername && username == App_default.user.username) nick.style.filter = "blur(5px)";
               nick.className="bpc-nick";
               keepChatInputFocus(nick, this.input);
@@ -33798,8 +33923,8 @@ function bannerClamp(value, min, max, fallback) {
   return typeof value==='number' && Number.isFinite(value) ? Math.min(max,Math.max(min,value)) : fallback;
 }
 
-function bannerConfig(data = '', x = 50, y = 50, zoom = 1, allProfiles = false) {
-  return {data:validBanner(data)?data:'',x:bannerClamp(x,0,100,50),y:bannerClamp(y,0,100,50),zoom:bannerClamp(zoom,1,3,1),allProfiles:validBanner(data)&&allProfiles===true};
+function bannerConfig(data = '', x = 50, y = 50, zoom = 1, allProfiles = false, darkness = 12) {
+  return {data:validBanner(data)?data:'',x:bannerClamp(x,0,100,50),y:bannerClamp(y,0,100,50),zoom:bannerClamp(zoom,1,3,1),allProfiles:validBanner(data)&&allProfiles===true,darkness:bannerClamp(darkness,0,80,12)};
 }
 
 function readLocalBanner(id) {
@@ -33809,15 +33934,15 @@ function readLocalBanner(id) {
     if(validBanner(saved))return bannerConfig(saved);
     if(!saved || saved.length>BANNER_MAX_DATA+256)return bannerConfig();
     const cfg=JSON.parse(saved);
-    return cfg && validBanner(cfg.data)?bannerConfig(cfg.data,cfg.x,cfg.y,cfg.zoom,cfg.allProfiles===true):bannerConfig();
+    return cfg && validBanner(cfg.data)?bannerConfig(cfg.data,cfg.x,cfg.y,cfg.zoom,cfg.allProfiles===true,cfg.darkness):bannerConfig();
   }catch{return bannerConfig();}
 }
 
 function sameBanner(a,b) {
-  return a.data===b.data && a.x===b.x && a.y===b.y && a.zoom===b.zoom && a.allProfiles===b.allProfiles;
+  return a.data===b.data && a.x===b.x && a.y===b.y && a.zoom===b.zoom && a.allProfiles===b.allProfiles && a.darkness===b.darkness;
 }
 
-function paintLocalBanner(target,cfg) {
+function paintLocalBanner(target,cfg,profile=target.classList.contains('bf-identity')) {
   let layer=target.querySelector('.bfb-image-layer');
   if(!validBanner(cfg.data)){
     target.classList.remove('bfb-custom');layer?.remove();
@@ -33834,6 +33959,11 @@ function paintLocalBanner(target,cfg) {
   }
   const image=layer.firstElementChild;
   if(image.getAttribute('src')!==cfg.data)image.src=cfg.data;
+  const shade=layer.lastElementChild;
+  if(shade instanceof HTMLElement){
+    const base='rgba(23,14,23,'+(cfg.darkness/100)+')';
+    shade.style.background='linear-gradient(0deg,rgba(23,14,23,.94) 0%,rgba(23,14,23,.86) '+(profile?22:28)+'%,'+base+' '+(profile?33:42)+'%,'+base+' 100%)';
+  }
   const pos=cfg.x+'% '+cfg.y+'%';
   image.style.objectPosition=pos;image.style.transformOrigin=pos;image.style.transform='scale('+cfg.zoom+')';
   return image;
@@ -33933,6 +34063,12 @@ function bannerCopyVisual(source) {
   return copy;
 }
 
+function profileWalletIcon(index) {
+  const icon=document.createElement('span');icon.setAttribute('aria-hidden','true');
+  icon.innerHTML=["<svg width=\"28\" height=\"28\" viewBox=\"0 0 24 24\"\n       fill=\"none\" stroke=\"#9b6a00\" stroke-width=\"1.5\"\n       stroke-linecap=\"round\" stroke-linejoin=\"round\">\n    <path fill=\"#f5c542\" d=\"M7 3h10v6a5 5 0 0 1-10 0V3Z\"/>\n    <path d=\"M7 5H4v2a3 3 0 0 0 3 3\"/>\n    <path d=\"M17 5h3v2a3 3 0 0 1-3 3\"/>\n    <path d=\"M12 14v4\"/>\n    <path d=\"M8 21h8\"/>\n    <path d=\"M9 18h6\"/>\n  </svg>","<svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\">\n    <circle cx=\"12\" cy=\"12\" r=\"10\"\n            fill=\"#e5e8eb\"\n            stroke=\"#9ca4ab\"\n            stroke-width=\"2\"/>\n    <circle cx=\"12\" cy=\"12\" r=\"6.5\"\n            fill=\"none\"\n            stroke=\"#bcc3c9\"\n            stroke-width=\"1.5\"/>\n  </svg>","<svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\">\n    <circle cx=\"12\" cy=\"12\" r=\"10\"\n            fill=\"#ffd438\"\n            stroke=\"#c99500\"\n            stroke-width=\"2\"/>\n    <circle cx=\"12\" cy=\"12\" r=\"6.5\"\n            fill=\"none\"\n            stroke=\"#e4ad00\"\n            stroke-width=\"1.5\"/>\n  </svg>"][index]||'';
+  Object.assign(icon.style,{display:'flex',alignItems:'center'});return icon;
+}
+
 function bannerPreviewScene(mode, source) {
   const u=App_default.user;
   const val=(selector,fallback)=>source?.querySelector(selector)?.textContent?.trim()||fallback;
@@ -33943,33 +34079,40 @@ function bannerPreviewScene(mode, source) {
     return {deck,width};
   }
   const width=Math.max(300,Math.min(390,viewport-18))-2;
-  const portraitSize=window.matchMedia('(max-width:350px)').matches?94:window.matchMedia('(min-width:650px)').matches?108:100;
+  const narrow=window.matchMedia('(max-width:350px)').matches;
+  const portraitSize=narrow?94:window.matchMedia('(min-width:650px)').matches?108:100;
   const deck=document.createElement('div');
-  Object.assign(deck.style,{display:'grid',width:width+'px',gridTemplateColumns:portraitSize+'px minmax(0,1fr)',gap:'11px 14px',alignItems:'center',padding:'18px 16px 12px',boxSizing:'border-box',color:'#fff8ee',fontFamily:'-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif',fontVariantNumeric:'tabular-nums'});
+  Object.assign(deck.style,{display:'grid',width:width+'px',gridTemplateColumns:portraitSize+'px minmax(0,1fr)',gridTemplateRows:'minmax(59px,auto) minmax(41px,auto) auto',gap:narrow?'0 10px':'0 17px',padding:narrow?'21px 12px 0':'27px 16px 0',boxSizing:'border-box',color:'#fff8ee',fontFamily:'-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif',fontVariantNumeric:'tabular-nums'});
   const avatar=document.createElement('div');
-  Object.assign(avatar.style,{width:portraitSize+'px',height:portraitSize+'px',position:'relative',borderRadius:'50%',outline:'1px solid #ddaa98',outlineOffset:'3px',background:'#31282a'});
-  const img=bannerLocalImage(source?.querySelector('.bfd-avatar img'));
-  if(img){Object.assign(img.style,{width:'100%',height:'100%',objectFit:'cover',borderRadius:'50%',display:'block'});avatar.appendChild(img);}
+  Object.assign(avatar.style,{gridArea:'1/1/3/2',alignSelf:'start',width:portraitSize+'px',height:portraitSize+'px',position:'relative',borderRadius:'50%',boxShadow:'0 0 0 2px #291c24,0 0 0 3.5px #ffcfaa,0 4px 16px #10061466',background:'#31282a'});
+  const sourceAvatar=source?.querySelector('.bfd-avatar img');
+  const img=bannerLocalImage(sourceAvatar||null);
+  if(img){Object.assign(img.style,{width:'100%',height:'100%',objectFit:'cover',borderRadius:'50%',display:'block',boxSizing:'border-box'});if(sourceAvatar?.hasAttribute('data-bafia-photo-border')){avatar.style.boxShadow='0 4px 16px #10061466';img.style.border=getComputedStyle(sourceAvatar).border;}avatar.appendChild(img);}
   const dot=document.createElement('span');Object.assign(dot.style,{position:'absolute',bottom:'2px',right:'1px',width:'14px',height:'14px',background:'#65c94a',border:'2px solid #30272d',borderRadius:'50%'});avatar.appendChild(dot);
-  const bio=document.createElement('div');Object.assign(bio.style,{minWidth:'0',display:'flex',flexDirection:'column',gap:'3px'});
+  const bio=document.createElement('div');Object.assign(bio.style,{gridArea:'1/2',alignSelf:'start',paddingTop:'6px',minWidth:'0',display:'flex',flexDirection:'column',gap:'3px',textShadow:'0 1px 2px #110a13,0 0 4px #170e17a8'});
   const nick=bannerText('h4',val('.bfd-nick',String(u.username||'—')));Object.assign(nick.style,{margin:'0',fontSize:'26px',lineHeight:'1.1',fontWeight:'750',overflowWrap:'anywhere',color:'#fff8ed'});
   const liveNick=source?.querySelector('.bfd-nick');if(liveNick instanceof HTMLElement&&liveNick.style.filter)nick.style.filter=liveNick.style.filter;
-  const status=bannerText('span','В сети');Object.assign(status.style,{fontSize:'13px',color:'#e4d1ca'});bio.append(nick,status);
-  const rank=document.createElement('div');Object.assign(rank.style,{display:'grid',gridTemplateColumns:'auto 1fr auto',gridColumn:'1/-1',alignItems:'center',gap:'5px 8px',paddingTop:'10px',borderTop:'1px solid #fff2'});
+  const status=bannerText('span','В сети');Object.assign(status.style,{fontSize:'13px',color:'#ffeadb'});bio.append(nick,status);
+  const starScale=Number(u.level)>=9?'scale(1.0625)':'none';
+  const rank=document.createElement('div');Object.assign(rank.style,{display:'grid',gridArea:'2/2',alignSelf:'end',marginBottom:'3px',gridTemplateColumns:narrow?'14px minmax(0,1fr)':'16px auto minmax(0,1fr)',alignItems:'center',gap:narrow?'4px':'10px 4px',minWidth:'0',filter:'drop-shadow(0 1px 1.5px #110a13) drop-shadow(0 0 4px #170e17a8)'});
   const rankImage=bannerLocalImage(source?.querySelector('.bfd-rank img'));
-  const rankIcon=document.createElement('span');Object.assign(rankIcon.style,{width:'19px',height:'19px',display:'grid',placeItems:'center'});
-  if(rankImage){Object.assign(rankImage.style,{width:'19px',height:'19px',objectFit:'contain'});rankIcon.appendChild(rankImage);}
+  const rankIcon=document.createElement('span');Object.assign(rankIcon.style,{width:'16px',height:'16px',display:'grid',placeItems:'center'});
+  if(rankImage){Object.assign(rankImage.style,{width:'16px',height:'16px',objectFit:'contain',transform:starScale});rankIcon.appendChild(rankImage);}
   const level=bannerText('span',val('.bfd-level','Уровень '+(u.level??'—')));Object.assign(level.style,{fontSize:'13px',fontWeight:'650'});
-  const exp=bannerText('span',val('.bfd-xpnum',(u.experience??'—')+' / '+(u.nextLevelExperience??'—')));Object.assign(exp.style,{font:'600 11px/1.2 ui-monospace,monospace',color:'#f1d5cc',textAlign:'right'});
-  const track=document.createElement('div');Object.assign(track.style,{gridColumn:'1/-1',height:'4px',borderRadius:'8px',overflow:'hidden',background:'#ffffff24'});
+  const exp=bannerText('span',val('.bfd-xpnum',(u.experience??'—')+' / '+(u.nextLevelExperience??'—')));Object.assign(exp.style,{font:'700 11px/1.2 sans-serif',color:'#f9e6df',textAlign:narrow?'left':'right',minWidth:'0',overflowWrap:'anywhere'});if(narrow)exp.style.gridColumn='1/-1';
+  const track=document.createElement('div');Object.assign(track.style,{gridColumn:'1/-1',height:'4px',borderRadius:'8px',overflow:'hidden',background:'#ffede63d'});
   const fill=document.createElement('div');const pct=Math.max(0,Math.min(100,(Number(u.experience)||0)/Math.max(1,Number(u.nextLevelExperience)||1)*100));
-  Object.assign(fill.style,{height:'100%',width:pct+'%',background:'var(--bafia-button-border,#fb8e77)',borderRadius:'8px'});track.appendChild(fill);rank.append(rankIcon,level,exp,track);
-  const wallet=document.createElement('div');Object.assign(wallet.style,{gridColumn:'1/-1',display:'flex',flexWrap:'wrap',alignItems:'center',gap:'4px 15px',fontSize:'14px',fontWeight:'650'});
+  Object.assign(fill.style,{height:'100%',width:pct+'%',background:'linear-gradient(90deg,#e84963,#ffb278)',borderRadius:'8px'});track.appendChild(fill);rank.append(rankIcon,level,exp,track);
+  const wallet=document.createElement('div');Object.assign(wallet.style,{gridArea:'3/1/4/-1',display:'grid',gridTemplateColumns:'repeat(3,minmax(0,1fr))',marginTop:narrow?'10px':'13px',alignItems:'center',minHeight:'46px',marginInline:narrow?'-12px':'-16px',paddingInline:narrow?'12px':'16px',borderTop:'1px solid #fccebc40',borderRadius:'0',background:'rgba(23,14,23,.28)',gap:'0'});
   const currencies=source?.querySelectorAll('.bfd-currency');
-  for(const [i,symbol,value] of [[0,'🏆',u.matchMakingScore],[1,'◉',u.sliverCoins],[2,'●',u.goldCoins]]){
+  for(const [i,label,value] of [[0,'Рейтинг',u.matchMakingScore],[1,'Серебро',u.sliverCoins],[2,'Золото',u.goldCoins]]){
     const shown=currencies?.[i]?.querySelector('span:nth-child(2)')?.textContent?.trim()||String(value??'—');
-    const pair=document.createElement('span');Object.assign(pair.style,{display:'flex',gap:'5px',alignItems:'center'});
-    const icon=bannerText('span',symbol);icon.style.color=i===1?'#d2dbe2':'#f0c16c';pair.append(icon,bannerText('span',shown));wallet.appendChild(pair);
+    const pair=document.createElement('span');Object.assign(pair.style,{display:'grid',gridTemplateColumns:narrow?'16px minmax(0,max-content)':'20px minmax(0,max-content)',gap:narrow?'2px 4px':'2px 7px',justifyContent:'start',alignItems:'center',padding:narrow?'0 2px':'0 6px',fontSize:narrow?'12px':'13px',fontWeight:'730',position:'relative',minWidth:'0'});
+    const icon=profileWalletIcon(i);icon.style.gridRow='1/3';const svg=icon.querySelector('svg');if(svg){svg.style.width=narrow?'16px':'20px';svg.style.height=narrow?'16px':'20px';}
+    const amount=bannerText('span',shown);Object.assign(amount.style,{minWidth:'0',overflowWrap:'anywhere'});
+    const labelEl=bannerText('small',label);Object.assign(labelEl.style,{gridColumn:'2',color:'#ecdcd9',fontSize:'10px',fontWeight:'400'});
+    if(i){const sep=document.createElement('span');Object.assign(sep.style,{position:'absolute',left:'0',top:'50%',transform:'translateY(-50%)',width:'1px',height:'21px',background:'#fccebc30'});pair.appendChild(sep);}
+    pair.append(icon,amount,labelEl);wallet.appendChild(pair);
   }
   deck.append(avatar,bio,rank,wallet);return {deck,width};
 }
@@ -34044,6 +34187,7 @@ function editLocalBanner(id) {
   const zoomControl=slider('Масштаб',1,3,.05);
   const xControl=slider('Горизонталь',0,100,1);
   const yControl=slider('Вертикаль',0,100,1);
+  const darknessControl=slider('Затемнение',0,80,1);
   const center=bannerButton('Сбросить кадр');Object.assign(center.style,{minHeight:'33px',fontSize:'12px',padding:'4px 8px'});
   controls.appendChild(center);
   const input=document.createElement('input');input.type='file';input.accept='image/jpeg,image/png,image/webp,image/gif,image/avif,image/bmp,image/heic,image/heif';input.hidden=true;
@@ -34073,7 +34217,7 @@ function editLocalBanner(id) {
   let cropImage=null;
   let drag=null;
   const refresh=()=>{
-    cropImage=paintLocalBanner(preview,pending);
+    cropImage=paintLocalBanner(preview,pending,mode==='profile');
     const hasPhoto=!!pending.data;
     
     preview.style.touchAction=hasPhoto?'none':'auto';preview.style.cursor=hasPhoto?(drag?'grabbing':'grab'):'default';preview.style.userSelect='none';
@@ -34081,7 +34225,8 @@ function editLocalBanner(id) {
     zoomControl.range.value=String(pending.zoom);zoomControl.value.textContent=pending.zoom.toFixed(2)+'×';
     xControl.range.value=String(pending.x);xControl.value.textContent=Math.round(pending.x)+'%';
     yControl.range.value=String(pending.y);yControl.value.textContent=Math.round(pending.y)+'%';
-    for(const item of [zoomControl,xControl,yControl])item.range.disabled=busy || !hasPhoto;
+    darknessControl.range.value=String(pending.darkness);darknessControl.value.textContent=Math.round(pending.darkness)+'%';
+    for(const item of [zoomControl,xControl,yControl,darknessControl])item.range.disabled=busy || !hasPhoto;
     center.disabled=busy || (pending.x===50&&pending.y===50&&pending.zoom===1);center.style.opacity=center.disabled?'.55':'1';
     save.disabled=busy || sameBanner(pending,previous);save.style.opacity=save.disabled?'.55':'1';
     reset.disabled=busy || !hasPhoto;reset.style.opacity=reset.disabled?'.55':'1';
@@ -34095,11 +34240,12 @@ function editLocalBanner(id) {
   };
   wallNav.onclick=()=>switchAppearance('wall');colorNav.onclick=()=>switchAppearance('colors');
   menuTab.onclick=()=>{drag=null;mode='menu';renderScene();refresh();};profileTab.onclick=()=>{drag=null;mode='profile';renderScene();refresh();};
-  allCheck.onchange=()=>{pending=bannerConfig(pending.data,pending.x,pending.y,pending.zoom,allCheck.checked);refresh();};
-  zoomControl.range.oninput=()=>{pending=bannerConfig(pending.data,pending.x,pending.y,Number(zoomControl.range.value),pending.allProfiles);refresh();};
-  xControl.range.oninput=()=>{pending=bannerConfig(pending.data,Number(xControl.range.value),pending.y,pending.zoom,pending.allProfiles);refresh();};
-  yControl.range.oninput=()=>{pending=bannerConfig(pending.data,pending.x,Number(yControl.range.value),pending.zoom,pending.allProfiles);refresh();};
-  center.onclick=()=>{pending=bannerConfig(pending.data,50,50,1,pending.allProfiles);refresh();};
+  allCheck.onchange=()=>{pending=bannerConfig(pending.data,pending.x,pending.y,pending.zoom,allCheck.checked,pending.darkness);refresh();};
+  zoomControl.range.oninput=()=>{pending=bannerConfig(pending.data,pending.x,pending.y,Number(zoomControl.range.value),pending.allProfiles,pending.darkness);refresh();};
+  xControl.range.oninput=()=>{pending=bannerConfig(pending.data,Number(xControl.range.value),pending.y,pending.zoom,pending.allProfiles,pending.darkness);refresh();};
+  yControl.range.oninput=()=>{pending=bannerConfig(pending.data,pending.x,Number(yControl.range.value),pending.zoom,pending.allProfiles,pending.darkness);refresh();};
+  darknessControl.range.oninput=()=>{pending=bannerConfig(pending.data,pending.x,pending.y,pending.zoom,pending.allProfiles,Number(darknessControl.range.value));refresh();};
+  center.onclick=()=>{pending=bannerConfig(pending.data,50,50,1,pending.allProfiles,pending.darkness);refresh();};
   preview.onpointerdown=event=>{
     if(busy || !pending.data || !cropImage || !cropImage.naturalWidth || !cropImage.naturalHeight || (event.pointerType==='mouse'&&event.button!==0))return;
     const rect=preview.getBoundingClientRect();
@@ -34113,7 +34259,7 @@ function editLocalBanner(id) {
     event.preventDefault();
     const nx=drag.overflowX>1?drag.x-(event.clientX-drag.startX)*100/drag.overflowX:drag.x;
     const ny=drag.overflowY>1?drag.y-(event.clientY-drag.startY)*100/drag.overflowY:drag.y;
-    pending=bannerConfig(pending.data,nx,ny,pending.zoom,pending.allProfiles);refresh();
+    pending=bannerConfig(pending.data,nx,ny,pending.zoom,pending.allProfiles,pending.darkness);refresh();
   };
   const stopDrag=(event)=>{
     if(drag?.id!==event.pointerId)return;drag=null;preview.style.cursor=pending.data?'grab':'default';
@@ -34127,7 +34273,7 @@ function editLocalBanner(id) {
     try{
       const next=await prepareLocalBanner(selected);
       if(!alive || attempt!==sequence)return;
-      pending=bannerConfig(next,50,50,1,pending.allProfiles);message.textContent='Выберите кадр и сохраните.';
+      pending=bannerConfig(next,50,50,1,pending.allProfiles,pending.darkness);message.textContent='Выберите кадр и сохраните.';
     }catch(error){
       if(!alive || attempt!==sequence)return;
       message.textContent=error instanceof Error?error.message:'Не удалось обработать файл.';
@@ -34269,8 +34415,8 @@ async function readPlayerProfile(server    , K    , target       , account      
       resolve();
     }));
     try {
-    box.element.style.maxWidth = "calc(100vw - 16px)";
-    box.element.style.maxHeight = "calc(100dvh - 18px)";
+    box.element.style.maxWidth = "min(calc(100% - 16px), calc(100vw - 16px))";
+    box.element.style.maxHeight = "min(calc(100% - 18px), calc(100dvh - 18px))";
     box.element.style.boxSizing = "border-box";
     box.element.style.borderRadius = "14px";
     box.element.style.border = "1px solid #a62f38";
@@ -34311,6 +34457,7 @@ async function readPlayerProfile(server    , K    , target       , account      
 @media(max-width:350px){.bf-sheet .bf-identity{--bf-portrait-size:94px}}
 @media(min-width:650px){.bf-sheet .bf-identity{--bf-portrait-size:108px}}
 .bf-bio{min-width:0;display:flex;align-items:flex-start;flex-direction:column;gap:3px}
+.bf-identity.bfb-custom .bf-bio{text-shadow:0 1px 3px #170e17,0 0 5px #170e17b0}
 .bf-name{display:flex;align-items:center;flex-wrap:wrap;gap:4px;max-width:100%}.bf-name h4{letter-spacing:-.02em}.bf-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;color:#e4d1ca}.bf-sex{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;flex:none;line-height:1;color:#a9d7ff}.bf-sex.bf-female{color:#f3bdc3}.bf-sex svg{display:block;width:16px;height:16px}.bf-presence{font-size:13px}
 .bf-rank{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:5px 8px;grid-column:1/-1;padding-top:10px;border-top:1px solid #fff2}.bf-rank img{width:19px}.bf-level{font-size:13px;font-weight:650}.bf-xp{font:600 11px/1.2 ui-monospace,monospace;color:#f1d5cc;letter-spacing:.02em}.bf-rank progress{appearance:none;-webkit-appearance:none;grid-column:1/-1;width:100%;height:4px;border:0;border-radius:8px;overflow:hidden;background:#ffffff24}.bf-rank progress::-webkit-progress-bar{background:#ffffff24}.bf-rank progress::-webkit-progress-value{background:#fb8e77;border-radius:8px}.bf-rank progress::-moz-progress-bar{background:#fb8e77}
 .bf-wallet{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:4px 15px;font-size:14px;color:#f8eae0}.bf-balance{display:flex;align-items:center;gap:5px;min-width:0;font-weight:650}.bf-balance small{order:-1;color:#e8c5ba;font-size:11px;font-weight:500}.bf-balance>span{max-width:100%;overflow-wrap:anywhere}.bf-wallet .bf-currency{width:14px;height:14px;font-size:8px;border-width:1px}
@@ -34336,6 +34483,34 @@ async function readPlayerProfile(server    , K    , target       , account      
 .bf-room-players>span{min-width:0;overflow-wrap:anywhere}
 .bf-room-players>img{flex:none}
 .bf-room-notice{max-width:calc(100% - 28px);align-self:center}
+.bf-sheet .bf-identity{padding:27px 16px 0;grid-template-columns:var(--bf-portrait-size) minmax(0,1fr);grid-template-rows:minmax(59px,auto) minmax(41px,auto) auto;gap:0 17px}
+.bf-sheet .bf-portrait{grid-area:1/1/3/2;align-self:start;outline:0;box-shadow:0 0 0 2px #291c24,0 0 0 3.5px #ffcfaa,0 4px 16px #10061466}
+.bf-sheet .bf-portrait:has(>img[data-bafia-photo-border]){outline:0;box-shadow:0 4px 16px #10061466}
+.bf-sheet .bf-bio{grid-area:1/2;align-self:start;padding-top:6px;gap:3px}
+.bf-sheet .bf-bio,.bf-sheet .bf-rank{filter:drop-shadow(0 1px 1.5px #110a13) drop-shadow(0 0 4px #170e17a8)}
+.bf-sheet .bf-line{color:#ffeadb;gap:6px}
+.bf-sheet .bf-rank{grid-area:2/2;align-self:end;margin-bottom:3px;padding:0;border:none;grid-template-columns:16px auto minmax(0,1fr);gap:10px 4px}
+.bf-sheet .bf-rank img{width:16px;height:16px;object-fit:contain}
+.bf-sheet .bf-rank.bafia-star-rank img{transform:scale(1.0625)}
+.bf-sheet .bf-xp{font-family:inherit;color:#f9e6df;letter-spacing:0;font-weight:700;text-align:right}
+.bf-sheet .bf-rank progress::-webkit-progress-bar{background:#ffede63d}
+.bf-sheet .bf-rank progress::-webkit-progress-value{background:linear-gradient(90deg,#e84963,#ffb278)}
+.bf-sheet .bf-wallet{margin-top:13px;grid-area:3/1/4/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:center;min-height:46px;margin-inline:-16px;padding-inline:16px;border-top:1px solid #fccebc40;border-radius:0;background:rgba(23,14,23,.28);gap:0}
+.bf-sheet .bf-balance{position:relative;display:grid;grid-template-columns:20px minmax(0,max-content);gap:2px 7px;justify-content:start;align-items:center;padding:0 6px;line-height:1.1;font-size:13px;font-weight:730}
+.bf-sheet .bf-balance>span:first-child{grid-row:1/3;display:flex}
+.bf-sheet .bf-balance svg{width:20px;height:20px;display:block}
+.bf-sheet .bf-balance>small{order:initial;grid-column:2;color:#ecdcd9;font-size:10px;font-weight:400;text-align:left}
+.bf-sheet .bf-balance+.bf-balance:before{content:'';position:absolute;left:0;width:1px;height:21px;background:#fccebc30}
+.bf-sheet .bf-rank{min-width:0}
+.bf-sheet .bf-xp{min-width:0;overflow-wrap:anywhere;white-space:normal}
+.bf-sheet .bf-bio{filter:none;text-shadow:0 1px 2px #110a13,0 0 4px #170e17a8}
+.bf-sheet .bf-name{min-width:0;overflow-wrap:anywhere}
+.bf-sheet .bf-balance>span:nth-child(2){text-align:left;min-width:0;overflow-wrap:anywhere}
+.bf-sheet .bf-balance>span:first-child{min-width:0}
+@media(max-width:350px){.bf-sheet .bf-identity{padding:21px 12px 0;gap:0 10px}.bf-sheet .bf-rank{grid-template-columns:14px minmax(0,1fr);row-gap:4px}.bf-sheet .bf-rank .bf-xp{grid-column:1/-1;text-align:left}.bf-sheet .bf-wallet{margin-top:10px;margin-inline:-12px;padding-inline:12px}.bf-sheet .bf-balance{grid-template-columns:16px minmax(0,max-content);gap:2px 4px;padding:0 2px;font-size:12px}.bf-sheet .bf-balance svg{width:16px;height:16px}.bf-sheet .bf-balance>small{font-size:10px}}
+[data-bafia-button-theme="1"] .bf-sheet .bf-rank progress::-webkit-progress-value{background:var(--bafia-button-border,#fb8e77)!important}
+[data-bafia-button-theme="1"] .bf-sheet .bf-rank progress::-moz-progress-bar{background:var(--bafia-button-border,#fb8e77)!important}
+
 `;box.element.appendChild(profileVisualStyle);
 
     const ud = data2[PacketDataKeys_default.USER_PROFILE];
@@ -34428,6 +34603,7 @@ async function readPlayerProfile(server    , K    , target       , account      
       appendTo: rankEl
     });
     rankImg.style.flexShrink = "0";
+    rankEl.classList.toggle("bafia-star-rank",Number(profile.level)>=9);
     getTexture(`rank/rank${Math.round(profile.level / 2)}_36.png`).then((e) => rankImg.src = e);
     const rankLvl = createElement("span", {
       text: profile.level + "",
@@ -34710,6 +34886,7 @@ async function readPlayerProfile(server    , K    , target       , account      
     profileNameWrap.style.maxWidth = "calc(100% - 34px)";
     const profileName = document.createElement("h4");
     profileName.textContent = profile.username;
+    if (isMe && App_default.settings.data.hideUsername) profileName.style.filter = "blur(5px)";
     profileName.style.color = "black";
     profileName.style.margin = "0";
     profileName.style.fontSize = "21px";
@@ -34825,6 +35002,7 @@ async function readPlayerProfile(server    , K    , target       , account      
     resetD(avatarWrap,'bf-portrait');
     resetD(profileNameRow,'bf-name');
     profileNameWrap.style.maxWidth='100%';
+    if(profileNameWrap.style.minWidth)profileNameRow.style.width='100%';
     profileNameWrap.style.minWidth=profileNameWrap.style.minWidth?'min(132px, 100%)':'0';
     profileName.style.fontSize='26px'; profileName.style.lineHeight='1.1'; profileName.style.textAlign='left';
     if (!profile.decorations?.['3']?.['1'] && !profile.decorations?.['1']?.['1'] && !profile.decorations?.['0']?.['2']) profileName.style.color='#fff8ed';
@@ -34843,13 +35021,16 @@ async function readPlayerProfile(server    , K    , target       , account      
     rankLvl2.textContent=String(profile.experience)+' / '+String(profile.nextLevelExperience);
     rankEl.append(rankImg,rankLvl,rankLvl2,rankProgress);
     const wallet=document.createElement('div');wallet.className='bf-wallet';
-    resetD(ratingBadge,'bf-balance');ratingIcon.setAttribute('aria-hidden','true');ratingIcon.style.fontSize='14px';ratingBadge.title='Рейтинг';
+    resetD(ratingBadge,'bf-balance');ratingBadge.title='Рейтинг';
+    ratingBadge.replaceChildren(profileWalletIcon(0),ratingValue,labelD('','Рейтинг'));
+    const ratingLabel=document.createElement('small');ratingLabel.textContent='Рейтинг';ratingBadge.lastElementChild?.replaceWith(ratingLabel);
     wallet.appendChild(ratingBadge);
     for(const [i,b] of Array.from(heroRight.children).entries()){
       if(!(b instanceof HTMLElement)) continue;
       resetD(b,'bf-balance');b.title=i===0?'Серебро':'Золото';
-      const currency=b.lastElementChild;
-      if(currency instanceof HTMLElement){currency.style.width='15px';currency.style.height='15px';currency.style.fontSize='9px';currency.style.order='-1';currency.setAttribute('aria-hidden','true');}
+      const value=b.firstElementChild;
+      const label=document.createElement('small');label.textContent=b.title;
+      if(value instanceof HTMLElement){value.style.textAlign="left";b.replaceChildren(profileWalletIcon(i+1),value,label);}
       wallet.appendChild(b);
     }
     resetD(btns,'bf-actionbar');
@@ -36692,7 +36873,7 @@ const startKeyboardOpenTransition =
               avatar.onmousedown=e=>e.preventDefault();
               avatar.onclick=()=>ProfileInfo(playerObjectId);
               const nick = document.createElement('span');
-              createElement('span',{css:{marginLeft:'2px'},text:user[PacketDataKeys_default.VIP]?username+` ${user[PacketDataKeys_default.VIP]}`:username,appendTo:nick});
+              paintChatIdentity(nick, avatar, username, user, "message");
               if(username==App_default.user.username && App_default.settings.data.hideUsername)nick.style.filter='blur(5px)';
               nick.className='black bgc-nick';
               keepChatInputFocus(nick, this.input);
@@ -36795,7 +36976,7 @@ const startKeyboardOpenTransition =
             //   getTexture(`vip/0M.png`).then(e => img.src = e);
             //   nick.appendChild(img);
             // }
-            createElement('span', { css: { marginLeft: '2px' }, text: user[PacketDataKeys_default.VIP] ? username + ` ${user[PacketDataKeys_default.VIP]}` : username, appendTo: nick });
+            paintChatIdentity(nick, avatar, username, user, "online");
             if(username == App_default.user.username && App_default.settings.data.hideUsername) nick.style.filter = 'blur(5px)';
             nick.className = 'black bgc-nick';
             keepChatInputFocus(nick, this.input);
@@ -36821,7 +37002,7 @@ const startKeyboardOpenTransition =
   });
 
   // game/src/screen/Ratings.ts
-  var import_lottie_web2, usernameAnimations2, Ratings;
+  var import_lottie_web2, Ratings;
   var init_Ratings = __esm({
     "game/src/screen/Ratings.ts"() {
       init_App();
@@ -36831,32 +37012,7 @@ const startKeyboardOpenTransition =
       init_PacketDataKeys();
       init_Screen();
       import_lottie_web2 = __toESM(require_lottie());
-      init_arrows_0();
-      init_arrows_1();
-      init_arrows_2();
-      init_arrows_3();
-      init_gradient_0();
-      init_gradient_1();
-      init_gradient_2();
-      init_rings_0();
-      init_stars_pop_style_0();
-      init_dots_0();
-      init_dots_1();
-      init_sky_birds_0();
-      usernameAnimations2 = {
-        "arrows_0.json": arrows_0_default,
-        "arrows_1.json": arrows_1_default,
-        "arrows_2.json": arrows_2_default,
-        "arrows_3.json": arrows_3_default,
-        "gradient_0.json": gradient_0_default,
-        "gradient_1.json": gradient_1_default,
-        "gradient_2.json": gradient_2_default,
-        "rings_0.json": rings_0_default,
-        "stars_pop_style_0.json": stars_pop_style_0_default,
-        "dots_0.json": dots_0_default,
-        "dots_1.json": dots_1_default,
-        "sky_birds_0.json": sky_birds_0_default
-      };
+      init_Decorations();
 Ratings = class extends Screen {
           ratingCleanup          ;
   destroy(){this.ratingCleanup?.();super.destroy();}
@@ -37313,6 +37469,8 @@ if(node.ty === 1 && typeof node.sc === 'string') {
 */
 
 const avatarDecorations = user.dcrs ?? {};
+const ratingVip = String(user.v ?? "").trim();
+const hasRatingVip = !!ratingVip && !["0","null","undefined"].includes(ratingVip);
 const photoBorder = avatarDecorations['8'];
 
 if(photoBorder?.['1']) {
@@ -37458,7 +37616,7 @@ if(usernameShadow?.['1']) {
     androidColorToCss(usernameShadow['1']);
 
   playerName.style.textShadow =
-    `0 1px 4px ${shadowColor}`;
+    `0 0 3px ${shadowColor}, 0 0 7px ${shadowColor}`;
 }
 
           const playerNameWrap = document.createElement('div');
@@ -37485,7 +37643,7 @@ if(usernameBackground?.['1']) {
 }
           const usernameAnimation = user.dcrs?.['0'];
 
-if(usernameAnimation?.['2'] && usernameAnimations2[usernameAnimation['2']]) {
+if(usernameAnimation?.['2'] && getUsernameAnimationAsset(usernameAnimation['2'])) {
 
    
     /*
@@ -37507,6 +37665,8 @@ if(usernameAnimation?.['2'] && usernameAnimations2[usernameAnimation['2']]) {
    
     playerNameWrap.style.padding = '2px 16px';
     playerNameWrap.style.minHeight = '32px';
+    playerNameRow.style.width = '100%';
+    playerNameWrap.style.minWidth = hasRatingVip ? 'min(100px, max(0px, calc(100% - 24px)))' : 'min(100px, 100%)';
     if(!usernameBackground?.['1']) playerNameWrap.style.borderRadius = '10px';
 
     const animationLayer = document.createElement('div');
@@ -37534,7 +37694,7 @@ if(usernameAnimation?.['2'] && usernameAnimations2[usernameAnimation['2']]) {
 
     
     const animationData =
-    usernameAnimations2[usernameAnimation?.['2']];
+    getUsernameAnimationAsset(usernameAnimation?.['2']);
 
 const animation = import_lottie_web2.default.loadAnimation({
     container: animationLayer,
@@ -37543,10 +37703,10 @@ const animation = import_lottie_web2.default.loadAnimation({
     autoplay: true,
 
     rendererSettings: {
-        preserveAspectRatio: 'none'
+        preserveAspectRatio: USERNAME_ANIMATION_ASPECT
     },
 
-    animationData: JSON.parse(JSON.stringify(animationData))
+    ...usernameLottieInput(animationData)
 });
 
     animations.set(playerRow, animation);
@@ -37647,9 +37807,9 @@ if(animationColor) {
 
 } 
 
-const vipVariant = user.v;
+const vipVariant = ratingVip;
 
-if(vipVariant) {
+if(hasRatingVip) {
   const vip = document.createElement('span');
 
   vip.textContent =
@@ -37729,7 +37889,7 @@ if(vipVariant) {
         const indexOf = new WeakMap();
         const slotClass = (index) => {
             const animation = users[index].dcrs?.['0']?.['2'];
-            return animation && usernameAnimations2[animation] ? 'brt-slot brt-animated' : 'brt-slot';
+            return animation && getUsernameAnimationAsset(animation) ? 'brt-slot brt-animated' : 'brt-slot';
         };
         const release = (row, index) => {
             if (!row.firstChild || row === document.activeElement)
@@ -38650,646 +38810,689 @@ function mountNicknameChange(
       init_Room();
       init_format();
       init_Decorations();
-      Matchmaking = class extends Screen {
-        online = 0;
-        el;
-        constructor() {
-          super("Matchmaking");
-          App_default.title = "\u0421\u043E\u0440\u0435\u0432\u043D\u043E\u0432\u0430\u0442\u0435\u043B\u044C\u043D\u044B\u0439";
-          this.element.style.height = "100%";
-          this.element.style.maxHeight = "100%";
-          this.element.style.display = "flex";
-          this.element.style.flexDirection = "column";
-          this.element.style.overflow = "hidden";
-          this.element.style.boxSizing = "border-box";
-          
-          const header = document.createElement("div");
-          header.className = "header";
-          this.element.appendChild(header);
-          const back = document.createElement("button");
-          back.className = "back";
-          back.onclick = () => this.emit("back");
-          header.appendChild(back);
-          const backImg = document.createElement("img");
-          backImg.width = 24;
-          getTexture(`ui/Jb.png`).then((e) => backImg.src = e);
-          back.appendChild(backImg);
-          const titleElem = document.createElement("label");
-          titleElem.textContent = "\u0421\u043E\u0440\u0435\u0432\u043D\u043E\u0432\u0430\u0442\u0435\u043B\u044C\u043D\u044B\u0439";
-          header.appendChild(titleElem);
-          this.on("back", () => {
-            App_default.screen = new Dashboard();
-          });
-          this.init();
-        }
-        reconnect() {
-            if (this.lifecycleClosed || this.loadSocket === App_default.server.webSocket)
-                return;
-            this.removeInterval("selection");
-            this.removeInterval("search");
-            this.removeByKey("search");
-            this.networkError("Соединение прервалось. Проверьте состояние подбора.", () => {
-                this.el?.remove();
-                void this.init();
-            });
-        }
-        async init() {
+Matchmaking = class extends Screen {
+  phase = "loading";
+  queue;
+  found;
+  accepted;
+  size = 12;
+  until;
+  inRoom = false;
+  resumeSent = false;
+  cancelled = false;
+  notice = "";
+  closeBinding;
+  lastAction = -Infinity;
+  roleInputs = /* @__PURE__ */ new Map();
+  roleNumbers = /* @__PURE__ */ new Map();
+  ui = (key) => this.element.querySelector('[data-mm="' + key + '"]');
+  action = () => this.ui("action");
+  constructor() {
+    super("Matchmaking", true);
+    App_default.title = "Соревновательный";
+    this.element.id = "bmm";
+    const zoom = Number(App_default.element.style.zoom);
+    if (zoom === 0.6) this.element.style.zoom = String(1 / zoom);
+    this.element.innerHTML = `
+    <style>
+    #bmm{--ink:#302827;--muted:#685d59;--paper:#eee7df;--wine:var(--bafia-header-base,#922435);display:flex;flex-direction:column;overflow:hidden;color:var(--ink);font:14px Arial,sans-serif}
+    #bmm *{box-sizing:border-box}
+    #bmm [hidden]{display:none!important}
+    #bmm .header{display:grid;grid-template-columns:34px 1fr 34px;align-items:center;flex:none;height:43px;padding:0 7px;background:var(--bafia-header-gradient,linear-gradient(115deg,#a42c39,#6c1728));box-shadow:0 2px 8px #27101533;color:#fff7f2;text-align:center;font-size:15px;font-weight:700}
+    #bmm button{cursor:pointer;touch-action:manipulation;min-height:39px;transition:none;padding:5px 8px;border-radius:8px;font-size:14px;font-weight:bold}
+    #bmm button:active{transform:none}
+    #bmm .header button{background:#ffffff10;color:inherit;border:1px solid #ffffff36;display:grid;place-items:center;min-height:31px;height:31px;padding:0}
+    #bmm .header button svg{width:18px;height:18px}
+    #bmm main{width:min(100%,480px);padding:10px;display:flex;flex:1;min-height:0;margin:auto;flex-direction:column;gap:9px;overflow:auto;padding-bottom:max(10px,env(safe-area-inset-bottom))}
+    #bmm section,#bmm details{flex:none;background:var(--paper);border:1px solid #ffffff75;border-radius:11px;padding:10px;box-shadow:0 3px 10px #21151a21}
+    #bmm .summary{display:grid;grid-template-columns:1fr 1fr;text-align:center;padding:9px 0}
+    #bmm .summary div+div{border-left:1px solid #cbbeb4}
+    #bmm small{display:block;color:var(--muted);font-size:11px;font-weight:600}
+    #bmm .summary b{display:block;margin-top:3px;font-size:19px;font-variant-numeric:tabular-nums}
+    #bmm h2{margin:0;font-size:15px;line-height:1.25}
+    #bmm .podium{padding:10px}
+    #bmm .podium summary{cursor:pointer;font-weight:bold;font-size:15px}
+    #bmm .podium[open] summary{margin-bottom:7px}
+    #bmm [data-mm=list]>div{background:#e0d6cc!important;min-height:37px!important;padding:3px 7px!important;grid-template-columns:31px minmax(0,1fr) auto!important}
+    #bmm [data-mm=list]>div:last-child{margin-bottom:0!important}
+    #bmm [data-mm=list]>div>div:last-child{font-size:12px!important}
+    #bmm [data-mm=list] img{max-width:31px;max-height:31px}
+    #bmm .panel{margin-top:auto;padding:12px}
+    #bmm .headline,#bmm .counts{display:flex;align-items:center;justify-content:space-between;gap:6px}
+    #bmm .headline h2{font-size:17px;letter-spacing:-.2px}
+    #bmm time{font:bold 18px/1.2 Arial;font-variant-numeric:tabular-nums;background:#fff7ee;color:var(--wine);border-radius:7px;padding:4px 7px}
+    #bmm .counts{margin-top:10px;font-size:13px;color:var(--muted)}
+    #bmm .counts b{font-size:15px;color:var(--ink)}
+    #bmm .track{display:flex;gap:3px;margin-top:6px}
+    #bmm .track i{flex:1;height:6px;border-radius:3px;background:#d3c6bb}
+    #bmm .track i.on{background:var(--bafia-button-border,#b13442)}
+    #bmm p{margin:8px 0 0;font-size:12px;line-height:1.4;color:var(--muted)}
+    #bmm .panel button{width:100%;display:block;border:1px solid #b6a59b;background:#e2d7cd;color:var(--ink);margin-top:9px;min-height:42px}
+    #bmm button.bfa-primary{background:var(--bafia-button-gradient,linear-gradient(115deg,#c93644,#9d2031));border-color:var(--bafia-button-border,#8f2331);color:white;font-size:15px;min-height:44px}
+    #bmm .panel button:disabled{cursor:default;opacity:.7}
+    #bmm .panel button[data-mm=leave]{min-height:35px;margin-top:4px;border:0;background:transparent;color:var(--muted)}
+    #bmm [data-mm=roles] label{display:flex;gap:7px;align-items:center;min-height:37px;border-bottom:1px solid #38271c19;font-size:13px}
+    #bmm [data-mm=roles] input{width:18px;height:18px;accent-color:var(--wine)}
+    #bmm [data-mm=roles] b{margin-left:auto;white-space:nowrap}
+    #bmm [data-mm=roles] img{width:19px;height:27px;object-fit:contain}
+    #bmm[data-role=true] .panel{margin-top:0}
+    #bmm[data-role=true] .summary,#bmm[data-role=true] .podium{display:none}
+    @media(max-height:720px){#bmm .podium{padding:8px 10px}#bmm main{gap:8px;padding:8px}#bmm .panel{padding:10px}}
+    @media(max-height:465px){#bmm .summary{display:none}#bmm .header{height:38px}#bmm .panel{margin-top:0}}
+    @media(max-width:355px){#bmm .headline h2{font-size:15px}#bmm .header{font-size:14px}#bmm time{font-size:17px}#bmm main{padding:8px}}
+    </style>
+    <div class="header"><button aria-label="Назад" data-mm="back"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button><span>Соревновательный</span></div>
+    <main>
+      <section class="summary"><div><small>Ваш рейтинг</small><b data-mm="score">—</b></div><div><small>В очереди на 12</small><b data-mm="queue">—</b></div></section>
+      <details class="podium"><summary>Лидеры дня</summary><div data-mm="list">Загрузка…</div></details>
+      <section class="panel">
+        <div class="headline"><h2 data-mm="title" role="status">Проверяем статус</h2><time data-mm="time" hidden></time></div>
+        <div data-mm="progress" hidden><div class="counts"><span data-mm="label"></span><b data-mm="count"></b></div><div class="track" data-mm="track"></div></div>
+        <div data-mm="roles" hidden></div>
+        <p data-mm="note" hidden></p>
+        <button data-mm="action" hidden></button>
+        <button data-mm="leave" hidden>Выйти из поиска</button>
+      </section>
+    </main>`;
+    this.element.querySelector("details").open = App_default.element.getBoundingClientRect().height > 720;
+    this.ui("back").onclick = () => this.emit("back");
+    this.on("back", () => {
+      if (App_default.screen === this) App_default.screen = new Dashboard();
+    });
+    this.on("message", (d) => this.receive(d));
+    this.closeBinding = App_default.server.on("close", () => this.disconnect());
+    document.addEventListener("visibilitychange", this.tickClock);
+    window.addEventListener("pageshow", this.tickClock);
+    this.ui("leave").onclick = () => {
+      if (this.phase === "offer" && this.live()) this.cancel();
+    };
+    this.init();
+  }
+  live() {
+    return this.currentLoad(App_default.server.webSocket) && App_default.server.canSend();
+  }
+  disconnect() {
+    if (this.lifecycleClosed) return;
+    if (this.phase === "sent" || this.phase === "accepted") this.resumeSent = true;
+    this.stopClock();
+    this.removeTimeout("status");
+    this.phase = "offline";
+    this.render();
+  }
+  reconnect() {
+    if (!this.lifecycleClosed && this.loadSocket !== App_default.server.webSocket) {
+      this.disconnect();
+      if (App_default.server.canSend()) this.init();
+    }
+  }
+  destroy() {
+    if (this.lifecycleClosed) return;
+    if (this.live() && (this.phase === "search" || this.phase === "offer")) App_default.server.send("mmruk", {});
+    this.closeBinding.remove();
+    document.removeEventListener("visibilitychange", this.tickClock);
+    window.removeEventListener("pageshow", this.tickClock);
+    super.destroy();
+  }
+  init() {
     if (!this.beginLoad()) return;
     const socket = App_default.server.webSocket;
-          App_default.server.send("mmgsk", {
-            [PacketDataKeys_default.USER_OBJECT_ID]: App_default.user.objectId,
-            [PacketDataKeys_default.TOKEN]: App_default.user.token
-          });
-          App_default.server.send("mmguiabk", { mmbpa: 12 });
-          void this.readPacket("mmuiabk").then(e => {
-      if (e && this.currentLoad(socket)) this.online = e.mmuiabk;
+    this.phase = "loading";
+    this.notice = "";
+    this.queue = void 0;
+    this.render();
+    const reply = this.readPacket(["mmms", "mmrr", "mmag", "mmsr", "mmis", "mmib", "mmss", "mmunag", "mmneue", "nelfmm"]);
+    void reply.then(() => {
+      if (this.currentLoad(socket) && this.phase === "loading") this.unanswered();
     });
-          const data2 = await this.readPacket(["mmms", "mmrr", "mmag"]);
-    if (!data2 || !this.currentLoad(socket)) {
-      if (!this.lifecycleClosed) this.networkError("Подбор игры не ответил.");
+    if (!App_default.server.send("mmgsk", { [PacketDataKeys_default.USER_OBJECT_ID]: App_default.user.objectId, [PacketDataKeys_default.TOKEN]: App_default.user.token })) {
+      this.disconnect();
       return;
     }
-          if (data2.ty == "mmrr") {
-            App_default.screen = new Room(data2.rr.o, {
-              isMM: true,
-              sendRoomEnter: false,
-              dontWaitForAnswer: true,
-              selectedRoles: data2.rr.sr
-            });
-            return;
-          }
-          if (data2.ty == "mmsr") {
-            this.selectRole(data2.mmlt, data2.mmcusr);
-            return;
-          }
-          this.search(data2);
+    App_default.server.send("mmguiabk", { mmbpa: 12 });
+  }
+  watchStatus() {
+    this.setTimeout("status", () => this.unanswered(), 1e4);
+  }
+  unanswered() {
+    if (!this.live()) return;
+    this.removeTimeout("status");
+    this.notice = "Нет ответа. Обновите статус подбора.";
+    this.render();
+  }
+  refresh() {
+    if (this.phase === "sent" || this.phase === "accepted") this.resumeSent = true;
+    this.stopClock();
+    this.notice = "";
+    this.loadSocket = void 0;
+    this.init();
+  }
+  androidColorToCss(color) {
+    if (!color) return "";
+    if (/^#[0-9a-fA-F]{8}$/.test(color)) {
+      const aa = color.slice(1, 3);
+      const rrggbb = color.slice(3);
+      return `#${rrggbb}${aa}`;
+    }
+    return color;
+  }
+  async loadOwnCompetitiveScore(scoreValue) {
+    try {
+      App_default.server.send(
+        PacketDataKeys_default.ADD_CLIENT_TO_DASHBOARD,
+        {
+          [PacketDataKeys_default.USER_OBJECT_ID]: App_default.user.objectId,
+          [PacketDataKeys_default.TOKEN]: App_default.user.token
         }
-        androidColorToCss(color) {
-          if (!color) return "";
-          if (/^#[0-9a-fA-F]{8}$/.test(color)) {
-            const aa = color.slice(1, 3);
-            const rrggbb = color.slice(3);
-            return `#${rrggbb}${aa}`;
-          }
-          return color;
+      );
+      const socket = App_default.server.webSocket;
+      const data = await this.readPacket(
+        PacketDataKeys_default.DASHBOARD
+      );
+      if (!data || !this.currentLoad(socket)) return;
+      const db = data?.[PacketDataKeys_default.DASHBOARD];
+      const du = db?.[PacketDataKeys_default.DASHBOARD_USER];
+      if (!du || !Number.isFinite(du[PacketDataKeys_default.MATCH_MAKING_SCORE])) return;
+      if (du)
+        App_default.user.update(du);
+      scoreValue.textContent = `${Number(
+        du?.[PacketDataKeys_default.MATCH_MAKING_SCORE]
+      ) || 0}`;
+    } catch {
+      scoreValue.textContent = "—";
+    }
+  }
+  async loadPedestal(pedestalList) {
+    pedestalList.innerHTML = "";
+    const loading = document.createElement("div");
+    loading.textContent = "Загрузка пьедестала...";
+    loading.style.padding = "14px";
+    loading.style.textAlign = "center";
+    loading.style.color = "#222";
+    loading.style.fontSize = "13px";
+    pedestalList.appendChild(loading);
+    try {
+      App_default.server.send(
+        PacketDataKeys_default.GET_RATING,
+        {
+          [PacketDataKeys_default.RATING_MODE]: "today",
+          [PacketDataKeys_default.RATING_TYPE]: "matchMakingScore"
         }
-        async loadOwnCompetitiveScore(scoreValue) {
-          try {
-            App_default.server.send(
-              PacketDataKeys_default.ADD_CLIENT_TO_DASHBOARD,
-              {
-                [PacketDataKeys_default.USER_OBJECT_ID]: App_default.user.objectId,
-                [PacketDataKeys_default.TOKEN]: App_default.user.token
-              }
+      );
+      const socket = App_default.server.webSocket;
+      const data = await this.readPacket(
+        PacketDataKeys_default.RATING
+      );
+      if (!data || !this.currentLoad(socket)) return;
+      const users = data?.[PacketDataKeys_default.RATING_USERS_LIST] ?? [];
+      pedestalList.innerHTML = "";
+      const topUsers = users.slice(0, 3);
+      if (topUsers.length === 0) {
+        const empty = document.createElement("div");
+        empty.textContent = "Сегодня пока нет результатов";
+        empty.style.padding = "16px";
+        empty.style.textAlign = "center";
+        empty.style.color = "#222";
+        pedestalList.appendChild(empty);
+        return;
+      }
+      topUsers.forEach(
+        (user) => {
+          const row = document.createElement("div");
+          row.style.width = "100%";
+          row.style.minHeight = "37px";
+          row.style.display = "grid";
+          row.style.gridTemplateColumns = "31px minmax(0, 1fr) auto";
+          row.style.alignItems = "center";
+          row.style.gap = "6px";
+          row.style.padding = "3px 7px";
+          row.style.marginBottom = "4px";
+          row.style.boxSizing = "border-box";
+          row.style.borderRadius = "9px";
+          row.style.background = "rgba(207, 194, 186, 0.90)";
+          row.style.color = "#111";
+          row.style.cursor = "pointer";
+          row.style.position = "relative";
+          row.style.zIndex = "0";
+          row.style.isolation = "isolate";
+          row.onclick = () => {
+            const playerObjectId = String(
+              user[PacketDataKeys_default.PLAYER_OBJECT_ID] ?? ""
             );
-            const socket = App_default.server.webSocket;
-      const data2 = await this.readPacket(
-              PacketDataKeys_default.DASHBOARD
-            );
-      if (!data2 || !this.currentLoad(socket)) return;
-            const db = data2?.[PacketDataKeys_default.DASHBOARD];
-            const du = db?.[PacketDataKeys_default.DASHBOARD_USER];
-            if (du)
-              App_default.user.update(du);
-            scoreValue.textContent = `${Number(
-              du?.[PacketDataKeys_default.MATCH_MAKING_SCORE]
-            ) || 0}`;
-          } catch {
-            scoreValue.textContent = "0";
-          }
-        }
-        async loadPedestal(pedestalList) {
-          pedestalList.innerHTML = "";
-          const loading = document.createElement("div");
-          loading.textContent = "\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u043F\u044C\u0435\u0434\u0435\u0441\u0442\u0430\u043B\u0430...";
-          loading.style.padding = "14px";
-          loading.style.textAlign = "center";
-          loading.style.color = "#222";
-          loading.style.fontSize = "17px";
-          pedestalList.appendChild(loading);
-          try {
-            App_default.server.send(
-              PacketDataKeys_default.GET_RATING,
-              {
-                [PacketDataKeys_default.RATING_MODE]: "today",
-                [PacketDataKeys_default.RATING_TYPE]: "matchMakingScore"
-              }
-            );
-            const socket = App_default.server.webSocket;
-      const data2 = await this.readPacket(
-              PacketDataKeys_default.RATING
-            );
-      if (!data2 || !this.currentLoad(socket)) return;
-            const users = data2?.[PacketDataKeys_default.RATING_USERS_LIST] ?? [];
-            pedestalList.innerHTML = "";
-            const topUsers = users.slice(0, 3);
-            if (topUsers.length === 0) {
-              const empty = document.createElement("div");
-              empty.textContent = "\u0421\u0435\u0433\u043E\u0434\u043D\u044F \u043F\u043E\u043A\u0430 \u043D\u0435\u0442 \u0440\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442\u043E\u0432";
-              empty.style.padding = "16px";
-              empty.style.textAlign = "center";
-              empty.style.color = "#222";
-              pedestalList.appendChild(empty);
+            if (!playerObjectId)
               return;
-            }
-            topUsers.forEach(
-              (user) => {
-                const row = document.createElement("div");
-                row.style.width = "100%";
-                row.style.minHeight = "58px";
-                row.style.display = "grid";
-                row.style.gridTemplateColumns = "52px minmax(0, 1fr) auto";
-                row.style.alignItems = "center";
-                row.style.gap = "8px";
-                row.style.padding = "5px 11px";
-                row.style.marginBottom = "6px";
-                row.style.boxSizing = "border-box";
-                row.style.borderRadius = "9px";
-                row.style.background = "rgba(207, 194, 186, 0.90)";
-                row.style.color = "#111";
-                row.style.cursor = "pointer";
-                row.style.position = "relative";
-                row.style.zIndex = "0";
-                row.style.isolation = "isolate";
-                row.onclick = () => {
-                  const playerObjectId = String(
-                    user[PacketDataKeys_default.PLAYER_OBJECT_ID] ?? ""
-                  );
-                  if (!playerObjectId)
-                    return;
-                  try {
-                    sessionStorage.setItem(
-                      `bafia_profile_dcrs:${playerObjectId}`,
-                      JSON.stringify(user.dcrs ?? {})
-                    );
-                  } catch {
-                  }
-                  ProfileInfo(playerObjectId);
-                };
-                pedestalList.appendChild(row);
-                const avatarWrap = document.createElement("div");
-                avatarWrap.style.position = "relative";
-                avatarWrap.style.width = "48px";
-                avatarWrap.style.height = "48px";
-                row.appendChild(avatarWrap);
-                const avatar = document.createElement("img");
-                avatar.style.width = "48px";
-                avatar.style.height = "48px";
-                avatar.style.objectFit = "cover";
-                avatar.style.borderRadius = "50%";
-                avatar.style.background = "#777";
-                avatar.style.boxSizing = "border-box";
-                avatar.dataset.bafiaAvatarPhoto = String(user[PacketDataKeys_default.PHOTO] ?? user.photo ?? '').trim();
-                avatar.dataset.bafiaAvatarId = String(
-                  user[PacketDataKeys_default.PLAYER_OBJECT_ID] ?? user[PacketDataKeys_default.OBJECT_ID] ?? ""
-                );
-                avatarWrap.appendChild(avatar);
-                const decorations = user.dcrs ?? {};
-                try {
-                  applyPhotoBorder(
-                    avatar,
-                    decorations,
-                    3
-                  );
-                } catch {
-                }
-                getDefaultAvatar().then((src) => {
-                  if (!avatar.src)
-                    avatar.src = src;
-                }).catch(() => {
-                });
-                getAvatarImg(
-                  {
-                    [PacketDataKeys_default.PLAYER_OBJECT_ID]: user[PacketDataKeys_default.PLAYER_OBJECT_ID],
-                    [PacketDataKeys_default.OBJECT_ID]: user[PacketDataKeys_default.OBJECT_ID],
-                    [PacketDataKeys_default.PHOTO]: user[PacketDataKeys_default.PHOTO]
-                  },
-                  { foreground: true, target: avatar }
-                ).then((src) => {
-                  if (src)
-                    avatar.src = src;
-                }).catch(() => {
-                });
-                const online = document.createElement("span");
-                online.style.position = "absolute";
-                online.style.left = "-2px";
-                online.style.top = "-2px";
-                online.style.width = "12px";
-                online.style.height = "12px";
-                online.style.border = "2px solid white";
-                online.style.borderRadius = "50%";
-                online.style.background = Number(
-                  user[PacketDataKeys_default.IS_ONLINE]
-                ) === 1 ? "#7fe12d" : "#8d8d8d";
-                avatarWrap.appendChild(online);
-                const nameRow = document.createElement("div");
-                nameRow.style.minWidth = "0";
-                nameRow.style.display = "flex";
-                nameRow.style.alignItems = "center";
-                nameRow.style.gap = "7px";
-                nameRow.style.overflow = "hidden";
-                nameRow.style.position = "relative";
-                nameRow.style.zIndex = "0";
-                nameRow.style.isolation = "isolate";
-                row.appendChild(nameRow);
-                const nameWrap = document.createElement("div");
-                nameWrap.style.display = "inline-flex";
-                nameWrap.style.alignItems = "center";
-                nameWrap.style.minWidth = "0";
-                nameWrap.style.maxWidth = "100%";
-                nameRow.appendChild(nameWrap);
-                const name2 = document.createElement("div");
-                name2.textContent = String(
-                  user[PacketDataKeys_default.USERNAME] ?? ""
-                );
-                name2.style.fontSize = "19px";
-                name2.style.fontWeight = "bold";
-                name2.style.whiteSpace = "nowrap";
-                name2.style.overflow = "hidden";
-                name2.style.textOverflow = "ellipsis";
-                name2.style.maxWidth = "100%";
-                nameWrap.appendChild(name2);
-                try {
-                  renderUsernameDecorations(
-                    nameWrap,
-                    name2,
-                    decorations,
-                    {
-                      backgroundPadding: "2px 7px",
-                      animationPadding: "2px 12px",
-                      animationMinHeight: "30px",
-                      borderRadius: "8px"
-                    }
-                  );
-                } catch {
-                }
-                const vipVariant = String(user.v ?? "").trim();
-                if (vipVariant && vipVariant !== "0" && vipVariant !== "null" && vipVariant !== "undefined") {
-                  const vip = document.createElement("span");
-                  vip.textContent = vipVariant === "1" ? "\u{1F451}" : vipVariant;
-                  vip.style.fontSize = "20px";
-                  vip.style.flexShrink = "0";
-                  nameRow.appendChild(vip);
-                }
-                const value2 = document.createElement("div");
-                value2.textContent = `\u{1F3C6} ${user[PacketDataKeys_default.RATING_VALUE] ?? 0}`;
-                value2.style.fontSize = "21px";
-                value2.style.fontWeight = "600";
-                value2.style.whiteSpace = "nowrap";
-                value2.style.paddingLeft = "6px";
-                row.appendChild(value2);
-              }
-            );
-          } catch {
-            pedestalList.innerHTML = "";
-            const failed = document.createElement("div");
-            failed.textContent = "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044C \u043F\u044C\u0435\u0434\u0435\u0441\u0442\u0430\u043B";
-            failed.style.padding = "14px";
-            failed.style.textAlign = "center";
-            failed.style.color = "#222";
-            pedestalList.appendChild(failed);
-          }
-        }
-        async search(data2) {
-          this.removeInterval("selection");
-          this.removeInterval("search");
-          this.removeByKey("search");
-          let isSearching = false;
-          let isAccepting = false;
-          let timer = 0;
-          let roomMM = false;
-          this.el = createElement("div", {
-            css: {
-              flex: "1 1 auto",
-              minHeight: "0",
-              display: "flex",
-              flexDirection: "column",
-              width: "100%",
-              padding: "18px 18px 22px",
-              boxSizing: "border-box",
-              overflow: "hidden"
-            },
-            appendTo: this.element
-          });
-          const scoreRow = document.createElement("div");
-          scoreRow.style.display = "flex";
-          scoreRow.style.justifyContent = "center";
-          scoreRow.style.flexShrink = "0";
-          this.el.appendChild(scoreRow);
-          const scoreCard = document.createElement("div");
-          scoreCard.style.minWidth = "76px";
-          scoreCard.style.height = "52px";
-          scoreCard.style.padding = "0 12px";
-          scoreCard.style.display = "flex";
-          scoreCard.style.alignItems = "center";
-          scoreCard.style.justifyContent = "center";
-          scoreCard.style.gap = "7px";
-          scoreCard.style.boxSizing = "border-box";
-          scoreCard.style.background = "rgba(211, 198, 190, 0.88)";
-          scoreCard.style.borderRadius = "11px";
-          scoreCard.style.color = "#111";
-          scoreCard.style.fontSize = "25px";
-          scoreCard.style.fontWeight = "bold";
-          scoreRow.appendChild(scoreCard);
-          const scoreTrophy = document.createElement("span");
-          scoreTrophy.textContent = "\u{1F3C6}";
-          scoreTrophy.style.fontSize = "27px";
-          scoreCard.appendChild(scoreTrophy);
-          const scoreValue = document.createElement("span");
-          scoreValue.textContent = "0";
-          scoreCard.appendChild(scoreValue);
-          void this.loadOwnCompetitiveScore(
-            scoreValue
-          );
-          const visualSpacer = document.createElement("div");
-          visualSpacer.style.flex = "0 1 clamp(115px, 20vh, 205px)";
-          this.el.appendChild(visualSpacer);
-          const pedestal = document.createElement("div");
-          pedestal.style.width = "100%";
-          pedestal.style.flexShrink = "0";
-          this.el.appendChild(pedestal);
-          const pedestalTitle = document.createElement("div");
-          pedestalTitle.textContent = "\u0421\u0435\u0433\u043E\u0434\u043D\u044F \u043D\u0430 \u043F\u044C\u0435\u0434\u0435\u0441\u0442\u0430\u043B\u0435";
-          pedestalTitle.style.textAlign = "center";
-          pedestalTitle.style.fontSize = "25px";
-          pedestalTitle.style.fontWeight = "bold";
-          pedestalTitle.style.color = "#111";
-          pedestalTitle.style.marginBottom = "8px";
-          pedestal.appendChild(pedestalTitle);
-          const pedestalList = document.createElement("div");
-          pedestalList.style.width = "100%";
-          pedestal.appendChild(pedestalList);
-          void this.loadPedestal(
-            pedestalList
-          );
-          const bottom = document.createElement("div");
-          bottom.style.marginTop = "auto";
-          bottom.style.width = "100%";
-          bottom.style.flexShrink = "0";
-          this.el.appendChild(bottom);
-          const info = createElement("div", {
-            text: "\u0421\u0435\u0439\u0447\u0430\u0441 \u0438\u0433\u0440\u0430\u044E\u0442: " + this.online,
-            css: {
-              width: "100%",
-              minHeight: "55px",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              boxSizing: "border-box",
-              padding: "8px 12px",
-              marginBottom: "10px",
-              borderRadius: "9px",
-              background: "rgba(211, 198, 190, 0.88)",
-              color: "#111",
-              fontSize: "22px",
-              textAlign: "center"
-            },
-            appendTo: bottom
-          });
-          const btn2 = createElement("button", {
-            text: "\u0412\u0435\u0440\u043D\u0443\u0442\u044C\u0441\u044F \u0432 \u0438\u0433\u0440\u0443",
-            appendTo: bottom,
-            hide: true
-          });
-          btn2.style.width = "100%";
-          btn2.style.minHeight = "52px";
-          btn2.style.marginBottom = "10px";
-          btn2.style.borderRadius = "8px";
-          btn2.style.fontSize = "20px";
-          const btn = createElement("button", {
-            text: "\u041D\u0430\u0447\u0430\u0442\u044C \u043F\u043E\u0438\u0441\u043A",
-            appendTo: bottom
-          });
-          btn.style.width = "100%";
-          btn.style.minHeight = "58px";
-          btn.style.border = "1px solid #7c1c22";
-          btn.style.borderRadius = "9px";
-          btn.classList.add("bfa-primary");
-          btn.style.background = "#d93d47";
-          btn.style.color = "white";
-          btn.style.fontSize = "22px";
-          btn.style.fontWeight = "bold";
-          if (data2.ty == "mmag") {
-            timer = data2.mmlt;
-            isAccepting = true;
-            btn.innerHTML = `\u041F\u0440\u0438\u043D\u044F\u0442\u044C (${timer})`;
-            info.innerText = `\u041F\u0440\u0438\u043D\u044F\u043B\u0438: ${data2.mmagua}`;
-          }
-          this.setInterval("search", () => {
-            if (!isAccepting) return;
             try {
-              timer--;
-              btn.innerHTML = `\u041F\u0440\u0438\u043D\u044F\u0442\u044C (${timer})`;
+              sessionStorage.setItem(
+                `bafia_profile_dcrs:${playerObjectId}`,
+                JSON.stringify(user.dcrs ?? {})
+              );
             } catch {
             }
-          }, 1e3);
-          if (data2.mmms) {
-            if (data2.mmms.mmuir) {
-              btn2.style.display = "block";
-              btn2.onclick = () => {
-                App_default.server.send("mmrtr", {});
-              };
-              roomMM = true;
-            }
-          }
-          btn.onclick = async () => {
-            if (isAccepting) {
-              App_default.server.send("mmag", {});
-              btn.disabled = true;
-              return;
-            }
-            if (isSearching) {
-              App_default.server.send("mmruk", {});
-              App_default.server.send(
-                "mmguiabk",
-                { mmbpa: 12 }
-              );
-              btn.innerHTML = "\u041D\u0430\u0447\u0430\u0442\u044C \u043F\u043E\u0438\u0441\u043A";
-              info.innerText = "\u0421\u0435\u0439\u0447\u0430\u0441 \u0438\u0433\u0440\u0430\u044E\u0442: " + this.online;
-              if (roomMM)
-                btn2.style.display = "block";
-            } else {
-              App_default.server.send(
-                "mmauk",
-                { mmbpa: 12 }
-              );
-              btn.innerHTML = "\u041E\u0442\u043C\u0435\u043D\u0438\u0442\u044C \u043F\u043E\u0438\u0441\u043A";
-              info.innerText = "\u0412 \u043F\u043E\u0438\u0441\u043A\u0435..";
-              btn2.style.display = "none";
-            }
-            isSearching = !isSearching;
+            ProfileInfo(playerObjectId);
           };
-          this.on("message", (d) => {
-      if (!this.currentLoad(App_default.server.webSocket)) return;
-            if (d[PacketDataKeys_default.TYPE] == "mmfun") {
-              info.innerText = "\u041D\u0430\u0439\u0434\u0435\u043D\u043E \u0438\u0433\u0440\u043E\u043A\u043E\u0432 (" + d.mmfun + "/12)";
-            } else if (d[PacketDataKeys_default.TYPE] == "mmuiabk") {
-              this.online = d.mmuiabk;
-              if (!isSearching)
-                info.innerText = "\u0421\u0435\u0439\u0447\u0430\u0441 \u0438\u0433\u0440\u0430\u044E\u0442: " + this.online;
-            } else if (d[PacketDataKeys_default.TYPE] == "mmag") {
-              isAccepting = true;
-              btn.innerHTML = "\u041F\u0440\u0438\u043D\u044F\u0442\u044C";
-              info.innerText = "\u041F\u0440\u0438\u043D\u044F\u043B\u0438: 0";
-            } else if (d[PacketDataKeys_default.TYPE] == "mmagu") {
-              info.innerText = "\u041F\u0440\u0438\u043D\u044F\u043B\u0438: " + d.mmagua;
-            } else if (d[PacketDataKeys_default.TYPE] == "mmsr") {
-              this.selectRole(
-                d.mmlt,
-                d.mmcusr
-              );
-            } else if (d[PacketDataKeys_default.TYPE] == "mmib") {
-              const type = d.mmbt;
-              const timeout = d.mmbut;
-              const reason = type == 1 ? `\u0412\u044B \u043D\u0435 \u043F\u0440\u0438\u0441\u043E\u0435\u0434\u0438\u043D\u0438\u043B\u0438\u0441\u044C \u043A \u043F\u0440\u0435\u0434\u044B\u0434\u0443\u0449\u0435\u0439 \u0438\u0433\u0440\u0435` : `\u0442\u0438\u043F \u043F\u0440\u0438\u0447\u0438\u043D\u044B: ${type}`;
-              isSearching = false;
-              btn.innerHTML = "\u041D\u0430\u0447\u0430\u0442\u044C \u043F\u043E\u0438\u0441\u043A";
-              info.innerText = "\u0421\u0435\u0439\u0447\u0430\u0441 \u0438\u0433\u0440\u0430\u044E\u0442: " + this.online;
-              MessageBox_default(
-                `\u041F\u043E\u0438\u0441\u043A \u0438\u0433\u0440 \u0432\u0440\u0435\u043C\u0435\u043D\u043D\u043E \u0437\u0430\u0431\u043B\u043E\u043A\u0438\u0440\u043E\u0432\u0430\u043D.
-
-${reason}
-
-\u041E\u0441\u0442\u0430\u0432\u0448\u0435\u0435\u0441\u044F \u0432\u0440\u0435\u043C\u044F \u0431\u043B\u043E\u043A\u0438\u0440\u043E\u0432\u043A\u0438:
-${format_default(timeout, "genitive")}`,
-                { height: 250 }
-              );
-            } else if (d[PacketDataKeys_default.TYPE] == "mmrr") {
-              const room = {
-                objectId: d[PacketDataKeys_default.OBJECT_ID]
-              };
-              App_default.server.send("mmruk", {});
-              App_default.screen = new Room(
-                room.objectId,
-                {
-                  isMM: true,
-                  sendRoomEnter: false,
-                  dontWaitForAnswer: true
-                }
-              );
-            }
-          }).key("search");
-        }
-        async selectRole(timer = 30, roles = []) {
-          const self2 = this;
-          this.removeInterval("search");
-          this.removeInterval("selection");
-          this.removeByKey("search");
+          pedestalList.appendChild(row);
+          const avatarWrap = document.createElement("div");
+          avatarWrap.style.position = "relative";
+          avatarWrap.style.width = "31px";
+          avatarWrap.style.height = "31px";
+          row.appendChild(avatarWrap);
+          const avatar = document.createElement("img");
+          avatar.style.width = "31px";
+          avatar.style.height = "31px";
+          avatar.style.objectFit = "cover";
+          avatar.style.borderRadius = "50%";
+          avatar.style.background = "#777";
+          avatar.style.boxSizing = "border-box";
+          avatar.dataset.bafiaAvatarPhoto = String(user[PacketDataKeys_default.PHOTO] ?? user.photo ?? "").trim();
+          avatar.dataset.bafiaAvatarId = String(
+            user[PacketDataKeys_default.PLAYER_OBJECT_ID] ?? user[PacketDataKeys_default.OBJECT_ID] ?? ""
+          );
+          avatarWrap.appendChild(avatar);
+          const decorations = user.dcrs ?? {};
           try {
-            this.el.remove();
+            applyPhotoBorder(
+              avatar,
+              decorations,
+              3
+            );
           } catch {
           }
-          this.el = createElement("div", {
-            css: {
-              display: "flex",
-              flexDirection: "column",
-              padding: "20px"
-            },
-            appendTo: this.element
+          getDefaultAvatar().then((src) => {
+            if (!avatar.src)
+              avatar.src = src;
+          }).catch(() => {
           });
-          const info = createElement("div", {
-            text: "" + timer,
-            css: {
-              margin: "5px"
+          getAvatarImg(
+            {
+              [PacketDataKeys_default.PLAYER_OBJECT_ID]: user[PacketDataKeys_default.PLAYER_OBJECT_ID],
+              [PacketDataKeys_default.OBJECT_ID]: user[PacketDataKeys_default.OBJECT_ID],
+              [PacketDataKeys_default.PHOTO]: user[PacketDataKeys_default.PHOTO]
             },
-            appendTo: this.el
+            { foreground: true, target: avatar }
+          ).then((src) => {
+            if (src)
+              avatar.src = src;
+          }).catch(() => {
           });
-          const eroles = {};
-          function addRole(role) {
-            const e = createElement("div", {
-              css: {
-                display: "flex",
-                alignItems: "center",
-                width: "100%",
-                padding: "5px",
-                margin: "3px",
-                borderRadius: "5px",
-                background: "linear-gradient(90deg, transparent, #81be81)"
-              },
-              appendTo: self2.el
-            });
-            const img = createElement("img", {
-              width: 30,
-              appendTo: e
-            });
-            const inp = createElement("input", {
-              type: "checkbox",
-              css: {
-                zoom: 2
-              },
-              checked: true,
-              appendTo: e
-            });
-            const span = createElement("span", {
-              text: RuRoles[role - 1],
-              css: {
-                marginLeft: "5px"
-              },
-              appendTo: e
-            });
-            const right = createElement("span", {
-              text: "12 / 12",
-              css: {
-                marginLeft: "5px",
-                marginRight: "0 auto"
-              },
-              appendTo: e
-            });
-            inp.onchange = () => {
-              if (inp.checked) {
-                App_default.server.send("mmsr", { r: role });
-              } else {
-                App_default.server.send("mmusr", { r: role });
+          const online = document.createElement("span");
+          online.style.position = "absolute";
+          online.style.left = "-2px";
+          online.style.top = "-2px";
+          online.style.width = "9px";
+          online.style.height = "9px";
+          online.style.border = "2px solid white";
+          online.style.borderRadius = "50%";
+          online.style.background = Number(
+            user[PacketDataKeys_default.IS_ONLINE]
+          ) === 1 ? "#7fe12d" : "#8d8d8d";
+          avatarWrap.appendChild(online);
+          const nameRow = document.createElement("div");
+          nameRow.style.minWidth = "0";
+          nameRow.style.display = "flex";
+          nameRow.style.alignItems = "center";
+          nameRow.style.gap = "7px";
+          nameRow.style.overflow = "hidden";
+          nameRow.style.position = "relative";
+          nameRow.style.zIndex = "0";
+          nameRow.style.isolation = "isolate";
+          row.appendChild(nameRow);
+          const nameWrap = document.createElement("div");
+          nameWrap.style.display = "inline-flex";
+          nameWrap.style.alignItems = "center";
+          nameWrap.style.minWidth = "0";
+          nameWrap.style.maxWidth = "100%";
+          nameRow.appendChild(nameWrap);
+          const name = document.createElement("div");
+          name.textContent = String(
+            user[PacketDataKeys_default.USERNAME] ?? ""
+          );
+          name.style.fontSize = "14px";
+          name.style.fontWeight = "bold";
+          name.style.whiteSpace = "nowrap";
+          name.style.overflow = "hidden";
+          name.style.textOverflow = "ellipsis";
+          name.style.maxWidth = "100%";
+          nameWrap.appendChild(name);
+          try {
+            renderUsernameDecorations(
+              nameWrap,
+              name,
+              decorations,
+              {
+                backgroundPadding: "2px 7px",
+                animationPadding: "2px 9px",
+                animationMinHeight: "23px",
+                borderRadius: "8px"
               }
-            };
-            getRoleImg(role).then((e2) => img.src = e2);
-            eroles[role + ""] = { element: e, right, many: 12 };
+            );
+          } catch {
           }
-          addRole(6 /* TERRORIST */);
-          addRole(9 /* BARMAN */);
-          addRole(11 /* INFORMER */);
-          addRole(2 /* DOCTOR */);
-          addRole(5 /* LOVER */);
-          addRole(7 /* JOURNALIST */);
-          addRole(8 /* BODYGUARD */);
-          addRole(10 /* SPY */);
-          this.setInterval("selection", () => {
-            try {
-              timer--;
-              info.innerHTML = "" + timer;
-            } catch {
-            }
-          }, 1e3);
-          this.on("message", (d) => {
-      if (!this.currentLoad(App_default.server.webSocket)) return;
-            if (d[PacketDataKeys_default.TYPE] == "mmrc") {
-              for (let r in d.mmrc) {
-                const i = d.mmrc[r];
-                const e = eroles[r];
-                if (e) {
-                  e.many = i;
-                  if (e.many > 5) {
-                    e.element.style.background = "linear-gradient(90deg, transparent, #81be81)";
-                  } else {
-                    e.element.style.background = "linear-gradient(90deg, transparent, #c05656)";
-                  }
-                  e.right.innerHTML = `${i} / 12`;
-                }
-              }
-            } else if (d[PacketDataKeys_default.TYPE] == "mmrr") {
-              const room = {
-                objectId: d[PacketDataKeys_default.OBJECT_ID]
-              };
-              App_default.server.send("mmruk", {});
-              App_default.screen = new Room(room.objectId, {
-                isMM: true,
-                sendRoomEnter: false,
-                dontWaitForAnswer: true
-              });
-            }
-          }).key("search");
+          const vipVariant = String(user.v ?? "").trim();
+          if (vipVariant && vipVariant !== "0" && vipVariant !== "null" && vipVariant !== "undefined") {
+            const vip = document.createElement("span");
+            vip.textContent = vipVariant === "1" ? "👑" : vipVariant;
+            vip.style.fontSize = "15px";
+            vip.style.flexShrink = "0";
+            nameRow.appendChild(vip);
+          }
+          const value = document.createElement("div");
+          value.textContent = `🏆 ${user[PacketDataKeys_default.RATING_VALUE] ?? 0}`;
+          value.style.fontSize = "14px";
+          value.style.fontWeight = "600";
+          value.style.whiteSpace = "nowrap";
+          value.style.paddingLeft = "6px";
+          row.appendChild(value);
         }
+      );
+    } catch {
+      pedestalList.innerHTML = "";
+      const failed = document.createElement("div");
+      failed.textContent = "Не удалось загрузить пьедестал";
+      failed.style.padding = "14px";
+      failed.style.textAlign = "center";
+      failed.style.color = "#222";
+      pedestalList.appendChild(failed);
+    }
+  }
+  count(n, max = Number.MAX_SAFE_INTEGER) {
+    return Number.isSafeInteger(n) && n >= 0 && n <= max ? n : void 0;
+  }
+  stopClock() {
+    this.removeInterval("match");
+    this.until = void 0;
+  }
+  clock(seconds, same = false) {
+    const n = this.count(seconds);
+    if (!same) this.stopClock();
+    if (n !== void 0) this.until = Math.min(this.until ?? Infinity, Date.now() + n * 1e3);
+    this.tickClock();
+  }
+  left() {
+    return this.until === void 0 ? void 0 : Math.max(0, Math.ceil((this.until - Date.now()) / 1e3));
+  }
+  tickClock = () => {
+    if (this.lifecycleClosed) return;
+    const left = this.left();
+    const clock = this.ui("time");
+    clock.hidden = left === void 0;
+    if (left === void 0) return;
+    clock.textContent = String(Math.floor(left / 60)).padStart(2, "0") + ":" + String(left % 60).padStart(2, "0");
+    if (!left || document.hidden) this.removeInterval("match");
+    else if (!this.intervals.has("match")) this.setInterval("match", this.tickClock, 250);
+    if (!left) this.render();
+  };
+  render() {
+    const phase = this.phase;
+    const roles = phase === "roles";
+    const offer = ["offer", "sent", "accepted"].includes(phase);
+    const searching = phase === "search";
+    const expired = this.left() === 0;
+    const timed = offer || roles;
+    this.element.dataset.role = String(roles);
+    this.ui("queue").textContent = String(this.queue ?? "—");
+    this.ui("roles").hidden = !roles;
+    this.ui("time").hidden = !timed || this.until === void 0;
+    this.ui("progress").hidden = !searching && !offer;
+    if (searching || offer) {
+      const value = searching ? this.found : this.accepted;
+      this.ui("label").textContent = searching ? "Найдено игроков" : "Приняли матч";
+      this.ui("count").textContent = (value ?? "—") + " / " + this.size;
+      const track = this.ui("track");
+      if (track.children.length !== this.size) {
+        track.replaceChildren(...Array.from({ length: this.size }, () => document.createElement("i")));
+      }
+      Array.from(track.children).forEach((el, i) => el.classList.toggle("on", i < (value ?? 0)));
+    }
+    const title = {
+      loading: "Проверяем статус",
+      idle: this.inRoom ? "Матч уже идёт" : "Поиск матча",
+      search: "Ищем игроков",
+      offer: "Матч найден",
+      sent: "Ответ отправлен",
+      accepted: "Вы приняли матч",
+      roles: "Выбор ролей",
+      return: "Возвращаемся в матч",
+      enter: "Входим в матч",
+      offline: "Нет соединения"
+    }[phase];
+    this.ui("title").textContent = timed && expired ? "Время вышло" : title;
+    let note = this.notice;
+    let label = "", primary = true;
+    if (phase === "idle") {
+      label = this.inRoom ? "Вернуться в игру" : "Начать поиск";
+      if (!note && !this.inRoom) note = "За столом 12 игроков.";
+    } else if (searching) {
+      label = "Отменить поиск";
+      primary = false;
+    } else if (timed) {
+      if (expired || this.until === void 0) {
+        note = expired ? "Ждём решения сервера." : "Сервер не передал время.";
+        label = "Обновить статус";
+        primary = false;
+      } else if (phase === "offer") {
+        label = "Принять матч";
+      } else if (phase === "sent") note = "Ждём подтверждения сервера.";
+      else if (phase === "accepted") note = this.accepted === this.size ? "Ждём начала матча." : "Ждём остальных игроков.";
+      if (roles) for (const input of this.roleInputs.values()) input.disabled = !this.left();
+    } else if (phase === "offline") {
+      note = "После подключения проверим статус матча.";
+      if (this.live()) label = "Обновить статус";
+    } else if (this.notice) label = "Обновить статус";
+    this.ui("note").textContent = note;
+    this.ui("note").hidden = !note;
+    let button = this.action();
+    if (button.dataset.phase !== phase || button.textContent !== label) {
+      const fresh = button.cloneNode(false);
+      fresh.dataset.phase = phase;
+      button.replaceWith(fresh);
+      button = fresh;
+    }
+    button.hidden = !label;
+    button.disabled = !label;
+    button.classList.toggle("bfa-primary", primary);
+    button.textContent = label;
+    this.ui("leave").hidden = phase !== "offer" || expired;
+    button.onclick = () => {
+      if (!this.live() || phase !== this.phase || button !== this.action() || button.hidden || document.hidden) return;
+      if (label === "Обновить статус") {
+        this.refresh();
+        return;
+      }
+      if (phase === "offer") {
+        if (!this.left()) {
+          this.tickClock();
+          return;
+        }
+        if (!App_default.server.send("mmag", {})) {
+          this.disconnect();
+          return;
+        }
+        this.phase = "sent";
+      } else if (searching) {
+        if (performance.now() - this.lastAction < 350) return;
+        this.cancel();
+        return;
+      } else if (phase === "idle") {
+        if (performance.now() - this.lastAction < 350) return;
+        this.lastAction = performance.now();
+        if (!App_default.server.send(this.inRoom ? "mmrtr" : "mmauk", this.inRoom ? {} : { mmbpa: 12 })) {
+          this.disconnect();
+          return;
+        }
+        this.phase = this.inRoom ? "return" : "search";
+        if (this.inRoom) this.watchStatus();
+        this.cancelled = false;
+        this.notice = "";
+        this.found = void 0;
+        this.size = 12;
+      }
+      this.render();
+    };
+  }
+  idle(note = "") {
+    this.stopClock();
+    this.removeTimeout("status");
+    this.phase = "idle";
+    this.resumeSent = false;
+    this.notice = note;
+    this.accepted = this.found = void 0;
+    this.render();
+  }
+  cancel() {
+    if (!App_default.server.send("mmruk", {})) {
+      this.disconnect();
+      return;
+    }
+    this.cancelled = true;
+    this.lastAction = performance.now();
+    this.idle("Вы вышли из поиска.");
+    App_default.server.send("mmguiabk", { mmbpa: 12 });
+  }
+  receive(d) {
+    if (!this.live() || this.phase === "enter" || this.phase === "offline" || !d) return;
+    const initial = this.phase === "loading";
+    const offering = ["offer", "sent", "accepted"].includes(this.phase);
+    if (d.ty === "mmuiabk") {
+      if (this.count(d.mmuiabk) !== void 0) {
+        this.queue = d.mmuiabk;
+        this.ui("queue").textContent = String(this.queue);
+      }
+      return;
+    }
+    if (d.ty === "mmrr") {
+      if (!initial && !["return", "roles", "sent", "accepted"].includes(this.phase)) return;
+      const id = d.rr?.o ?? d.o;
+      if (typeof id !== "string" || !id.trim() || d.rr?.o && d.o && d.o !== d.rr.o) return;
+      this.phase = "enter";
+      this.stopClock();
+      this.removeTimeout("status");
+      queueMicrotask(() => {
+        if (!this.live() || this.phase !== "enter") return;
+        if (!initial) App_default.server.send("mmruk", {});
+        App_default.screen = new Room(id, {
+          isMM: true,
+          sendRoomEnter: false,
+          dontWaitForAnswer: true,
+          selectedRoles: Array.isArray(d.rr?.sr) ? d.rr.sr : void 0
+        });
+      });
+      return;
+    }
+    if (initial && ["mmms", "mmag", "mmsr", "mmis", "mmib", "mmss", "mmunag", "mmneue", "nelfmm"].includes(d.ty)) {
+      this.removeTimeout("status");
+      this.notice = "";
+      void this.loadOwnCompetitiveScore(this.ui("score"));
+      void this.loadPedestal(this.ui("list"));
+    }
+    switch (d.ty) {
+      case "mmms":
+        if (!initial && this.phase !== "idle") return;
+        this.inRoom = !!d.mmms?.mmuir;
+        this.idle();
+        return;
+      case "mmis":
+        if (!initial && (this.phase !== "idle" || this.cancelled || this.inRoom)) return;
+        this.inRoom = false;
+        this.notice = "";
+        this.resumeSent = false;
+        this.phase = "search";
+        this.size = 12;
+        this.found = void 0;
+        break;
+      case "mmfun":
+        if (this.phase !== "search" || this.count(d.mmfun, this.size) === void 0) return;
+        this.found = d.mmfun;
+        break;
+      case "mmag":
+        if (!initial && this.phase !== "search" && !offering) return;
+        if (!offering) {
+          this.inRoom = false;
+          this.size = this.count(d.mmbpa, 100) || 12;
+          this.accepted = void 0;
+          this.phase = this.resumeSent ? "sent" : "offer";
+          this.resumeSent = false;
+        }
+        if (d.mmcuag === true) this.phase = "accepted";
+        if (this.count(d.mmagua, this.size) !== void 0 && (!offering || this.accepted === void 0))
+          this.accepted = d.mmagua;
+        this.clock(d.mmlt, offering);
+        break;
+      case "mmagu":
+        if (!offering || this.count(d.mmagua, this.size) === void 0) return;
+        this.accepted = d.mmagua;
+        break;
+      case "mmcuag":
+        if (this.phase !== "sent" || d.mmcuag !== void 0 && d.mmcuag !== true) return;
+        this.phase = "accepted";
+        break;
+      case "mmsr": {
+        if (!initial && !["roles", "sent", "accepted"].includes(this.phase)) return;
+        const same = this.phase === "roles";
+        this.phase = "roles";
+        this.inRoom = false;
+        if (!same) {
+          this.size = this.count(d.mmbpa, 100) || this.size;
+          this.buildRoles();
+        }
+        this.updateRoles(d);
+        this.clock(d.mmlt, same);
+        break;
+      }
+      case "mmrc":
+      case "mmcusr":
+        if (this.phase === "roles") this.updateRoles(d);
+        return;
+      case "mmss":
+      case "mmunag":
+      case "mmib":
+      case "mmneue":
+      case "nelfmm":
+        if (this.phase === "idle" && d.ty !== "mmib") return;
+        this.cancelled = true;
+        this.idle({
+          mmss: "Поиск остановлен.",
+          mmunag: "Не все игроки приняли матч.",
+          mmib: "Поиск временно заблокирован.",
+          mmneue: "Недостаточно энергии.",
+          nelfmm: "Недостаточный уровень."
+        }[d.ty]);
+        if (d.ty === "mmib") MessageBox_default("Поиск игр временно заблокирован." + (d.mmbt === 1 ? " Вы не присоединились к предыдущей игре." : ""));
+        return;
+      default:
+        return;
+    }
+    this.render();
+  }
+  buildRoles() {
+    const box = this.ui("roles");
+    box.replaceChildren();
+    this.roleInputs.clear();
+    this.roleNumbers.clear();
+    for (const r of [Roles.TERRORIST, Roles.BARMAN, Roles.INFORMER, Roles.DOCTOR, Roles.LOVER, Roles.JOURNALIST, Roles.BODYGUARD, Roles.SPY]) {
+      const row = document.createElement("label");
+      const img = document.createElement("img");
+      getRoleImg(r).then((src) => img.src = src);
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.checked = true;
+      const count = document.createElement("b");
+      count.textContent = "—";
+      row.append(input, img, RuRoles[r - 1], count);
+      box.append(row);
+      this.roleInputs.set(r, input);
+      this.roleNumbers.set(r, count);
+      input.onchange = () => {
+        if (this.phase !== "roles" || !this.live() || !this.left() || document.hidden || this.roleInputs.get(r) !== input || !App_default.server.send(input.checked ? "mmsr" : "mmusr", { r })) input.checked = !input.checked;
       };
+    }
+  }
+  updateRoles(d) {
+    for (const [r, input] of this.roleInputs) {
+      if (Array.isArray(d.mmcusr) && d.mmcusr.every(Number.isInteger)) input.checked = d.mmcusr.includes(r);
+      const votes = this.count(d.mmrc?.[r], this.size);
+      if (votes !== void 0) this.roleNumbers.get(r).textContent = votes + " / " + this.size;
+    }
+  }
+};
     }
   });
 
@@ -39317,57 +39520,6 @@ ${format_default(timeout, "genitive")}`,
               stroke-width="2"/>
     </svg>
   `;
-  }
-  function renderTintedLottie(container, animationData2, color) {
-    releaseDecoration(container);
-    container.innerHTML = "";
-    if (!animationData2) {
-      return null;
-    }
-    const animation = import_lottie_web3.default.loadAnimation({
-      container,
-      renderer: "svg",
-      loop: true,
-      autoplay: true,
-      rendererSettings: {
-        preserveAspectRatio: "none"
-      },
-      animationData: JSON.parse(JSON.stringify(animationData2))
-    });
-    trackDecoration(container, animation);
-    if (color) {
-      animation.addEventListener("DOMLoaded", () => {
-        const svg = container.querySelector("svg");
-        if (!svg) return;
-        const rootGroup = svg.querySelector("g");
-        if (!rootGroup) return;
-        const ns = "http://www.w3.org/2000/svg";
-        let defs = svg.querySelector("defs");
-        if (!defs) {
-          defs = document.createElementNS(ns, "defs");
-          svg.insertBefore(defs, svg.firstChild);
-        }
-        const filter = document.createElementNS(ns, "filter");
-        const filterId = `shopUsernameTint_${Math.random().toString(36).slice(2)}`;
-        filter.setAttribute("id", filterId);
-        filter.setAttribute("x", "-50%");
-        filter.setAttribute("y", "-50%");
-        filter.setAttribute("width", "200%");
-        filter.setAttribute("height", "200%");
-        const flood = document.createElementNS(ns, "feFlood");
-        flood.setAttribute("flood-color", color);
-        flood.setAttribute("result", "tintColor");
-        const composite = document.createElementNS(ns, "feComposite");
-        composite.setAttribute("in", "tintColor");
-        composite.setAttribute("in2", "SourceAlpha");
-        composite.setAttribute("operator", "in");
-        filter.appendChild(flood);
-        filter.appendChild(composite);
-        defs.appendChild(filter);
-        rootGroup.setAttribute("filter", `url(#${filterId})`);
-      });
-    }
-    return animation;
   }
   function openShopModal(root, title, build) {
     const cleanup = [];
@@ -39453,7 +39605,7 @@ ${format_default(timeout, "genitive")}`,
     );
     root.appendChild(overlay);
   }
-  var import_lottie_web3, usernameAnimations3, Shop;
+  var Shop;
   var init_Shop = __esm({
     "game/src/screen/Shop.ts"() {
       init_App();
@@ -39461,1838 +39613,300 @@ ${format_default(timeout, "genitive")}`,
       init_Resources();
       init_Dashboard();
       init_Screen();
-      import_lottie_web3 = __toESM(require_lottie());
       init_mobile();
       init_Decorations();
-      init_arrows_0();
-      init_arrows_1();
-      init_arrows_2();
-      init_arrows_3();
-      init_gradient_0();
-      init_gradient_1();
-      init_gradient_2();
-      init_rings_0();
-      init_stars_pop_style_0();
-      init_dots_0();
-      init_dots_1();
-      init_sky_birds_0();
-      usernameAnimations3 = {
-        "arrows_0.json": arrows_0_default,
-        "arrows_1.json": arrows_1_default,
-        "arrows_2.json": arrows_2_default,
-        "arrows_3.json": arrows_3_default,
-        "gradient_0.json": gradient_0_default,
-        "gradient_1.json": gradient_1_default,
-        "gradient_2.json": gradient_2_default,
-        "rings_0.json": rings_0_default,
-        "stars_pop_style_0.json": stars_pop_style_0_default,
-        "dots_0.json": dots_0_default,
-        "dots_1.json": dots_1_default,
-        "sky_birds_0.json": sky_birds_0_default
-      };
-      Shop = class extends Screen {
-        constructor() {
-          super("Shop");
-          App_default.title = "\u041C\u0430\u0433\u0430\u0437\u0438\u043D";
-          this.element.style.height = "100%";
-          this.element.style.maxHeight = "100%";
-          this.element.style.overflow = "hidden";
-          this.element.style.display = "flex";
-          this.element.style.flexDirection = "column";
-          this.element.id = 'bafia-shop';
-    
-    const shopStyle = document.createElement('style');shopStyle.textContent = '#bafia-shop{position:relative;box-sizing:border-box;color:#3c302c;text-align:left;font-family:Arial,sans-serif}\n#bafia-shop .bsh-header{position:relative;flex:0 0 auto;min-height:49px;display:flex;align-items:center;justify-content:center;padding:7px 43px;background:linear-gradient(180deg,#e04a54,#c4323e);color:#fff;border-bottom:1px solid #a52c36;box-sizing:border-box}\n#bafia-shop .bsh-header label{font-size:19px;font-weight:700;line-height:1.2;text-align:center;color:#fff;text-shadow:none}\n#bafia-shop .bsh-back{position:absolute;left:8px;top:50%;transform:translateY(-50%);height:34px;width:34px;padding:0;display:grid;place-items:center;background:#ffffff16;border:1px solid #ffffff55;border-radius:9px;box-shadow:none}\n#bafia-shop .bsh-content{min-height:0;scrollbar-width:thin;scrollbar-color:#a48e83 transparent;overscroll-behavior:contain}\n#bafia-shop .bsh-wallet{flex-wrap:wrap;gap:8px;border-bottom:1px solid #b7aaa0}\n#bafia-shop .bsh-balances{min-width:0;flex-wrap:wrap;justify-content:flex-end}\n#bafia-shop .bsh-balance{border:1px solid #b9a99b;box-sizing:border-box;font-variant-numeric:tabular-nums;white-space:nowrap}\n#bafia-shop .bsh-balance svg{display:block}\n#bafia-shop .bsh-list{width:100%;max-width:820px;margin:0 auto}\n#bafia-shop .bsh-card{min-width:0;border:1px solid #bcafa4;box-sizing:border-box;box-shadow:0 1px 2px #5436240e;overflow:hidden}\n#bafia-shop .bsh-vip{border-left:3px solid #aa8647}\n#bafia-shop .bsh-vip-top{flex-wrap:wrap}\n#bafia-shop .bsh-vip-title{color:#584330}\n#bafia-shop .bsh-coins{min-width:0}\n#bafia-shop .bsh-coin-card{display:flex;flex-direction:column;align-items:stretch}\n#bafia-shop .bsh-coin-description{flex:1;line-height:1.3;color:#65534b}\n#bafia-shop .bsh-decoration>div{min-width:0}\n#bafia-shop .bsh-decoration-title{line-height:1.2;overflow-wrap:anywhere}\n#bafia-shop .bsh-description{color:#65534b;overflow-wrap:anywhere}\n#bafia-shop .bsh-preview-area{max-width:100%;min-width:0}\n#bafia-shop .bsh-picker,#bafia-shop select{min-width:0;max-width:100%;box-sizing:border-box;text-align:left;font-family:inherit}\n#bafia-shop .bsh-picker>span:not(:last-child){min-width:0;overflow:hidden;text-overflow:ellipsis}\n#bafia-shop .bsh-buy,#bafia-shop .bsh-secondary{min-width:0;max-width:100%;box-sizing:border-box;box-shadow:none;cursor:pointer;font-family:inherit}\n#bafia-shop .bsh-buy svg{flex:none}\n#bafia-shop .bsh-buy:focus-visible,#bafia-shop .bsh-picker:focus-visible,#bafia-shop .bsh-secondary:focus-visible,#bafia-shop select:focus-visible{outline:2px solid #a63740;outline-offset:1px}\n#bafia-shop .bsh-modal{min-width:0;min-height:0}\n#bafia-shop .bsh-modal-body{min-height:0;scrollbar-width:thin;scrollbar-color:#a48e83 transparent;overscroll-behavior:contain}\n#bafia-shop .bsh-modal-body button{min-width:0;box-sizing:border-box;box-shadow:none}\n';this.element.appendChild(shopStyle);
-          const header = document.createElement("div");
-          header.className = "bsh-header";
-          this.element.appendChild(header);
-          const back = document.createElement("button");
-          back.className = "bsh-back";back.setAttribute("aria-label","Назад");
-          back.onclick = () => this.emit("back");
-          header.appendChild(back);
-          const backImg = document.createElement("img");
-          backImg.width = 24;
-          getTexture("ui/Jb.png").then((e) => backImg.src = e);
-          back.appendChild(backImg);
-          const title = document.createElement("label");
-          title.textContent = "\u041C\u0430\u0433\u0430\u0437\u0438\u043D";
-          header.appendChild(title);
-          const content2 = document.createElement("div");
-    content2.className = "bsh-content";
-          content2.style.flex = "1";
-          content2.style.overflowY = "auto";
-          content2.style.padding = "14px";
-          content2.style.boxSizing = "border-box";
-          content2.style.color = "#65534b";
-          this.element.appendChild(content2);
-          const loading = document.createElement("div");
-          loading.textContent = "\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0430...";
-          loading.style.fontSize = "18px";loading.style.color="#f0e5dc";
-          content2.appendChild(loading);
-          (async () => {
-            try {
-              let updateShopBalances = function(accountCoins) {
-                if (!accountCoins) {
-                  return;
-                }
-                gold = Number(
-                  accountCoins[PacketDataKeys_default.GOLD_COINS]
-                ) || 0;
-                silver = Number(
-                  accountCoins[PacketDataKeys_default.SILVER_COINS]
-                ) || 0;
-                goldText.textContent = `${gold}`;
-                silverText.textContent = `${silver.toLocaleString("ru-RU")}`;
-                App_default.user.goldCoins = gold;
-                App_default.user.sliverCoins = silver;
-              }, updateVipPrice = function() {
-                const selected = vipGoldOffers.find(
-                  (offer) => `${offer.moid}` === vipSelect.value
-                );
-                if (!selected) {
-                  vipBuy.textContent = "\u2014";
-                  return;
-                }
-                vipBuy.textContent = `${selected.mop} \u{1F7E1}`;
-              }, updateSilverItem = function() {
-                const item = silverItems.find(
-                  (item2) => item2.mpid === silverSelect.value
-                );
-                if (!item) return;
-                silverDescription.textContent = `\u0414\u043E\u0431\u0430\u0432\u043B\u044F\u0435\u0442 ${Number(item.mca).toLocaleString("ru-RU")} \u0441\u0435\u0440\u0435\u0431\u0440\u044F\u043D\u044B\u0445 \u043C\u043E\u043D\u0435\u0442`;
-                silverBuy.textContent = `${item.mop} \u{1F7E1}`;
-              }, updateGoldItem = function() {
-                const item = goldItems.find(
-                  (item2) => item2.mpid === goldSelect.value
-                );
-                if (!item) return;
-                goldDescription.textContent = `\u0414\u043E\u0431\u0430\u0432\u043B\u044F\u0435\u0442 ${Number(item.mca).toLocaleString("ru-RU")} \u0437\u043E\u043B\u043E\u0442\u044B\u0445 \u043C\u043E\u043D\u0435\u0442`;
-                goldBuy.textContent = "\u041A\u0443\u043F\u0438\u0442\u044C";
-              };
-              loading.textContent = "\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0430...";
-              App_default.server.send(PacketDataKeys_default.MARKET_GET, {
-                [PacketDataKeys_default.USER_OBJECT_ID]: App_default.user.objectId,
-                [PacketDataKeys_default.TOKEN]: App_default.user.token
-              });
-              const data2 = await App_default.server.requirePacket(PacketDataKeys_default.MARKET_GET);
-              const market = data2[PacketDataKeys_default.MARKET];
-              console.log("MARKET:", market);
-              const coins = market[PacketDataKeys_default.USER_ACCOUNT_COINS];
-              content2.innerHTML = "";
-              content2.style.padding = "0";
-              content2.style.color = "#111";
-              let gold = Number(coins?.[PacketDataKeys_default.GOLD_COINS]) || 0;
-              let silver = Number(coins?.[PacketDataKeys_default.SILVER_COINS]) || 0;
-              const vipItems = market?.mitms ?? [];
-              const silverItems = market?.[PacketDataKeys_default.MARKET_SILVER_COIN_ITEMS] ?? [];
-              const goldItems = market?.[PacketDataKeys_default.MARKET_BILLING_ITEM] ?? [];
-              const moneyHeader = document.createElement("div");
-    moneyHeader.className = "bsh-wallet";
-              moneyHeader.style.background = "rgba(214,206,198,.88)";
-              moneyHeader.style.padding = "9px 12px";
-              moneyHeader.style.display = "flex";
-              moneyHeader.style.alignItems = "center";
-              moneyHeader.style.justifyContent = "space-between";
-              moneyHeader.style.boxSizing = "border-box";
-              content2.appendChild(moneyHeader);
-              const moneyTitle = document.createElement("div");
-              moneyTitle.textContent = "\u0412\u0430\u0448\u0438 \u043C\u043E\u043D\u0435\u0442\u044B";
-              moneyTitle.style.color = "#65534b";
-              moneyTitle.style.fontSize = "15px";
-              moneyTitle.style.fontWeight = "bold";
-              moneyHeader.appendChild(moneyTitle);
-              const balances = document.createElement("div");
-    balances.className = "bsh-balances";
-              balances.style.display = "flex";
-              balances.style.gap = "8px";
-              moneyHeader.appendChild(balances);
-              const goldBalance = document.createElement("div");
-    goldBalance.className = "bsh-balance";
-              goldBalance.style.display = "flex";
-              goldBalance.style.alignItems = "center";
-              goldBalance.style.gap = "5px";
-              goldBalance.style.background = "#e0d7cf";
-              goldBalance.style.borderRadius = "9px";
-              goldBalance.style.padding = "5px 8px";
-              goldBalance.style.color = "#44352e";
-              goldBalance.style.fontSize = "16px";
-              goldBalance.style.fontWeight = "bold";
-              balances.appendChild(goldBalance);
-              const goldText = document.createElement("span");
-              goldText.textContent = `${gold}`;
-              goldBalance.appendChild(goldText);
-              const goldCoin = document.createElement("span");
-              goldCoin.innerHTML = `
-<svg width="21" height="21" viewBox="0 0 32 32">
-  <circle cx="16" cy="16" r="14"
-          fill="#ffd438"
-          stroke="#c99500"
-          stroke-width="2"/>
-  <circle cx="16" cy="16" r="10"
-          fill="#ffb51b"
-          stroke="#ffe270"
-          stroke-width="2"/>
-</svg>
-`;
-              goldBalance.appendChild(goldCoin);
-              const silverBalance = document.createElement("div");
-    silverBalance.className = "bsh-balance";
-              silverBalance.style.display = "flex";
-              silverBalance.style.alignItems = "center";
-              silverBalance.style.gap = "5px";
-              silverBalance.style.background = "#e0d7cf";
-              silverBalance.style.borderRadius = "9px";
-              silverBalance.style.padding = "5px 8px";
-              silverBalance.style.color = "#44352e";
-              silverBalance.style.fontSize = "16px";
-              silverBalance.style.fontWeight = "bold";
-              balances.appendChild(silverBalance);
-              const silverText = document.createElement("span");
-              silverText.textContent = `${silver.toLocaleString("ru-RU")}`;
-              silverBalance.appendChild(silverText);
-              const silverCoin = document.createElement("span");
-              silverCoin.innerHTML = `
-<svg width="21" height="21" viewBox="0 0 32 32">
-  <circle cx="16" cy="16" r="14"
-          fill="#dce4ee"
-          stroke="#76879d"
-          stroke-width="2"/>
-  <circle cx="16" cy="16" r="10"
-          fill="#9badc4"
-          stroke="#edf3f9"
-          stroke-width="2"/>
-</svg>
-`;
-              silverBalance.appendChild(silverCoin);
-              const shopList = document.createElement("div");
-    shopList.className = "bsh-list";
-              shopList.style.padding = "10px";
-              shopList.style.display = "flex";
-              shopList.style.flexDirection = "column";
-              shopList.style.gap = "8px";
-              shopList.style.boxSizing = "border-box";
-              content2.appendChild(shopList);
-              let decorationPurchasePending = null;
-              let decorationPurchaseTimer = null;
-              this.on("message", (json) => {
-                if (!decorationPurchasePending) {
-                  return;
-                }
-                const pending = decorationPurchasePending;
-                decorationPurchasePending = null;
-                if (decorationPurchaseTimer) {
-                  clearTimeout(
-                    decorationPurchaseTimer
-                  );
-                  decorationPurchaseTimer = null;
-                }
-                pending.restore();
-                console.log(
-                  "BUY_DECORATION RESPONSE:",
-                  json
-                );
-                if (json?.ty === "umbds") {
-                  updateShopBalances(
-                    json?.[PacketDataKeys_default.USER_ACCOUNT_COINS]
-                  );
-                  openShopModal(
-                    this.element,
-                    "\u041F\u041E\u041A\u0423\u041F\u041A\u0410 \u0423\u0421\u041F\u0415\u0428\u041D\u0410",
-                    (body) => {
-                      const message = document.createElement("div");
-                      message.innerHTML = `
-          <b>${pending.title}</b> \u043A\u0443\u043F\u043B\u0435\u043D.<br><br>
-          \u0417\u043E\u043B\u043E\u0442\u043E: <b>${gold.toLocaleString("ru-RU")}</b><br>
-          \u0421\u0435\u0440\u0435\u0431\u0440\u043E: <b>${silver.toLocaleString("ru-RU")}</b>
-        `;
-                      message.style.fontSize = "17px";
-                      message.style.lineHeight = "1.4";
-                      message.style.color = "#111";
-                      body.appendChild(message);
-                    }
-                  );
-                  return;
-                }
-                if (json?.ty === "nece") {
-                  openShopModal(
-                    this.element,
-                    "\u041D\u0415\u0414\u041E\u0421\u0422\u0410\u0422\u041E\u0427\u041D\u041E \u041C\u041E\u041D\u0415\u0422",
-                    (body) => {
-                      const message = document.createElement("div");
-                      message.textContent = `\u0421\u0435\u0440\u0432\u0435\u0440 \u043E\u0442\u043A\u043B\u043E\u043D\u0438\u043B \u043F\u043E\u043A\u0443\u043F\u043A\u0443. \u041D\u0435 \u0445\u0432\u0430\u0442\u0430\u0435\u0442 ${json?.data ?? ""} \u043C\u043E\u043D\u0435\u0442.`;
-                      message.style.fontSize = "17px";
-                      message.style.lineHeight = "1.4";
-                      message.style.color = "#111";
-                      body.appendChild(message);
-                    }
-                  );
-                  return;
-                }
-                openShopModal(
-                  this.element,
-                  "\u041E\u0422\u0412\u0415\u0422 \u0421\u0415\u0420\u0412\u0415\u0420\u0410",
-                  (body) => {
-                    const result = document.createElement("pre");
-                    result.textContent = JSON.stringify(json, null, 2);
-                    result.style.margin = "0";
-                    result.style.whiteSpace = "pre-wrap";
-                    result.style.wordBreak = "break-word";
-                    result.style.fontSize = "12px";
-                    result.style.color = "#111";
-                    body.appendChild(result);
-                  }
-                );
-              });
-              const buyDecoration = (title2, decorationId, offer, selectedParameters, button, restoreButton) => {
-                if (!offer || decorationPurchasePending) {
-                  return;
-                }
-                const coinType = Number(offer.moct);
-                const price = Number(offer.mop);
-                const currentBalance = coinType === 1 ? gold : silver;
-                const coinName = coinType === 1 ? "\u0437\u043E\u043B\u043E\u0442\u044B\u0445 \u043C\u043E\u043D\u0435\u0442" : "\u0441\u0435\u0440\u0435\u0431\u0440\u044F\u043D\u044B\u0445 \u043C\u043E\u043D\u0435\u0442";
-                const days = Math.round(
-                  Number(offer.mod) / 86400
-                );
-                if (price <= 0) {
-                  return;
-                }
-                if (currentBalance < price) {
-                  openShopModal(
-                    this.element,
-                    "\u041D\u0415\u0414\u041E\u0421\u0422\u0410\u0422\u041E\u0427\u041D\u041E \u041C\u041E\u041D\u0415\u0422",
-                    (body) => {
-                      const info = document.createElement("div");
-                      info.textContent = `\u041D\u0443\u0436\u043D\u043E ${price.toLocaleString("ru-RU")} ${coinName}, \u0430 \u0441\u0435\u0439\u0447\u0430\u0441 \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u043E ${currentBalance.toLocaleString("ru-RU")}.`;
-                      info.style.fontSize = "17px";
-                      info.style.lineHeight = "1.35";
-                      info.style.color = "#111";
-                      body.appendChild(info);
-                    }
-                  );
-                  return;
-                }
-                openShopModal(
-                  this.element,
-                  "\u041F\u041E\u0414\u0422\u0412\u0415\u0420\u0416\u0414\u0415\u041D\u0418\u0415 \u041F\u041E\u041A\u0423\u041F\u041A\u0418",
-                  (body, close) => {
-                    const warning = document.createElement("div");
-                    warning.innerHTML = `
-        \u0411\u0443\u0434\u0435\u0442 \u043A\u0443\u043F\u043B\u0435\u043D\u043E: <b>${title2}</b><br>
-        \u0421\u0440\u043E\u043A: <b>${days} ${days === 1 ? "\u0434\u0435\u043D\u044C" : "\u0434\u043D\u0435\u0439"}</b><br><br>
-        \u0421 \u0431\u0430\u043B\u0430\u043D\u0441\u0430 \u0441\u043F\u0438\u0448\u0435\u0442\u0441\u044F
-        <b>${price.toLocaleString("ru-RU")} ${coinName}</b>.
-      `;
-                    warning.style.fontSize = "17px";
-                    warning.style.lineHeight = "1.4";
-                    warning.style.color = "#111";
-                    body.appendChild(warning);
-                    const buttons = document.createElement("div");
-                    buttons.style.display = "grid";
-                    buttons.style.gridTemplateColumns = "1fr 1fr";
-                    buttons.style.gap = "10px";
-                    buttons.style.marginTop = "18px";
-                    body.appendChild(buttons);
-                    const cancel = document.createElement("button");
-                    cancel.textContent = "\u041E\u0442\u043C\u0435\u043D\u0430";
-                    cancel.style.height = "46px";
-                    cancel.style.border = "1px solid #777";
-                    cancel.style.borderRadius = "9px";
-                    cancel.style.background = "#cec5bd";
-                    cancel.style.fontSize = "17px";
-                    cancel.onclick = close;
-                    buttons.appendChild(cancel);
-                    const buy = document.createElement("button");
-                    buy.textContent = "\u041A\u0423\u041F\u0418\u0422\u042C";
-                    buy.style.height = "46px";
-                    buy.style.border = "1px solid #a83a43";
-                    buy.style.borderRadius = "9px";
-                    buy.classList.add("bfa-primary");
-                    buy.style.background = "#c63b46";
-                    buy.style.color = "white";
-                    buy.style.fontSize = "17px";
-                    buy.style.fontWeight = "bold";
-                    buttons.appendChild(buy);
-                    buy.onclick = () => {
-                      const request = {
-                        [PacketDataKeys_default.USER_OBJECT_ID]: App_default.user.objectId,
-                        [PacketDataKeys_default.TOKEN]: App_default.user.token,
-                        [PacketDataKeys_default.BUY_DECORATION_REQUEST]: {
-                          [PacketDataKeys_default.DECORATION_ID]: Number(decorationId),
-                          [PacketDataKeys_default.MARKET_OFFER_ID]: Number(offer.moid),
-                          [PacketDataKeys_default.SELECTED_PARAMETERS_IDS]: selectedParameters
-                        }
-                      };
-                      console.log(
-                        "BUY_DECORATION REQUEST:",
-                        request
-                      );
-                      close();
-                      decorationPurchasePending = {
-                        button,
-                        restore: restoreButton,
-                        title: title2
-                      };
-                      button.textContent = "\u041F\u041E\u041A\u0423\u041F\u041A\u0410...";
-                      App_default.server.send(
-                        PacketDataKeys_default.BUY_DECORATION,
-                        request
-                      );
-                      decorationPurchaseTimer = setTimeout(() => {
-                        if (!decorationPurchasePending) {
-                          return;
-                        }
-                        const pending = decorationPurchasePending;
-                        decorationPurchasePending = null;
-                        decorationPurchaseTimer = null;
-                        pending.restore();
-                        openShopModal(
-                          this.element,
-                          "\u041D\u0415\u0422 \u041E\u0422\u0412\u0415\u0422\u0410",
-                          (body2) => {
-                            const text2 = document.createElement("div");
-                            text2.textContent = "\u0421\u0435\u0440\u0432\u0435\u0440 \u043D\u0435 \u043F\u0440\u0438\u0441\u043B\u0430\u043B \u043E\u0442\u0432\u0435\u0442 \u0437\u0430 5 \u0441\u0435\u043A\u0443\u043D\u0434. \u041F\u043E\u043A\u0443\u043F\u043A\u0443 \u0430\u0432\u0442\u043E\u043C\u0430\u0442\u0438\u0447\u0435\u0441\u043A\u0438 \u043F\u043E\u0432\u0442\u043E\u0440\u044F\u0442\u044C \u043D\u0435 \u0431\u0443\u0434\u0435\u043C.";
-                            text2.style.fontSize = "17px";
-                            text2.style.lineHeight = "1.35";
-                            text2.style.color = "#111";
-                            body2.appendChild(text2);
-                          }
-                        );
-                      }, 5e3);
-                    };
-                  }
-                );
-              };
-              const vipBlock = document.createElement("div");
-    vipBlock.className = "bsh-card bsh-vip";
-              vipBlock.style.background = "rgba(224,217,210,.84)";
-              vipBlock.style.borderRadius = "10px";
-              vipBlock.style.padding = "12px";
-              vipBlock.style.boxSizing = "border-box";
-              shopList.appendChild(vipBlock);
-              const vipTop = document.createElement("div");
-    vipTop.className = "bsh-vip-top";
-              vipTop.style.display = "flex";
-              vipTop.style.alignItems = "center";
-              vipTop.style.justifyContent = "space-between";
-              vipTop.style.gap = "10px";
-              vipBlock.appendChild(vipTop);
-              const vipTitle = document.createElement("div");
-    vipTitle.className = "bsh-vip-title";
-              vipTitle.innerHTML = `\u{1F451} <b>VIP \u0430\u043A\u043A\u0430\u0443\u043D\u0442</b>`;
-              vipTitle.style.fontSize = "20px";
-              vipTop.appendChild(vipTitle);
-              const vipSelect = document.createElement("select");
-              vipSelect.style.height = "42px";
-              vipSelect.style.border = "1px solid #b5a79b";
-              vipSelect.style.borderRadius = "9px";
-              vipSelect.style.background = "#cec5bd";
-              vipSelect.style.fontSize = "15px";
-              vipSelect.style.padding = "0 10px";
-              vipTop.appendChild(vipSelect);
-              const vipOffers = vipItems?.[0]?.mos ?? [];
-              const vipGoldOffers = vipOffers.filter((offer) => Number(offer.moct) === 1);
-              vipGoldOffers.forEach((offer) => {
-                const days = Math.round(Number(offer.mod) / 86400);
-                const option = document.createElement("option");
-                option.value = `${offer.moid}`;
-                option.textContent = `\u23F1 ${days} \u0434\u043D\u0435\u0439`;
-                vipSelect.appendChild(option);
-              });
-              const vipBottom = document.createElement("div");
-              vipBottom.style.display = "grid";
-              vipBottom.style.gridTemplateColumns = "1fr 1fr";
-              vipBottom.style.gap = "10px";
-              vipBottom.style.marginTop = "9px";
-              vipBlock.appendChild(vipBottom);
-              const vipInfo = document.createElement("button");
-    vipInfo.className = "bsh-secondary";
-              vipInfo.textContent = "\u041F\u043E\u0434\u0440\u043E\u0431\u043D\u0435\u0435";
-              vipInfo.style.height = "42px";
-              vipInfo.style.background = "#c9b68a";vipInfo.style.color = "#584330";
-              vipInfo.style.border = "1px solid #a78d59";
-              vipInfo.style.borderRadius = "9px";
-              vipInfo.style.fontSize = "16px";
-              vipInfo.style.fontWeight = "bold";
-              vipBottom.appendChild(vipInfo);
-              const vipBuy = document.createElement("button");
-    vipBuy.className = "bsh-buy";
-              vipBuy.style.height = "42px";
-              vipBuy.classList.add("bfa-primary");
-              vipBuy.style.background = "#c63b46";
-              vipBuy.style.color = "white";
-              vipBuy.style.border = "1px solid #a83a43";
-              vipBuy.style.borderRadius = "9px";
-              vipBuy.style.fontSize = "16px";
-              vipBuy.style.fontWeight = "bold";
-              vipBottom.appendChild(vipBuy);
-              vipSelect.onchange = updateVipPrice;
-              updateVipPrice();
-              const coinsRow = document.createElement("div");
-    coinsRow.className = "bsh-coins";
-              coinsRow.style.display = "grid";
-              coinsRow.style.gridTemplateColumns = "minmax(0,1fr) minmax(0,1fr)";
-              coinsRow.style.gap = "10px";
-              shopList.appendChild(coinsRow);
-              const silverCard = document.createElement("div");
-    silverCard.className = "bsh-card bsh-coin-card";
-              silverCard.style.background = "rgba(224,217,210,.84)";
-              silverCard.style.borderRadius = "10px";
-              silverCard.style.padding = "10px 8px";
-              silverCard.style.textAlign = "center";
-              coinsRow.appendChild(silverCard);
-              const silverCardTitle = document.createElement("div");
-              silverCardTitle.textContent = "\u0421\u0435\u0440\u0435\u0431\u0440\u044F\u043D\u044B\u0435 \u043C\u043E\u043D\u0435\u0442\u044B";
-              silverCardTitle.style.fontSize = "17px";
-              silverCardTitle.style.fontWeight = "bold";
-              silverCard.appendChild(silverCardTitle);
-              const silverBigIcon = document.createElement("div");
-              silverBigIcon.innerHTML = `
-<svg width="57" height="57" viewBox="0 0 100 100">
-  <circle cx="50" cy="50" r="43"
-          fill="#dce4ee"
-          stroke="#677a92"
-          stroke-width="5"/>
-  <circle cx="50" cy="50" r="31"
-          fill="#9badc4"
-          stroke="#edf3f9"
-          stroke-width="4"/>
-</svg>
-`;
-              silverBigIcon.style.margin = "7px 0";
-              silverCard.appendChild(silverBigIcon);
-              const silverDescription = document.createElement("div");
-    silverDescription.className = "bsh-coin-description";
-              silverDescription.style.minHeight = "42px";
-              silverDescription.style.fontSize = "14px";
-              silverCard.appendChild(silverDescription);
-              const silverSelect = document.createElement("select");
-              silverSelect.style.width = "100%";
-              silverSelect.style.height = "42px";
-              silverSelect.style.marginTop = "7px";
-              silverSelect.style.border = "1px solid #b5a79b";
-              silverSelect.style.borderRadius = "9px";
-              silverSelect.style.background = "#cec5bd";
-              silverSelect.style.fontSize = "15px";
-              silverSelect.style.padding = "0 8px";
-              silverCard.appendChild(silverSelect);
-              silverItems.forEach((item) => {
-                const option = document.createElement("option");
-                option.value = item.mpid;
-                option.textContent = `${Number(item.mca).toLocaleString("ru-RU")}`;
-                silverSelect.appendChild(option);
-              });
-              const silverBuy = document.createElement("button");
-    silverBuy.className = "bsh-buy";
-              silverBuy.style.width = "100%";
-              silverBuy.style.height = "42px";
-              silverBuy.style.marginTop = "7px";
-              silverBuy.classList.add("bfa-primary");
-              silverBuy.style.background = "#c63b46";
-              silverBuy.style.color = "white";
-              silverBuy.style.border = "1px solid #a83a43";
-              silverBuy.style.borderRadius = "9px";
-              silverBuy.style.fontSize = "16px";
-              silverBuy.style.fontWeight = "bold";
-              silverCard.appendChild(silverBuy);
-              silverSelect.onchange = updateSilverItem;
-              updateSilverItem();
-              const goldCard = document.createElement("div");
-    goldCard.className = "bsh-card bsh-coin-card";
-              goldCard.style.background = "rgba(224,217,210,.84)";
-              goldCard.style.borderRadius = "10px";
-              goldCard.style.padding = "10px 8px";
-              goldCard.style.textAlign = "center";
-              coinsRow.appendChild(goldCard);
-              const goldCardTitle = document.createElement("div");
-              goldCardTitle.textContent = "\u0417\u043E\u043B\u043E\u0442\u044B\u0435 \u043C\u043E\u043D\u0435\u0442\u044B";
-              goldCardTitle.style.fontSize = "17px";
-              goldCardTitle.style.fontWeight = "bold";
-              goldCard.appendChild(goldCardTitle);
-              const goldBigIcon = document.createElement("div");
-              goldBigIcon.innerHTML = `
-<svg width="57" height="57" viewBox="0 0 100 100">
-  <circle cx="50" cy="50" r="43"
-          fill="#ffd438"
-          stroke="#c99500"
-          stroke-width="5"/>
-  <circle cx="50" cy="50" r="31"
-          fill="#ffb51b"
-          stroke="#ffe270"
-          stroke-width="4"/>
-</svg>
-`;
-              goldBigIcon.style.margin = "7px 0";
-              goldCard.appendChild(goldBigIcon);
-              const goldDescription = document.createElement("div");
-    goldDescription.className = "bsh-coin-description";
-              goldDescription.style.minHeight = "42px";
-              goldDescription.style.fontSize = "14px";
-              goldCard.appendChild(goldDescription);
-              const goldSelect = document.createElement("select");
-              goldSelect.style.width = "100%";
-              goldSelect.style.height = "42px";
-              goldSelect.style.marginTop = "7px";
-              goldSelect.style.border = "1px solid #b5a79b";
-              goldSelect.style.borderRadius = "9px";
-              goldSelect.style.background = "#cec5bd";
-              goldSelect.style.fontSize = "15px";
-              goldSelect.style.padding = "0 8px";
-              goldCard.appendChild(goldSelect);
-              goldItems.forEach((item) => {
-                const option = document.createElement("option");
-                option.value = item.mpid;
-                option.textContent = `${Number(item.mca).toLocaleString("ru-RU")}`;
-                goldSelect.appendChild(option);
-              });
-              const goldBuy = document.createElement("button");
-    goldBuy.className = "bsh-buy";
-              goldBuy.style.width = "100%";
-              goldBuy.style.height = "42px";
-              goldBuy.style.marginTop = "7px";
-              goldBuy.classList.add("bfa-primary");
-              goldBuy.style.background = "#c63b46";
-              goldBuy.style.color = "white";
-              goldBuy.style.border = "1px solid #a83a43";
-              goldBuy.style.borderRadius = "9px";
-              goldBuy.style.fontSize = "16px";
-              goldBuy.style.fontWeight = "bold";
-              goldCard.appendChild(goldBuy);
-              goldSelect.onchange = updateGoldItem;
-              updateGoldItem();
-              const decorationItems = market?.mdcrs ?? [];
-              const usernameAnimationMarketItem = decorationItems.find(
-                (entry) => Number(entry?.mdcr?.dt) === 0
-              );
-              if (usernameAnimationMarketItem) {
-                let stylePickerButton = function(button) {
-                  button.style.width = "100%";
-                  button.style.height = "41px";
-                  button.style.border = "1px solid #b5a79b";
-                  button.style.borderRadius = "9px";
-                  button.style.background = "#cec5bd";
-                  button.style.color = "#111";
-                  button.style.padding = "4px 10px";
-                  button.style.boxSizing = "border-box";
-                  button.style.display = "grid";
-                  button.style.gridTemplateColumns = "minmax(0,1fr) 18px";
-                  button.style.alignItems = "center";
-                  button.style.gap = "6px";
-                  button.style.cursor = "pointer";
-                }, getSelectedFilename = function() {
-                  return String(
-                    animationFiles[selectedFileId] ?? ""
-                  );
-                }, getSelectedColor = function() {
-                  return androidColorToCss2(
-                    String(
-                      animationColors[selectedColorId] ?? ""
-                    )
-                  );
-                }, getSelectedOffer = function() {
-                  return animationOffers.find(
-                    (offer) => `${offer.moid}` === selectedOfferId
-                  );
-                }, renderMainPreview = function() {
-                  if (currentPreviewAnimation) {
-                    currentPreviewAnimation.destroy();
-                    currentPreviewAnimation = null;
-                  }
-                  const filename = getSelectedFilename();
-                  currentPreviewAnimation = renderUsernameDecorations(
-                    previewWrap,
-                    previewName,
-                    {
-                      "0": {
-                        "1": String(
-                          animationColors[selectedColorId] ?? ""
-                        ),
-                        "2": filename
-                      }
-                    },
-                    {
-                      animationPadding: "2px 16px",
-                      animationMinHeight: isMobile() ? "34px" : "38px",
-                      animationMinWidth: isMobile() ? "135px" : "152px",
-                      borderRadius: "9px"
-                    }
-                  );
-                }, renderPickerPreview = function() {
-                  if (currentButtonAnimation) {
-                    currentButtonAnimation.destroy();
-                    currentButtonAnimation = null;
-                  }
-                  const filename = getSelectedFilename();
-                  const animationData2 = usernameAnimations3[filename];
-                  if (!animationData2) {
-                    animationPickerPreview.innerHTML = "";
-                    return;
-                  }
-                  currentButtonAnimation = renderTintedLottie(
-                    animationPickerPreview,
-                    animationData2,
-                    getSelectedColor()
-                  );
-                }, updateColorPicker = function() {
-                  colorSwatch.style.background = getSelectedColor();
-                }, updateTariff = function() {
-                  const offer = getSelectedOffer();
-                  if (!offer) {
-                    tariffText.textContent = "\u23F1 \u2014";
-                    animationBuy.textContent = "\u2014";
-                    return;
-                  }
-                  const days = Math.round(
-                    Number(offer.mod) / 86400
-                  );
-                  tariffText.textContent = `\u23F1 ${days} ${days === 1 ? "\u0434\u0435\u043D\u044C" : "\u0434\u043D\u0435\u0439"}`;
-                  animationBuy.innerHTML = `
-      <span>${Number(offer.mop).toLocaleString("ru-RU")}</span>
-      <span style="display:flex;align-items:center;">
-        ${marketCoinSvg(Number(offer.moct), 26)}
-      </span>
-    `;
-                }, refreshAnimationCard = function() {
-                  updateColorPicker();
-                  updateTariff();
-                  renderPickerPreview();
-                  renderMainPreview();
-                };
-                const decoration = usernameAnimationMarketItem.mdcr ?? {};
-                const parameters = decoration.dp ?? {};
-                const animationColors = parameters["1"] ?? {};
-                const animationFiles = parameters["2"] ?? {};
-                const animationOffers = usernameAnimationMarketItem.mos ?? [];
-                const fileEntries = Object.entries(animationFiles);
-                const colorEntries = Object.entries(animationColors);
-                let selectedFileId = fileEntries[0]?.[0] ?? "";
-                let selectedColorId = colorEntries[0]?.[0] ?? "";
-                let selectedOfferId = animationOffers[0] ? `${animationOffers[0].moid}` : "";
-                let currentPreviewAnimation = null;
-                let currentButtonAnimation = null;
-                const animationCard = document.createElement("div");
-    animationCard.className = "bsh-card bsh-decoration";
-                animationCard.style.background = "rgba(224,217,210,.84)";
-                animationCard.style.borderRadius = "10px";
-                animationCard.style.padding = "11px";
-                animationCard.style.boxSizing = "border-box";
-                animationCard.style.display = "grid";
-                animationCard.style.gridTemplateColumns = "minmax(0,1.05fr) minmax(0,1fr)";
-                animationCard.style.gap = "10px";
-                shopList.appendChild(animationCard);
-                const animationLeft = document.createElement("div");
-                animationLeft.style.display = "flex";
-                animationLeft.style.flexDirection = "column";
-                animationLeft.style.alignItems = "center";
-                animationCard.appendChild(animationLeft);
-                const animationTitle = document.createElement("div");
-    animationTitle.className = "bsh-decoration-title";
-                animationTitle.textContent = "\u0410\u043D\u0438\u043C\u0430\u0446\u0438\u044F \u043D\u0438\u043A\u043D\u0435\u0439\u043C\u0430";
-                animationTitle.style.fontSize = "18px";
-                animationTitle.style.fontWeight = "bold";
-                animationTitle.style.textAlign = "center";
-                animationLeft.appendChild(animationTitle);
-                const animationDescription = document.createElement("div");
-    animationDescription.className = "bsh-description";
-                animationDescription.textContent = "\u0414\u043E\u0431\u0430\u0432\u043B\u044F\u0435\u0442 \u0430\u043D\u0438\u043C\u0430\u0446\u0438\u044E \u043A \u0432\u0430\u0448\u0435\u043C\u0443 \u043D\u0438\u043A\u043D\u0435\u0439\u043C\u0443";
-                animationDescription.style.fontSize = "14px";
-                animationDescription.style.textAlign = "center";
-                animationDescription.style.marginTop = "8px";
-                animationDescription.style.lineHeight = "1.3";
-                animationLeft.appendChild(animationDescription);
-                const animationDivider = document.createElement("div");
-                animationDivider.style.width = "100%";
-                animationDivider.style.height = "1px";
-                animationDivider.style.background = "#c2b5ab";
-                animationDivider.style.margin = "12px 0 10px";
-                animationLeft.appendChild(animationDivider);
-                const previewWrap = document.createElement("div");
-    previewWrap.className = "bsh-preview-area";
-                previewWrap.style.maxWidth = "100%";
-                animationLeft.appendChild(previewWrap);
-                const previewName = document.createElement("div");
-                previewName.textContent = App_default.user.username || "\u041D\u0438\u043A\u043D\u0435\u0439\u043C";
-                previewName.style.position = "relative";
-                previewName.style.zIndex = "2";
-                previewName.style.fontSize = "18px";
-                previewName.style.fontWeight = "bold";
-                previewName.style.whiteSpace = "nowrap";
-                previewName.style.overflow = "hidden";
-                previewName.style.textOverflow = "ellipsis";
-                previewWrap.appendChild(previewName);
-                const animationRight = document.createElement("div");
-                animationRight.style.display = "flex";
-                animationRight.style.flexDirection = "column";
-                animationRight.style.gap = "7px";
-                animationCard.appendChild(animationRight);
-                const animationPicker = document.createElement("button");
-    animationPicker.className = "bsh-picker";
-                stylePickerButton(animationPicker);
-                animationRight.appendChild(animationPicker);
-                const animationPickerPreview = document.createElement("div");
-                animationPickerPreview.style.position = "relative";
-                animationPickerPreview.style.height = "35px";
-                animationPickerPreview.style.overflow = "hidden";
-                animationPickerPreview.style.borderRadius = "7px";
-                animationPickerPreview.style.background = "#bdb1a6";
-                animationPicker.appendChild(animationPickerPreview);
-                const animationPickerArrow = document.createElement("span");
-                animationPickerArrow.textContent = "\u25BC";
-                animationPickerArrow.style.fontSize = "14px";
-                animationPickerArrow.style.textAlign = "center";
-                animationPicker.appendChild(animationPickerArrow);
-                const colorPicker = document.createElement("button");
-    colorPicker.className = "bsh-picker";
-                stylePickerButton(colorPicker);
-                animationRight.appendChild(colorPicker);
-                const colorSwatch = document.createElement("div");
-                colorSwatch.style.height = "33px";
-                colorSwatch.style.borderRadius = "7px";
-                colorSwatch.style.border = "2px solid rgba(255,255,255,0.8)";
-                colorSwatch.style.boxSizing = "border-box";
-                colorPicker.appendChild(colorSwatch);
-                const colorPickerArrow = document.createElement("span");
-                colorPickerArrow.textContent = "\u25BC";
-                colorPickerArrow.style.fontSize = "14px";
-                colorPickerArrow.style.textAlign = "center";
-                colorPicker.appendChild(colorPickerArrow);
-                const tariffPicker = document.createElement("button");
-    tariffPicker.className = "bsh-picker";
-                stylePickerButton(tariffPicker);
-                tariffPicker.style.fontSize = "15px";
-                animationRight.appendChild(tariffPicker);
-                const tariffText = document.createElement("span");
-                tariffText.style.textAlign = "left";
-                tariffText.style.whiteSpace = "nowrap";
-                tariffPicker.appendChild(tariffText);
-                const tariffPickerArrow = document.createElement("span");
-                tariffPickerArrow.textContent = "\u25BC";
-                tariffPickerArrow.style.fontSize = "14px";
-                tariffPickerArrow.style.textAlign = "center";
-                tariffPicker.appendChild(tariffPickerArrow);
-                const animationBuy = document.createElement("button");
-    animationBuy.className = "bsh-buy";
-                animationBuy.style.width = "100%";
-                animationBuy.style.height = "42px";
-                animationBuy.style.marginTop = "4px";
-                animationBuy.classList.add("bfa-primary");
-                animationBuy.style.background = "#c63b46";
-                animationBuy.style.color = "white";
-                animationBuy.style.border = "1px solid #a83a43";
-                animationBuy.style.borderRadius = "9px";
-                animationBuy.style.fontSize = "17px";
-                animationBuy.style.fontWeight = "bold";
-                animationBuy.style.display = "flex";
-                animationBuy.style.alignItems = "center";
-                animationBuy.style.justifyContent = "center";
-                animationBuy.style.gap = "7px";
-                animationRight.appendChild(animationBuy);
-                animationPicker.onclick = () => {
-                  openShopModal(
-                    this.element,
-                    "\u0412\u042B\u0411\u0415\u0420\u0418\u0422\u0415 \u0410\u041D\u0418\u041C\u0410\u0426\u0418\u042E",
-                    (body, close, addCleanup) => {
-                      body.style.display = "grid";
-                      body.style.gridTemplateColumns = "1fr 1fr";
-                      body.style.gap = "10px";
-                      const modalAnimations = [];
-                      fileEntries.forEach(
-                        ([parameterId, filename]) => {
-                          const cell = document.createElement("button");
-                          cell.style.height = "54px";
-                          cell.style.padding = "0";
-                          cell.style.position = "relative";
-                          cell.style.overflow = "hidden";
-                          cell.style.borderRadius = "8px";
-                          cell.style.background = "#c1b6ac";
-                          cell.style.boxSizing = "border-box";
-                          cell.style.border = parameterId === selectedFileId ? "2px solid var(--bafia-button-border,#d93d47)" : "2px solid transparent";
-                          body.appendChild(cell);
-                          const animationData2 = usernameAnimations3[String(filename)];
-                          const modalAnimation = renderTintedLottie(
-                            cell,
-                            animationData2,
-                            getSelectedColor()
-                          );
-                          if (modalAnimation) {
-                            modalAnimations.push(
-                              modalAnimation
-                            );
-                          }
-                          cell.onclick = () => {
-                            selectedFileId = parameterId;
-                            refreshAnimationCard();
-                            close();
-                          };
-                        }
-                      );
-                      addCleanup(() => {
-                        modalAnimations.forEach(
-                          (animation) => animation.destroy()
-                        );
-                      });
-                    }
-                  );
-                };
-                colorPicker.onclick = () => {
-                  openShopModal(
-                    this.element,
-                    "\u0412\u042B\u0411\u0415\u0420\u0418\u0422\u0415 \u0426\u0412\u0415\u0422",
-                    (body, close) => {
-                      body.style.display = "grid";
-                      body.style.gridTemplateColumns = "repeat(4, 1fr)";
-                      body.style.gap = "10px";
-                      colorEntries.forEach(
-                        ([parameterId, androidColor]) => {
-                          const color = androidColorToCss2(
-                            String(androidColor)
-                          );
-                          const cell = document.createElement("button");
-                          cell.style.height = "50px";
-                          cell.style.padding = "0";
-                          cell.style.background = color;
-                          cell.style.borderRadius = "8px";
-                          cell.style.boxSizing = "border-box";
-                          cell.style.border = parameterId === selectedColorId ? "2px solid var(--bafia-button-border,#d93d47)" : "2px solid transparent";
-                          body.appendChild(cell);
-                          cell.onclick = () => {
-                            selectedColorId = parameterId;
-                            refreshAnimationCard();
-                            close();
-                          };
-                        }
-                      );
-                    }
-                  );
-                };
-                tariffPicker.onclick = () => {
-                  openShopModal(
-                    this.element,
-                    "\u0412\u042B\u0411\u0415\u0420\u0418\u0422\u0415 \u0422\u0410\u0420\u0418\u0424",
-                    (body, close) => {
-                      body.style.display = "flex";
-                      body.style.flexDirection = "column";
-                      body.style.gap = "10px";
-                      animationOffers.forEach(
-                        (offer) => {
-                          const days = Math.round(
-                            Number(offer.mod) / 86400
-                          );
-                          const row = document.createElement("button");
-                          row.style.width = "100%";
-                          row.style.minHeight = "52px";
-                          row.style.display = "grid";
-                          row.style.gridTemplateColumns = "1fr auto";
-                          row.style.alignItems = "center";
-                          row.style.gap = "10px";
-                          row.style.padding = "8px 12px";
-                          row.style.background = "#e0d9d2";
-                          row.style.color = "#111";
-                          row.style.borderRadius = "8px";
-                          row.style.boxSizing = "border-box";
-                          row.style.border = `${offer.moid}` === selectedOfferId ? "2px solid var(--bafia-button-border,#d93d47)" : "2px solid transparent";
-                          body.appendChild(row);
-                          const left = document.createElement("span");
-                          left.textContent = `\u23F1 ${days} ${days === 1 ? "\u0434\u0435\u043D\u044C" : "\u0434\u043D\u0435\u0439"}`;
-                          left.style.textAlign = "left";
-                          left.style.fontSize = "19px";
-                          row.appendChild(left);
-                          const right = document.createElement("span");
-                          right.style.display = "flex";
-                          right.style.alignItems = "center";
-                          right.style.justifyContent = "flex-end";
-                          right.style.gap = "7px";
-                          right.style.fontSize = "18px";
-                          right.style.fontWeight = "bold";
-                          right.innerHTML = `
-              <span>${Number(offer.mop).toLocaleString("ru-RU")}</span>
-              <span style="display:flex;align-items:center;">
-                ${marketCoinSvg(Number(offer.moct), 25)}
-              </span>
-            `;
-                          row.appendChild(right);
-                          row.onclick = () => {
-                            selectedOfferId = `${offer.moid}`;
-                            updateTariff();
-                            close();
-                          };
-                        }
-                      );
-                    }
-                  );
-                };
-                animationBuy.onclick = () => {
-                  const offer = getSelectedOffer();
-                  buyDecoration(
-                    "\u0410\u043D\u0438\u043C\u0430\u0446\u0438\u044F \u043D\u0438\u043A\u043D\u0435\u0439\u043C\u0430",
-                    Number(decoration.did),
-                    offer,
-                    {
-                      "1": Number(selectedColorId),
-                      "2": Number(selectedFileId)
-                    },
-                    animationBuy,
-                    updateTariff
-                  );
-                };
-                refreshAnimationCard();
-              }
-              const usernameBackgroundMarketItem = decorationItems.find(
-                (entry) => Number(entry?.mdcr?.dt) === 1
-              );
-              if (usernameBackgroundMarketItem) {
-                let styleBackgroundPickerButton = function(button) {
-                  button.style.width = "100%";
-                  button.style.height = "41px";
-                  button.style.border = "1px solid #b5a79b";
-                  button.style.borderRadius = "9px";
-                  button.style.background = "#cec5bd";
-                  button.style.color = "#111";
-                  button.style.padding = "4px 10px";
-                  button.style.boxSizing = "border-box";
-                  button.style.display = "grid";
-                  button.style.gridTemplateColumns = "minmax(0,1fr) 18px";
-                  button.style.alignItems = "center";
-                  button.style.gap = "6px";
-                  button.style.cursor = "pointer";
-                }, getSelectedBackgroundColor = function() {
-                  return androidColorToCss2(
-                    String(
-                      backgroundColors[selectedColorId] ?? ""
-                    )
-                  );
-                }, getSelectedBackgroundOffer = function() {
-                  return backgroundOffers.find(
-                    (offer) => `${offer.moid}` === selectedOfferId
-                  );
-                }, updateBackgroundColor = function() {
-                  const color = getSelectedBackgroundColor();
-                  backgroundColorSwatch.style.background = color;
-                  backgroundPreview.style.background = color;
-                }, updateBackgroundTariff = function() {
-                  const offer = getSelectedBackgroundOffer();
-                  if (!offer) {
-                    backgroundTariffText.textContent = "\u23F1 \u2014";
-                    backgroundBuy.textContent = "\u2014";
-                    return;
-                  }
-                  const days = Math.round(
-                    Number(offer.mod) / 86400
-                  );
-                  backgroundTariffText.textContent = `\u23F1 ${days} ${days === 1 ? "\u0434\u0435\u043D\u044C" : "\u0434\u043D\u0435\u0439"}`;
-                  backgroundBuy.innerHTML = `
-      <span>${Number(offer.mop).toLocaleString("ru-RU")}</span>
-      <span style="display:flex;align-items:center;">
-        ${marketCoinSvg(Number(offer.moct), 26)}
-      </span>
-    `;
-                }, refreshBackgroundCard = function() {
-                  updateBackgroundColor();
-                  updateBackgroundTariff();
-                };
-                const decoration = usernameBackgroundMarketItem.mdcr ?? {};
-                const parameters = decoration.dp ?? {};
-                const backgroundColors = parameters["1"] ?? {};
-                const backgroundOffers = usernameBackgroundMarketItem.mos ?? [];
-                const colorEntries = Object.entries(backgroundColors);
-                let selectedColorId = colorEntries[0]?.[0] ?? "";
-                let selectedOfferId = backgroundOffers[0] ? `${backgroundOffers[0].moid}` : "";
-                const backgroundCard = document.createElement("div");
-    backgroundCard.className = "bsh-card bsh-decoration";
-                backgroundCard.style.background = "rgba(224,217,210,.84)";
-                backgroundCard.style.borderRadius = "10px";
-                backgroundCard.style.padding = "11px";
-                backgroundCard.style.boxSizing = "border-box";
-                backgroundCard.style.display = "grid";
-                backgroundCard.style.gridTemplateColumns = "minmax(0,1.05fr) minmax(0,1fr)";
-                backgroundCard.style.gap = "10px";
-                shopList.appendChild(backgroundCard);
-                const backgroundLeft = document.createElement("div");
-                backgroundLeft.style.display = "flex";
-                backgroundLeft.style.flexDirection = "column";
-                backgroundLeft.style.alignItems = "center";
-                backgroundCard.appendChild(backgroundLeft);
-                const backgroundTitle = document.createElement("div");
-    backgroundTitle.className = "bsh-decoration-title";
-                backgroundTitle.textContent = "\u0424\u043E\u043D \u043D\u0438\u043A\u043D\u0435\u0439\u043C\u0430";
-                backgroundTitle.style.fontSize = "18px";
-                backgroundTitle.style.fontWeight = "bold";
-                backgroundTitle.style.textAlign = "center";
-                backgroundLeft.appendChild(backgroundTitle);
-                const backgroundDescription = document.createElement("div");
-    backgroundDescription.className = "bsh-description";
-                backgroundDescription.textContent = "\u0414\u043E\u0431\u0430\u0432\u043B\u044F\u0435\u0442 \u0444\u043E\u043D \u043A \u0432\u0430\u0448\u0435\u043C\u0443 \u043D\u0438\u043A\u043D\u0435\u0439\u043C\u0443";
-                backgroundDescription.style.fontSize = "14px";
-                backgroundDescription.style.textAlign = "center";
-                backgroundDescription.style.marginTop = "8px";
-                backgroundDescription.style.lineHeight = "1.3";
-                backgroundLeft.appendChild(backgroundDescription);
-                const backgroundDivider = document.createElement("div");
-                backgroundDivider.style.width = "100%";
-                backgroundDivider.style.height = "1px";
-                backgroundDivider.style.background = "#c2b5ab";
-                backgroundDivider.style.margin = "12px 0 10px";
-                backgroundLeft.appendChild(backgroundDivider);
-                const backgroundPreview = document.createElement("div");
-    backgroundPreview.className = "bsh-preview-area";
-                backgroundPreview.textContent = App_default.user.username || "\u041D\u0438\u043A\u043D\u0435\u0439\u043C";
-                backgroundPreview.style.display = "inline-flex";
-                backgroundPreview.style.alignItems = "center";
-                backgroundPreview.style.justifyContent = "center";
-                backgroundPreview.style.minHeight = "30px";
-                backgroundPreview.style.padding = "2px 8px";
-                backgroundPreview.style.borderRadius = "8px";
-                backgroundPreview.style.boxSizing = "border-box";
-                backgroundPreview.style.fontSize = "18px";
-                backgroundPreview.style.fontWeight = "bold";
-                backgroundPreview.style.whiteSpace = "nowrap";
-                backgroundPreview.style.maxWidth = "100%";
-                backgroundPreview.style.overflow = "hidden";
-                backgroundPreview.style.textOverflow = "ellipsis";
-                backgroundLeft.appendChild(backgroundPreview);
-                const backgroundRight = document.createElement("div");
-                backgroundRight.style.display = "flex";
-                backgroundRight.style.flexDirection = "column";
-                backgroundRight.style.gap = "7px";
-                backgroundCard.appendChild(backgroundRight);
-                const backgroundColorPicker = document.createElement("button");
-    backgroundColorPicker.className = "bsh-picker";
-                styleBackgroundPickerButton(
-                  backgroundColorPicker
-                );
-                backgroundRight.appendChild(
-                  backgroundColorPicker
-                );
-                const backgroundColorSwatch = document.createElement("div");
-                backgroundColorSwatch.style.height = "33px";
-                backgroundColorSwatch.style.borderRadius = "7px";
-                backgroundColorSwatch.style.border = "2px solid rgba(255,255,255,0.8)";
-                backgroundColorSwatch.style.boxSizing = "border-box";
-                backgroundColorPicker.appendChild(
-                  backgroundColorSwatch
-                );
-                const backgroundColorArrow = document.createElement("span");
-                backgroundColorArrow.textContent = "\u25BC";
-                backgroundColorArrow.style.fontSize = "14px";
-                backgroundColorArrow.style.textAlign = "center";
-                backgroundColorPicker.appendChild(
-                  backgroundColorArrow
-                );
-                const backgroundTariffPicker = document.createElement("button");
-    backgroundTariffPicker.className = "bsh-picker";
-                styleBackgroundPickerButton(
-                  backgroundTariffPicker
-                );
-                backgroundTariffPicker.style.fontSize = "15px";
-                backgroundRight.appendChild(
-                  backgroundTariffPicker
-                );
-                const backgroundTariffText = document.createElement("span");
-                backgroundTariffText.style.textAlign = "left";
-                backgroundTariffText.style.whiteSpace = "nowrap";
-                backgroundTariffPicker.appendChild(
-                  backgroundTariffText
-                );
-                const backgroundTariffArrow = document.createElement("span");
-                backgroundTariffArrow.textContent = "\u25BC";
-                backgroundTariffArrow.style.fontSize = "14px";
-                backgroundTariffArrow.style.textAlign = "center";
-                backgroundTariffPicker.appendChild(
-                  backgroundTariffArrow
-                );
-                const backgroundBuy = document.createElement("button");
-    backgroundBuy.className = "bsh-buy";
-                backgroundBuy.style.width = "100%";
-                backgroundBuy.style.height = "42px";
-                backgroundBuy.style.marginTop = "4px";
-                backgroundBuy.classList.add("bfa-primary");
-                backgroundBuy.style.background = "#c63b46";
-                backgroundBuy.style.color = "white";
-                backgroundBuy.style.border = "1px solid #a83a43";
-                backgroundBuy.style.borderRadius = "9px";
-                backgroundBuy.style.fontSize = "17px";
-                backgroundBuy.style.fontWeight = "bold";
-                backgroundBuy.style.display = "flex";
-                backgroundBuy.style.alignItems = "center";
-                backgroundBuy.style.justifyContent = "center";
-                backgroundBuy.style.gap = "7px";
-                backgroundRight.appendChild(backgroundBuy);
-                backgroundColorPicker.onclick = () => {
-                  openShopModal(
-                    this.element,
-                    "\u0412\u042B\u0411\u0415\u0420\u0418\u0422\u0415 \u0426\u0412\u0415\u0422",
-                    (body, close) => {
-                      body.style.display = "grid";
-                      body.style.gridTemplateColumns = "repeat(4, 1fr)";
-                      body.style.gap = "10px";
-                      colorEntries.forEach(
-                        ([parameterId, androidColor]) => {
-                          const color = androidColorToCss2(
-                            String(androidColor)
-                          );
-                          const cell = document.createElement("button");
-                          cell.style.height = "50px";
-                          cell.style.padding = "0";
-                          cell.style.background = color;
-                          cell.style.borderRadius = "8px";
-                          cell.style.boxSizing = "border-box";
-                          cell.style.border = parameterId === selectedColorId ? "2px solid var(--bafia-button-border,#d93d47)" : "2px solid transparent";
-                          body.appendChild(cell);
-                          cell.onclick = () => {
-                            selectedColorId = parameterId;
-                            refreshBackgroundCard();
-                            close();
-                          };
-                        }
-                      );
-                    }
-                  );
-                };
-                backgroundTariffPicker.onclick = () => {
-                  openShopModal(
-                    this.element,
-                    "\u0412\u042B\u0411\u0415\u0420\u0418\u0422\u0415 \u0422\u0410\u0420\u0418\u0424",
-                    (body, close) => {
-                      body.style.display = "flex";
-                      body.style.flexDirection = "column";
-                      body.style.gap = "10px";
-                      backgroundOffers.forEach(
-                        (offer) => {
-                          const days = Math.round(
-                            Number(offer.mod) / 86400
-                          );
-                          const row = document.createElement("button");
-                          row.style.width = "100%";
-                          row.style.minHeight = "52px";
-                          row.style.display = "grid";
-                          row.style.gridTemplateColumns = "1fr auto";
-                          row.style.alignItems = "center";
-                          row.style.gap = "10px";
-                          row.style.padding = "8px 12px";
-                          row.style.background = "#e0d9d2";
-                          row.style.color = "#111";
-                          row.style.borderRadius = "8px";
-                          row.style.boxSizing = "border-box";
-                          row.style.border = `${offer.moid}` === selectedOfferId ? "2px solid var(--bafia-button-border,#d93d47)" : "2px solid transparent";
-                          body.appendChild(row);
-                          const left = document.createElement("span");
-                          left.textContent = `\u23F1 ${days} ${days === 1 ? "\u0434\u0435\u043D\u044C" : "\u0434\u043D\u0435\u0439"}`;
-                          left.style.textAlign = "left";
-                          left.style.fontSize = "19px";
-                          row.appendChild(left);
-                          const right = document.createElement("span");
-                          right.style.display = "flex";
-                          right.style.alignItems = "center";
-                          right.style.justifyContent = "flex-end";
-                          right.style.gap = "7px";
-                          right.style.fontSize = "18px";
-                          right.style.fontWeight = "bold";
-                          right.innerHTML = `
-              <span>${Number(offer.mop).toLocaleString("ru-RU")}</span>
-              <span style="display:flex;align-items:center;">
-                ${marketCoinSvg(Number(offer.moct), 25)}
-              </span>
-            `;
-                          row.appendChild(right);
-                          row.onclick = () => {
-                            selectedOfferId = `${offer.moid}`;
-                            updateBackgroundTariff();
-                            close();
-                          };
-                        }
-                      );
-                    }
-                  );
-                };
-                backgroundBuy.onclick = () => {
-                  buyDecoration(
-                    "\u0424\u043E\u043D \u043D\u0438\u043A\u043D\u0435\u0439\u043C\u0430",
-                    Number(decoration.did),
-                    getSelectedBackgroundOffer(),
-                    {
-                      "1": Number(selectedColorId)
-                    },
-                    backgroundBuy,
-                    updateBackgroundTariff
-                  );
-                };
-                refreshBackgroundCard();
-              }
-              const usernameShadowMarketItem = decorationItems.find(
-                (entry) => Number(entry?.mdcr?.dt) === 2
-              );
-              if (usernameShadowMarketItem) {
-                let getShadowSelectedColor = function() {
-                  return androidColorToCss2(
-                    String(
-                      shadowColors[shadowSelectedColorId] ?? ""
-                    )
-                  );
-                }, getShadowSelectedOffer = function() {
-                  return shadowOffers.find(
-                    (offer) => `${offer.moid}` === shadowSelectedOfferId
-                  );
-                }, updateShadowPreview = function() {
-                  const color = getShadowSelectedColor();
-                  shadowColorSwatch.style.background = color;
-                  shadowPreview.style.textShadow = `0 2px 5px ${color}, 0 0 3px ${color}`;
-                }, updateShadowTariff = function() {
-                  const offer = getShadowSelectedOffer();
-                  if (!offer) {
-                    shadowTariffText.textContent = "\u23F1 \u2014";
-                    shadowBuy.textContent = "\u2014";
-                    return;
-                  }
-                  const days = Math.round(
-                    Number(offer.mod) / 86400
-                  );
-                  shadowTariffText.textContent = `\u23F1 ${days} ${days === 1 ? "\u0434\u0435\u043D\u044C" : "\u0434\u043D\u0435\u0439"}`;
-                  shadowBuy.innerHTML = `
-      <span>${Number(offer.mop).toLocaleString("ru-RU")}</span>
-      <span style="display:flex;align-items:center;">
-        ${marketCoinSvg(Number(offer.moct), 26)}
-      </span>
-    `;
-                }, refreshShadowCard = function() {
-                  updateShadowPreview();
-                  updateShadowTariff();
-                };
-                const shadowDecoration = usernameShadowMarketItem.mdcr ?? {};
-                const shadowParameters = shadowDecoration.dp ?? {};
-                const shadowColors = shadowParameters["1"] ?? {};
-                const shadowOffers = usernameShadowMarketItem.mos ?? [];
-                const shadowColorEntries = Object.entries(shadowColors);
-                let shadowSelectedColorId = shadowColorEntries[0]?.[0] ?? "";
-                let shadowSelectedOfferId = shadowOffers[0] ? `${shadowOffers[0].moid}` : "";
-                const shadowCard = document.createElement("div");
-    shadowCard.className = "bsh-card bsh-decoration";
-                shadowCard.style.background = "rgba(224,217,210,.84)";
-                shadowCard.style.borderRadius = "10px";
-                shadowCard.style.padding = "11px";
-                shadowCard.style.boxSizing = "border-box";
-                shadowCard.style.display = "grid";
-                shadowCard.style.gridTemplateColumns = "minmax(0,1.05fr) minmax(0,1fr)";
-                shadowCard.style.gap = "10px";
-                shopList.appendChild(shadowCard);
-                const shadowLeft = document.createElement("div");
-                shadowLeft.style.display = "flex";
-                shadowLeft.style.flexDirection = "column";
-                shadowLeft.style.alignItems = "center";
-                shadowCard.appendChild(shadowLeft);
-                const shadowTitle = document.createElement("div");
-    shadowTitle.className = "bsh-decoration-title";
-                shadowTitle.textContent = "\u0422\u0435\u043D\u044C \u043D\u0438\u043A\u043D\u0435\u0439\u043C\u0430";
-                shadowTitle.style.fontSize = "18px";
-                shadowTitle.style.fontWeight = "bold";
-                shadowTitle.style.textAlign = "center";
-                shadowLeft.appendChild(shadowTitle);
-                const shadowDescription = document.createElement("div");
-    shadowDescription.className = "bsh-description";
-                shadowDescription.textContent = "\u0414\u043E\u0431\u0430\u0432\u043B\u044F\u0435\u0442 \u0442\u0435\u043D\u044C \u0432\u043E\u043A\u0440\u0443\u0433 \u0432\u0430\u0448\u0435\u0433\u043E \u043D\u0438\u043A\u043D\u0435\u0439\u043C\u0430";
-                shadowDescription.style.fontSize = "14px";
-                shadowDescription.style.textAlign = "center";
-                shadowDescription.style.marginTop = "8px";
-                shadowDescription.style.lineHeight = "1.3";
-                shadowLeft.appendChild(shadowDescription);
-                const shadowDivider = document.createElement("div");
-                shadowDivider.style.width = "100%";
-                shadowDivider.style.height = "1px";
-                shadowDivider.style.background = "#c2b5ab";
-                shadowDivider.style.margin = "12px 0 10px";
-                shadowLeft.appendChild(shadowDivider);
-                const shadowPreview = document.createElement("div");
-    shadowPreview.className = "bsh-preview-area";
-                shadowPreview.textContent = App_default.user.username || "\u041D\u0438\u043A\u043D\u0435\u0439\u043C";
-                shadowPreview.style.minHeight = "34px";
-                shadowPreview.style.display = "flex";
-                shadowPreview.style.alignItems = "center";
-                shadowPreview.style.justifyContent = "center";
-                shadowPreview.style.padding = "2px 12px";
-                shadowPreview.style.boxSizing = "border-box";
-                shadowPreview.style.fontSize = "18px";
-                shadowPreview.style.fontWeight = "bold";
-                shadowPreview.style.whiteSpace = "nowrap";
-                shadowPreview.style.maxWidth = "100%";
-                shadowPreview.style.overflow = "hidden";
-                shadowPreview.style.textOverflow = "ellipsis";
-                shadowLeft.appendChild(shadowPreview);
-                const shadowRight = document.createElement("div");
-                shadowRight.style.display = "flex";
-                shadowRight.style.flexDirection = "column";
-                shadowRight.style.gap = "7px";
-                shadowCard.appendChild(shadowRight);
-                const shadowColorPicker = document.createElement("button");
-    shadowColorPicker.className = "bsh-picker";
-                shadowColorPicker.style.width = "100%";
-                shadowColorPicker.style.height = "41px";
-                shadowColorPicker.style.border = "1px solid #b5a79b";
-                shadowColorPicker.style.borderRadius = "9px";
-                shadowColorPicker.style.background = "#cec5bd";
-                shadowColorPicker.style.color = "#111";
-                shadowColorPicker.style.padding = "4px 10px";
-                shadowColorPicker.style.boxSizing = "border-box";
-                shadowColorPicker.style.display = "grid";
-                shadowColorPicker.style.gridTemplateColumns = "minmax(0,1fr) 18px";
-                shadowColorPicker.style.alignItems = "center";
-                shadowColorPicker.style.gap = "6px";
-                shadowColorPicker.style.cursor = "pointer";
-                shadowRight.appendChild(shadowColorPicker);
-                const shadowColorSwatch = document.createElement("div");
-                shadowColorSwatch.style.height = "33px";
-                shadowColorSwatch.style.borderRadius = "7px";
-                shadowColorSwatch.style.border = "2px solid rgba(255,255,255,0.8)";
-                shadowColorSwatch.style.boxSizing = "border-box";
-                shadowColorPicker.appendChild(shadowColorSwatch);
-                const shadowColorArrow = document.createElement("span");
-                shadowColorArrow.textContent = "\u25BC";
-                shadowColorArrow.style.fontSize = "14px";
-                shadowColorArrow.style.textAlign = "center";
-                shadowColorPicker.appendChild(shadowColorArrow);
-                const shadowTariffPicker = document.createElement("button");
-    shadowTariffPicker.className = "bsh-picker";
-                shadowTariffPicker.style.width = "100%";
-                shadowTariffPicker.style.height = "41px";
-                shadowTariffPicker.style.border = "1px solid #b5a79b";
-                shadowTariffPicker.style.borderRadius = "9px";
-                shadowTariffPicker.style.background = "#cec5bd";
-                shadowTariffPicker.style.color = "#111";
-                shadowTariffPicker.style.padding = "4px 10px";
-                shadowTariffPicker.style.boxSizing = "border-box";
-                shadowTariffPicker.style.display = "grid";
-                shadowTariffPicker.style.gridTemplateColumns = "minmax(0,1fr) 18px";
-                shadowTariffPicker.style.alignItems = "center";
-                shadowTariffPicker.style.gap = "6px";
-                shadowTariffPicker.style.cursor = "pointer";
-                shadowTariffPicker.style.fontSize = "15px";
-                shadowRight.appendChild(shadowTariffPicker);
-                const shadowTariffText = document.createElement("span");
-                shadowTariffText.style.textAlign = "left";
-                shadowTariffText.style.whiteSpace = "nowrap";
-                shadowTariffPicker.appendChild(shadowTariffText);
-                const shadowTariffArrow = document.createElement("span");
-                shadowTariffArrow.textContent = "\u25BC";
-                shadowTariffArrow.style.fontSize = "14px";
-                shadowTariffArrow.style.textAlign = "center";
-                shadowTariffPicker.appendChild(shadowTariffArrow);
-                const shadowBuy = document.createElement("button");
-    shadowBuy.className = "bsh-buy";
-                shadowBuy.style.width = "100%";
-                shadowBuy.style.height = "42px";
-                shadowBuy.style.marginTop = "4px";
-                shadowBuy.classList.add("bfa-primary");
-                shadowBuy.style.background = "#c63b46";
-                shadowBuy.style.color = "white";
-                shadowBuy.style.border = "1px solid #a83a43";
-                shadowBuy.style.borderRadius = "9px";
-                shadowBuy.style.fontSize = "17px";
-                shadowBuy.style.fontWeight = "bold";
-                shadowBuy.style.display = "flex";
-                shadowBuy.style.alignItems = "center";
-                shadowBuy.style.justifyContent = "center";
-                shadowBuy.style.gap = "7px";
-                shadowRight.appendChild(shadowBuy);
-                shadowColorPicker.onclick = () => {
-                  openShopModal(
-                    this.element,
-                    "\u0412\u042B\u0411\u0415\u0420\u0418\u0422\u0415 \u0426\u0412\u0415\u0422",
-                    (body, close) => {
-                      body.style.display = "grid";
-                      body.style.gridTemplateColumns = "repeat(4, 1fr)";
-                      body.style.gap = "10px";
-                      shadowColorEntries.forEach(
-                        ([parameterId, androidColor]) => {
-                          const color = androidColorToCss2(
-                            String(androidColor)
-                          );
-                          const cell = document.createElement("button");
-                          cell.style.height = "50px";
-                          cell.style.padding = "0";
-                          cell.style.background = color;
-                          cell.style.borderRadius = "8px";
-                          cell.style.boxSizing = "border-box";
-                          cell.style.border = parameterId === shadowSelectedColorId ? "2px solid var(--bafia-button-border,#d93d47)" : "2px solid transparent";
-                          body.appendChild(cell);
-                          cell.onclick = () => {
-                            shadowSelectedColorId = parameterId;
-                            updateShadowPreview();
-                            close();
-                          };
-                        }
-                      );
-                    }
-                  );
-                };
-                shadowTariffPicker.onclick = () => {
-                  openShopModal(
-                    this.element,
-                    "\u0412\u042B\u0411\u0415\u0420\u0418\u0422\u0415 \u0422\u0410\u0420\u0418\u0424",
-                    (body, close) => {
-                      body.style.display = "flex";
-                      body.style.flexDirection = "column";
-                      body.style.gap = "10px";
-                      shadowOffers.forEach(
-                        (offer) => {
-                          const days = Math.round(
-                            Number(offer.mod) / 86400
-                          );
-                          const row = document.createElement("button");
-                          row.style.width = "100%";
-                          row.style.minHeight = "52px";
-                          row.style.display = "grid";
-                          row.style.gridTemplateColumns = "1fr auto";
-                          row.style.alignItems = "center";
-                          row.style.gap = "10px";
-                          row.style.padding = "8px 12px";
-                          row.style.background = "#e0d9d2";
-                          row.style.color = "#111";
-                          row.style.borderRadius = "8px";
-                          row.style.boxSizing = "border-box";
-                          row.style.border = `${offer.moid}` === shadowSelectedOfferId ? "2px solid var(--bafia-button-border,#d93d47)" : "2px solid transparent";
-                          body.appendChild(row);
-                          const left = document.createElement("span");
-                          left.textContent = `\u23F1 ${days} ${days === 1 ? "\u0434\u0435\u043D\u044C" : "\u0434\u043D\u0435\u0439"}`;
-                          left.style.textAlign = "left";
-                          left.style.fontSize = "19px";
-                          row.appendChild(left);
-                          const right = document.createElement("span");
-                          right.style.display = "flex";
-                          right.style.alignItems = "center";
-                          right.style.justifyContent = "flex-end";
-                          right.style.gap = "7px";
-                          right.style.fontSize = "18px";
-                          right.style.fontWeight = "bold";
-                          right.innerHTML = `
-              <span>${Number(offer.mop).toLocaleString("ru-RU")}</span>
-              <span style="display:flex;align-items:center;">
-                ${marketCoinSvg(Number(offer.moct), 25)}
-              </span>
-            `;
-                          row.appendChild(right);
-                          row.onclick = () => {
-                            shadowSelectedOfferId = `${offer.moid}`;
-                            updateShadowTariff();
-                            close();
-                          };
-                        }
-                      );
-                    }
-                  );
-                };
-                shadowBuy.onclick = () => {
-                  buyDecoration(
-                    "\u0422\u0435\u043D\u044C \u043D\u0438\u043A\u043D\u0435\u0439\u043C\u0430",
-                    Number(shadowDecoration.did),
-                    getShadowSelectedOffer(),
-                    {
-                      "1": Number(
-                        shadowSelectedColorId
-                      )
-                    },
-                    shadowBuy,
-                    updateShadowTariff
-                  );
-                };
-                refreshShadowCard();
-              }
-              const photoBorderMarketItem = decorationItems.find(
-                (entry) => Number(entry?.mdcr?.dt) === 8
-              );
-              if (photoBorderMarketItem) {
-                let getPhotoBorderSelectedColor = function() {
-                  return androidColorToCss2(
-                    String(
-                      photoBorderColors[photoBorderSelectedColorId] ?? ""
-                    )
-                  );
-                }, getPhotoBorderSelectedOffer = function() {
-                  return photoBorderOffers.find(
-                    (offer) => `${offer.moid}` === photoBorderSelectedOfferId
-                  );
-                }, updatePhotoBorderPreview = function() {
-                  const color = getPhotoBorderSelectedColor();
-                  photoBorderColorSwatch.style.background = color;
-                  photoBorderPreviewWrap.style.border = `5px solid ${color}`;
-                }, updatePhotoBorderTariff = function() {
-                  const offer = getPhotoBorderSelectedOffer();
-                  if (!offer) {
-                    photoBorderTariffText.textContent = "\u23F1 \u2014";
-                    photoBorderBuy.textContent = "\u2014";
-                    return;
-                  }
-                  const days = Math.round(
-                    Number(offer.mod) / 86400
-                  );
-                  photoBorderTariffText.textContent = `\u23F1 ${days} ${days === 1 ? "\u0434\u0435\u043D\u044C" : "\u0434\u043D\u0435\u0439"}`;
-                  photoBorderBuy.innerHTML = `
-      <span>${Number(offer.mop).toLocaleString("ru-RU")}</span>
-      <span style="display:flex;align-items:center;">
-        ${marketCoinSvg(Number(offer.moct), 26)}
-      </span>
-    `;
-                }, refreshPhotoBorderCard = function() {
-                  updatePhotoBorderPreview();
-                  updatePhotoBorderTariff();
-                };
-                const photoBorderDecoration = photoBorderMarketItem.mdcr ?? {};
-                const photoBorderParameters = photoBorderDecoration.dp ?? {};
-                const photoBorderColors = photoBorderParameters["1"] ?? {};
-                const photoBorderOffers = photoBorderMarketItem.mos ?? [];
-                const photoBorderColorEntries = Object.entries(photoBorderColors);
-                let photoBorderSelectedColorId = photoBorderColorEntries[0]?.[0] ?? "";
-                let photoBorderSelectedOfferId = photoBorderOffers[0] ? `${photoBorderOffers[0].moid}` : "";
-                const photoBorderCard = document.createElement("div");
-    photoBorderCard.className = "bsh-card bsh-decoration";
-                photoBorderCard.style.background = "rgba(224,217,210,.84)";
-                photoBorderCard.style.borderRadius = "10px";
-                photoBorderCard.style.padding = "11px";
-                photoBorderCard.style.boxSizing = "border-box";
-                photoBorderCard.style.display = "grid";
-                photoBorderCard.style.gridTemplateColumns = "minmax(0,1.05fr) minmax(0,1fr)";
-                photoBorderCard.style.gap = "10px";
-                shopList.appendChild(photoBorderCard);
-                const photoBorderLeft = document.createElement("div");
-                photoBorderLeft.style.display = "flex";
-                photoBorderLeft.style.flexDirection = "column";
-                photoBorderLeft.style.alignItems = "center";
-                photoBorderCard.appendChild(photoBorderLeft);
-                const photoBorderTitle = document.createElement("div");
-    photoBorderTitle.className = "bsh-decoration-title";
-                photoBorderTitle.textContent = "\u0420\u0430\u043C\u043A\u0430 \u0444\u043E\u0442\u043E\u0433\u0440\u0430\u0444\u0438\u0438";
-                photoBorderTitle.style.fontSize = "18px";
-                photoBorderTitle.style.fontWeight = "bold";
-                photoBorderTitle.style.textAlign = "center";
-                photoBorderLeft.appendChild(photoBorderTitle);
-                const photoBorderDescription = document.createElement("div");
-    photoBorderDescription.className = "bsh-description";
-                photoBorderDescription.textContent = "\u0414\u043E\u0431\u0430\u0432\u043B\u044F\u0435\u0442 \u0446\u0432\u0435\u0442 \u043A \u0440\u0430\u043C\u043A\u0435 \u0444\u043E\u0442\u043E\u0433\u0440\u0430\u0444\u0438\u0438";
-                photoBorderDescription.style.fontSize = "14px";
-                photoBorderDescription.style.textAlign = "center";
-                photoBorderDescription.style.marginTop = "8px";
-                photoBorderDescription.style.lineHeight = "1.3";
-                photoBorderLeft.appendChild(photoBorderDescription);
-                const photoBorderDivider = document.createElement("div");
-                photoBorderDivider.style.width = "100%";
-                photoBorderDivider.style.height = "1px";
-                photoBorderDivider.style.background = "#c2b5ab";
-                photoBorderDivider.style.margin = "12px 0 10px";
-                photoBorderLeft.appendChild(photoBorderDivider);
-                const photoBorderPreviewWrap = document.createElement("div");
-    photoBorderPreviewWrap.className = "bsh-preview-area";
-                photoBorderPreviewWrap.style.width = "76px";
-                photoBorderPreviewWrap.style.height = "76px";
-                photoBorderPreviewWrap.style.borderRadius = "50%";
-                photoBorderPreviewWrap.style.boxSizing = "border-box";
-                photoBorderPreviewWrap.style.overflow = "hidden";
-                photoBorderPreviewWrap.style.background = "#777";
-                photoBorderLeft.appendChild(photoBorderPreviewWrap);
-                const photoBorderPreview = document.createElement("img");
-                photoBorderPreview.style.width = "100%";
-                photoBorderPreview.style.height = "100%";
-                photoBorderPreview.style.objectFit = "cover";
-                photoBorderPreview.style.borderRadius = "50%";
-                photoBorderPreview.style.display = "block";
-                photoBorderPreview.style.boxSizing = "border-box";
-                photoBorderPreviewWrap.appendChild(photoBorderPreview);
-                getAvatarImg({
-                  [PacketDataKeys_default.PLAYER_OBJECT_ID]: App_default.user.playerObjectId,
-                  [PacketDataKeys_default.PHOTO]: App_default.user.photo
-                }).then((src) => {
-                  photoBorderPreview.src = src;
-                }).catch((error2) => {
-                  console.warn(
-                    "Shop avatar preview error:",
-                    error2
-                  );
-                });
-                const photoBorderRight = document.createElement("div");
-                photoBorderRight.style.display = "flex";
-                photoBorderRight.style.flexDirection = "column";
-                photoBorderRight.style.gap = "7px";
-                photoBorderCard.appendChild(photoBorderRight);
-                const photoBorderColorPicker = document.createElement("button");
-    photoBorderColorPicker.className = "bsh-picker";
-                photoBorderColorPicker.style.width = "100%";
-                photoBorderColorPicker.style.height = "41px";
-                photoBorderColorPicker.style.border = "1px solid #b5a79b";
-                photoBorderColorPicker.style.borderRadius = "9px";
-                photoBorderColorPicker.style.background = "#cec5bd";
-                photoBorderColorPicker.style.color = "#111";
-                photoBorderColorPicker.style.padding = "4px 10px";
-                photoBorderColorPicker.style.boxSizing = "border-box";
-                photoBorderColorPicker.style.display = "grid";
-                photoBorderColorPicker.style.gridTemplateColumns = "minmax(0,1fr) 18px";
-                photoBorderColorPicker.style.alignItems = "center";
-                photoBorderColorPicker.style.gap = "6px";
-                photoBorderColorPicker.style.cursor = "pointer";
-                photoBorderRight.appendChild(photoBorderColorPicker);
-                const photoBorderColorSwatch = document.createElement("div");
-                photoBorderColorSwatch.style.height = "33px";
-                photoBorderColorSwatch.style.borderRadius = "7px";
-                photoBorderColorSwatch.style.border = "2px solid rgba(255,255,255,0.8)";
-                photoBorderColorSwatch.style.boxSizing = "border-box";
-                photoBorderColorPicker.appendChild(photoBorderColorSwatch);
-                const photoBorderColorArrow = document.createElement("span");
-                photoBorderColorArrow.textContent = "\u25BC";
-                photoBorderColorArrow.style.fontSize = "14px";
-                photoBorderColorArrow.style.textAlign = "center";
-                photoBorderColorPicker.appendChild(photoBorderColorArrow);
-                const photoBorderTariffPicker = document.createElement("button");
-    photoBorderTariffPicker.className = "bsh-picker";
-                photoBorderTariffPicker.style.width = "100%";
-                photoBorderTariffPicker.style.height = "41px";
-                photoBorderTariffPicker.style.border = "1px solid #b5a79b";
-                photoBorderTariffPicker.style.borderRadius = "9px";
-                photoBorderTariffPicker.style.background = "#cec5bd";
-                photoBorderTariffPicker.style.color = "#111";
-                photoBorderTariffPicker.style.padding = "4px 10px";
-                photoBorderTariffPicker.style.boxSizing = "border-box";
-                photoBorderTariffPicker.style.display = "grid";
-                photoBorderTariffPicker.style.gridTemplateColumns = "minmax(0,1fr) 18px";
-                photoBorderTariffPicker.style.alignItems = "center";
-                photoBorderTariffPicker.style.gap = "6px";
-                photoBorderTariffPicker.style.cursor = "pointer";
-                photoBorderTariffPicker.style.fontSize = "15px";
-                photoBorderRight.appendChild(photoBorderTariffPicker);
-                const photoBorderTariffText = document.createElement("span");
-                photoBorderTariffText.style.textAlign = "left";
-                photoBorderTariffText.style.whiteSpace = "nowrap";
-                photoBorderTariffPicker.appendChild(photoBorderTariffText);
-                const photoBorderTariffArrow = document.createElement("span");
-                photoBorderTariffArrow.textContent = "\u25BC";
-                photoBorderTariffArrow.style.fontSize = "14px";
-                photoBorderTariffArrow.style.textAlign = "center";
-                photoBorderTariffPicker.appendChild(photoBorderTariffArrow);
-                const photoBorderBuy = document.createElement("button");
-    photoBorderBuy.className = "bsh-buy";
-                photoBorderBuy.style.width = "100%";
-                photoBorderBuy.style.height = "42px";
-                photoBorderBuy.style.marginTop = "4px";
-                photoBorderBuy.classList.add("bfa-primary");
-                photoBorderBuy.style.background = "#c63b46";
-                photoBorderBuy.style.color = "white";
-                photoBorderBuy.style.border = "1px solid #a83a43";
-                photoBorderBuy.style.borderRadius = "9px";
-                photoBorderBuy.style.fontSize = "17px";
-                photoBorderBuy.style.fontWeight = "bold";
-                photoBorderBuy.style.display = "flex";
-                photoBorderBuy.style.alignItems = "center";
-                photoBorderBuy.style.justifyContent = "center";
-                photoBorderBuy.style.gap = "7px";
-                photoBorderRight.appendChild(photoBorderBuy);
-                photoBorderColorPicker.onclick = () => {
-                  openShopModal(
-                    this.element,
-                    "\u0412\u042B\u0411\u0415\u0420\u0418\u0422\u0415 \u0426\u0412\u0415\u0422",
-                    (body, close) => {
-                      body.style.display = "grid";
-                      body.style.gridTemplateColumns = "repeat(4, 1fr)";
-                      body.style.gap = "10px";
-                      photoBorderColorEntries.forEach(
-                        ([parameterId, androidColor]) => {
-                          const color = androidColorToCss2(
-                            String(androidColor)
-                          );
-                          const cell = document.createElement("button");
-                          cell.style.height = "50px";
-                          cell.style.padding = "0";
-                          cell.style.background = color;
-                          cell.style.borderRadius = "8px";
-                          cell.style.boxSizing = "border-box";
-                          cell.style.border = parameterId === photoBorderSelectedColorId ? "2px solid var(--bafia-button-border,#d93d47)" : "2px solid transparent";
-                          body.appendChild(cell);
-                          cell.onclick = () => {
-                            photoBorderSelectedColorId = parameterId;
-                            updatePhotoBorderPreview();
-                            close();
-                          };
-                        }
-                      );
-                    }
-                  );
-                };
-                photoBorderTariffPicker.onclick = () => {
-                  openShopModal(
-                    this.element,
-                    "\u0412\u042B\u0411\u0415\u0420\u0418\u0422\u0415 \u0422\u0410\u0420\u0418\u0424",
-                    (body, close) => {
-                      body.style.display = "flex";
-                      body.style.flexDirection = "column";
-                      body.style.gap = "10px";
-                      photoBorderOffers.forEach(
-                        (offer) => {
-                          const days = Math.round(
-                            Number(offer.mod) / 86400
-                          );
-                          const row = document.createElement("button");
-                          row.style.width = "100%";
-                          row.style.minHeight = "52px";
-                          row.style.display = "grid";
-                          row.style.gridTemplateColumns = "1fr auto";
-                          row.style.alignItems = "center";
-                          row.style.gap = "10px";
-                          row.style.padding = "8px 12px";
-                          row.style.background = "#e0d9d2";
-                          row.style.color = "#111";
-                          row.style.borderRadius = "8px";
-                          row.style.boxSizing = "border-box";
-                          row.style.border = `${offer.moid}` === photoBorderSelectedOfferId ? "2px solid var(--bafia-button-border,#d93d47)" : "2px solid transparent";
-                          body.appendChild(row);
-                          const left = document.createElement("span");
-                          left.textContent = `\u23F1 ${days} ${days === 1 ? "\u0434\u0435\u043D\u044C" : "\u0434\u043D\u0435\u0439"}`;
-                          left.style.textAlign = "left";
-                          left.style.fontSize = "19px";
-                          row.appendChild(left);
-                          const right = document.createElement("span");
-                          right.style.display = "flex";
-                          right.style.alignItems = "center";
-                          right.style.justifyContent = "flex-end";
-                          right.style.gap = "7px";
-                          right.style.fontSize = "18px";
-                          right.style.fontWeight = "bold";
-                          right.innerHTML = `
-              <span>${Number(offer.mop).toLocaleString("ru-RU")}</span>
-              <span style="display:flex;align-items:center;">
-                ${marketCoinSvg(Number(offer.moct), 25)}
-              </span>
-            `;
-                          row.appendChild(right);
-                          row.onclick = () => {
-                            photoBorderSelectedOfferId = `${offer.moid}`;
-                            updatePhotoBorderTariff();
-                            close();
-                          };
-                        }
-                      );
-                    }
-                  );
-                };
-                photoBorderBuy.onclick = () => {
-                  buyDecoration(
-                    "\u0420\u0430\u043C\u043A\u0430 \u0444\u043E\u0442\u043E\u0433\u0440\u0430\u0444\u0438\u0438",
-                    Number(
-                      photoBorderDecoration.did
-                    ),
-                    getPhotoBorderSelectedOffer(),
-                    {
-                      "1": Number(
-                        photoBorderSelectedColorId
-                      )
-                    },
-                    photoBorderBuy,
-                    updatePhotoBorderTariff
-                  );
-                };
-                refreshPhotoBorderCard();
-              }
-            } catch (error2) {
-              loading.textContent = `\u041E\u0448\u0438\u0431\u043A\u0430 \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0430: ${error2}`;
-              console.error(error2);
+      init_ProfileInfo();
+const SHOP_PREVIEW_NAMES = {"playing_cards_0":"Карты 1","stars_pop_style_0":"Искры","bats_0":"Летучие мыши 1","hearts_0":"Сердца 1","flame_0":"Пламя 1","cats_0":"Кошки 1","sky_birds_0":"Птицы","sea_waves_1":"Волны 2","lightning_1":"Молнии 2","branches_0":"Ветви 1","snowflakes_0":"Снежинки 1","arrows_2":"Стрелки 3","arrows_0":"Стрелки 1","arrows_1":"Стрелки 2","arrows_3":"Стрелки 4","dots_0":"Точки 1","dots_1":"Точки 2","gradient_0":"Градиент 1","gradient_1":"Градиент 2","gradient_2":"Градиент 3","rings_0":"Кольца","anime_0":"Аниме 1","anime_1":"Аниме 2","bats_1":"Летучие мыши 2","blots_0":"Кляксы 1","blots_1":"Кляксы 2","branches_1":"Ветви 2","cats_1":"Кошки 2","christmas_toys_0":"Гирлянда 1","christmas_toys_1":"Гирлянда 2","crosses_0":"Крестики 1","crosses_1":"Крестики 2","fireworks_0":"Салют 1","fireworks_1":"Салют 2","fish_0":"Рыбки 1","fish_1":"Рыбки 2","flame_1":"Пламя 2","flashes_0":"Вспышки 1","flashes_1":"Вспышки 2","grass_0":"Трава 1","grass_1":"Трава 2","hearts_1":"Сердца 2","kawaii_kitty_0":"Котята 1","kawaii_kitty_1":"Котята 2","lightning_0":"Молнии 1","playing_cards_1":"Карты 2","rain_0":"Дождь 1","rain_1":"Дождь 2","sea_waves_0":"Волны 1","skulls_0":"Черепа 1","skulls_1":"Черепа 2","snowflakes_1":"Снежинки 2","space_cat_0":"Кот в космосе 1","space_cat_1":"Кот в космосе 2","spiders_0":"Пауки 1","spiders_1":"Пауки 2","stars_0":"Звездопад 1","stars_1":"Звездопад 2","teddy_bears_0":"Мишки 1","teddy_bears_1":"Мишки 2","wind_0":"Ветер 1","wind_1":"Ветер 2"};
+const SHOP_GALLERY_CSS = "#bafia-shop{container-type:inline-size;box-sizing:border-box;font:15px/1.25 Arial,sans-serif;text-align:left;color:#392f2c;--bsh-paper:#e0d9d2;--bsh-surface:#d4cbc3;--bsh-line:#b7aaa0;--bsh-ink:#3b302f;--bsh-muted:#685954;--bsh-selected:#e2c3c1}\n#bafia-shop *,#bafia-shop *:before,#bafia-shop *:after{box-sizing:border-box}\n#bafia-shop [hidden]{display:none!important}\n#bafia-shop button{font:inherit;cursor:pointer;min-width:0;touch-action:manipulation;-webkit-tap-highlight-color:transparent;color:var(--bsh-ink)}\n#bafia-shop button:disabled{cursor:default;opacity:.55}\n#bafia-shop button:focus-visible{outline:2px solid var(--bafia-button-border,#b63d48);outline-offset:-2px}\n#bafia-shop .bsh-header{position:relative;display:grid;grid-template-columns:42px minmax(0,1fr) auto;gap:8px;align-items:center;min-height:51px;flex:none;padding:5px 10px;background:var(--bafia-header-gradient,linear-gradient(180deg,#e04a54,#c4323e));border-bottom:1px solid #a52c36;color:#fff}\n#bafia-shop .bsh-header label{font-size:19px;font-weight:700;white-space:nowrap;text-align:left;color:white;min-width:0}\n#bafia-shop .bsh-back{width:38px;height:38px;display:grid;place-items:center;padding:0;background:#ffffff16;border:1px solid #ffffff55;border-radius:9px;color:white;font-size:30px}\n#bafia-shop .bsh-wallet{display:flex;align-items:center;gap:6px;max-width:100%;padding:7px 9px;border:1px solid #ffffff30;border-radius:9px;background:#44191c38;color:#fff8f1;font-variant-numeric:tabular-nums;font-size:15px;white-space:nowrap}\n#bafia-shop .bsh-wallet svg,#bafia-shop .bsh-price-box svg,#bafia-shop .bsh-term-price svg{display:block;flex:none}\n#bafia-shop .bsh-loading{padding:20px;text-align:center;color:#fff4eb}\n#bafia-shop .bsh-nav{display:grid;grid-template-columns:1.25fr repeat(4,minmax(0,1fr));gap:4px;flex:none;background:rgba(207,199,191,.97);padding:6px 8px;border-bottom:1px solid var(--bsh-line)}\n#bafia-shop .bsh-tab{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border:1px solid transparent;border-radius:8px;min-height:48px;background:transparent;font-weight:700;font-size:12px;padding:4px 2px;white-space:nowrap}\n#bafia-shop .bsh-tab svg{width:20px;height:20px;color:#78544e}\n#bafia-shop .bsh-tab[aria-pressed=true]{background:var(--bafia-button-gradient,linear-gradient(145deg,#ca4851,#ad303d));border-color:var(--bafia-button-border,#ac3541);color:#fff}\n#bafia-shop .bsh-tab[aria-pressed=true] svg{color:#fff4e9}\n#bafia-shop .bsh-stage{display:flex;flex-direction:column;min-height:0;flex:1;width:100%;max-width:1050px;margin:0 auto;overflow:hidden}\n#bafia-shop .bsh-top{flex:none;padding:10px 12px 0}\n#bafia-shop .bsh-hero{display:flex;align-items:center;gap:14px;min-height:94px;padding:12px 15px;position:relative;isolation:isolate;overflow:hidden;border:1px solid #b48c84;border-radius:12px;background:var(--bafia-header-hero,linear-gradient(112deg,#35262c,#582733 60%,#8d3d45));color:#fff6ed}\n#bafia-shop .bsh-avatar-box{height:62px;width:62px;border-radius:50%;flex:none;position:relative;background:#45383b;overflow:hidden;outline:none;box-shadow:none}\n#bafia-shop .bsh-avatar{display:block;width:100%;height:100%;object-fit:cover;border-radius:50%;outline:none}\n#bafia-shop .bsh-bio{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0}\n#bafia-shop .bsh-bio>small{font-size:12px;font-weight:700;color:#fff4eb;text-shadow:0 1px 3px #26171b;text-transform:uppercase;letter-spacing:1px}\n#bafia-shop .bsh-nick-wrap{min-width:0;max-width:100%}\n#bafia-shop .bsh-nick{font-size:18px;font-weight:800;max-width:100%;overflow-wrap:anywhere;line-height:1.15}\n#bafia-shop .bsh-gallery{min-height:0;flex:1;display:flex;flex-direction:column;padding:0 12px 6px;overflow:hidden}\n#bafia-shop .bsh-gallery-head{padding:8px 0;min-height:36px;display:flex;align-items:center;justify-content:space-between;gap:8px;color:#fff4ec;text-shadow:0 1px 3px #302526;font-size:15px;flex:none}\n#bafia-shop .bsh-gallery-head small{font-size:12px;font-weight:700}\n#bafia-shop .bsh-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:max-content;align-content:start;gap:7px;min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#ab9284 transparent;padding:1px 1px 6px}\n#bafia-shop .bsh-tile{display:flex;min-height:0;min-width:0;flex-direction:column;align-items:stretch;gap:3px;padding:4px 9px;background:rgba(224,217,210,.94);border:1px solid var(--bsh-line);border-radius:9px;box-shadow:0 1px 2px #51392a12}\n#bafia-shop .bsh-tile[aria-pressed=true]{background:var(--bsh-selected);border-color:var(--bafia-button-border,#b73b48);box-shadow:inset 0 0 0 1px var(--bafia-button-border,#b73b48)}\n#bafia-shop .bsh-pattern{display:block;width:94%;align-self:center;aspect-ratio:5;flex:none;background:var(--bsh-pattern-color,#bf3745);mask-size:contain;mask-position:center;mask-repeat:no-repeat;-webkit-mask-size:contain;-webkit-mask-position:center;-webkit-mask-repeat:no-repeat}\n#bafia-shop .bsh-pattern:not([style*=\"mask\"]){background:transparent}\n#bafia-shop .bsh-caption{font-size:12px;min-height:16px;display:flex;align-items:center;gap:5px;text-align:left;line-height:1.15;overflow-wrap:anywhere;color:var(--bsh-ink)}\n#bafia-shop .bsh-tile[aria-pressed=true] .bsh-caption{font-weight:bold}\n#bafia-shop .bsh-tile[aria-pressed=true] .bsh-caption:after{content:\"✓\";font-size:11px;display:grid;place-items:center;border-radius:50%;margin-left:auto;width:16px;height:16px;flex:none;background:var(--bafia-button-border,#b73b48);color:white}\n#bafia-shop .bsh-color-tile{height:46px;display:flex;align-items:center;justify-content:center;min-width:0;overflow:hidden;border-radius:6px;background:#cfc5bc}\n#bafia-shop .bsh-sample{font-size:15px;font-weight:bold;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block;border-radius:7px;color:#241f1e}\n#bafia-shop .bsh-tile-avatar{width:42px;height:42px;object-fit:cover;border-radius:50%;background:#8a7c76}\n#bafia-shop .bsh-dock{flex:none;background:rgba(214,206,198,.98);padding:8px 12px 10px;border-top:1px solid var(--bsh-line);box-shadow:0 -3px 9px #30252620}\n#bafia-shop .bsh-tools,#bafia-shop .bsh-confirm-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}\n#bafia-shop .bsh-setting,#bafia-shop .bsh-secondary{display:flex;align-items:center;justify-content:center;gap:6px;padding:5px 8px;border:1px solid #b5a79b;border-radius:8px;background:#e3dad2;min-height:51px;font-weight:700;font-size:16px}\n#bafia-shop .bsh-dot{width:18px;height:18px;border:1px solid #9e8b80;border-radius:50%;display:inline-block;flex:none}\n#bafia-shop .bsh-caption .bsh-dot{width:12px;height:12px}\n#bafia-shop .bsh-setting:after{content:\"⌄\";font-size:14px;color:#78645d;margin-left:3px}\n#bafia-shop .bsh-summary{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px}\n#bafia-shop .bsh-price-box{min-width:0}\n#bafia-shop .bsh-price-box small{display:block;font-size:13px;color:var(--bsh-muted);margin-bottom:3px}\n#bafia-shop .bsh-price-box strong,#bafia-shop .bsh-term-price{display:flex;align-items:center;gap:5px;font-variant-numeric:tabular-nums;font-size:20px;white-space:nowrap}\n#bafia-shop .bsh-buy{display:flex;align-items:center;justify-content:center;min-height:54px;min-width:51%;padding:7px 16px;background:var(--bafia-button-gradient,linear-gradient(145deg,#ce424d,#b9303e));border:1px solid var(--bafia-button-border,#a83a43);border-radius:9px;color:white;font-size:18px;font-weight:700}\n#bafia-shop .bsh-empty,#bafia-shop .bsh-vip-note{background:rgba(224,217,210,.94);border:1px solid var(--bsh-line);padding:15px;border-radius:10px;color:var(--bsh-ink)}\n#bafia-shop .bsh-empty{grid-column:1/-1;margin:0}\n#bafia-shop .bsh-vip-note{margin:12px;min-height:140px;display:flex;flex-direction:column;justify-content:center;text-align:center;gap:8px}\n#bafia-shop .bsh-vip-note strong{font-size:20px;color:#705733}\n#bafia-shop .bsh-vip-note p{margin:0;color:var(--bsh-muted)}\n#bafia-shop .bsh-modal,#bafia-shop .bsh-modal-body{min-height:0;color:#382d2a}\n#bafia-shop .bsh-modal-body{scrollbar-width:thin;scrollbar-color:#a48e83 transparent}\n#bafia-shop .bsh-message{font-size:16px;line-height:1.4;margin:0 0 12px;color:#332923}\n#bafia-shop .bsh-colors{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px}\n#bafia-shop .bsh-swatch{height:42px;border-radius:8px;border:1px solid #ad9b8c}\n#bafia-shop .bsh-swatch[aria-pressed=true],#bafia-shop .bsh-term[aria-pressed=true]{outline:2px solid var(--bafia-button-border,#be3947);outline-offset:1px}\n#bafia-shop .bsh-terms{display:flex;flex-direction:column;gap:8px}\n#bafia-shop .bsh-term{min-height:44px;display:flex;justify-content:space-between;align-items:center;gap:9px;padding:8px 11px;background:#e2d9d0;border:1px solid #b7aaa0;border-radius:8px}\n@container (max-width:345px){#bafia-shop .bsh-header{gap:4px;padding-inline:7px}#bafia-shop .bsh-header label{font-size:16px}#bafia-shop .bsh-wallet{font-size:13px;padding-inline:6px}#bafia-shop .bsh-tab{font-size:11px}#bafia-shop .bsh-top{padding-inline:8px}#bafia-shop .bsh-gallery{padding-inline:8px}#bafia-shop .bsh-hero{gap:10px;padding:10px;min-height:82px}#bafia-shop .bsh-avatar-box{width:53px;height:53px}#bafia-shop .bsh-tile{padding:4px 6px;gap:3px}#bafia-shop .bsh-caption{font-size:11px}#bafia-shop .bsh-dock{padding-inline:8px}}\n@container (min-width:700px){#bafia-shop .bsh-nav{padding-inline:max(12px,calc((100% - 820px)/2));gap:8px}#bafia-shop .bsh-tab{flex-direction:row;font-size:15px}#bafia-shop .bsh-stage{display:grid;grid-template-columns:minmax(240px,305px) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:14px 18px;padding:16px}#bafia-shop .bsh-top{padding:0;grid-area:1/1}#bafia-shop .bsh-hero{min-height:150px;flex-direction:column;padding:20px}#bafia-shop .bsh-bio{align-items:center}#bafia-shop .bsh-avatar-box{width:82px;height:82px}#bafia-shop .bsh-gallery{grid-area:1/2/3/3;padding:0}#bafia-shop .bsh-grid{grid-template-columns:repeat(3,minmax(0,1fr))}#bafia-shop .bsh-dock{grid-area:2/1;align-self:start;border:1px solid var(--bsh-line);border-radius:10px}#bafia-shop .bsh-vip-note{grid-area:1/1/3/3;align-self:start;margin:0}}\n@media(max-height:550px){#bafia-shop .bsh-stage{overflow:auto}#bafia-shop .bsh-gallery{min-height:160px}#bafia-shop .bsh-hero{min-height:72px;padding-block:8px}#bafia-shop .bsh-tab{min-height:40px;gap:2px}}\n\n#bafia-shop .bsh-color-option{position:relative;padding:5px}\n#bafia-shop .bsh-color-option[aria-pressed=true]:after{content:\"✓\";position:absolute;right:7px;top:7px;width:18px;height:18px;display:grid;place-items:center;font-size:12px;background:var(--bafia-button-border,#b73b48);color:#fff;border-radius:50%;pointer-events:none}\n";
+Shop = class extends Screen {
+  shopCleanup = null;
+
+  constructor() {
+    super("Shop");
+    App_default.title = "Магазин";
+    const root = this.element;
+    root.id = "bafia-shop";
+    Object.assign(root.style, {height:"100%",maxHeight:"100%",overflow:"hidden",display:"flex",flexDirection:"column",position:"relative"});
+    const style = document.createElement("style");
+    style.textContent = SHOP_GALLERY_CSS;
+    root.appendChild(style);
+    const el = (tag, cls = "", text = "") => {
+      const node = document.createElement(tag);
+      if(cls) node.className=cls;
+      if(text) node.textContent=text;
+      return node;
+    };
+    const btn = (cls, text = "") => {
+      const node=document.createElement("button"); node.type="button"; node.className=cls; node.textContent=text; return node;
+    };
+    const header=el("header","bsh-header"), back=btn("bsh-back");
+    back.setAttribute("aria-label","Назад");
+    const backImage=document.createElement("img");backImage.width=24;backImage.alt="";
+    getTexture("ui/Jb.png").then(src=>{backImage.src=src;}).catch(()=>{back.textContent="‹";});
+    back.appendChild(backImage);back.onclick=()=>this.emit("back");
+    const title=el("label","","Магазин");
+    const balance=el("div","bsh-wallet"), balanceIcon=el("span","bsh-balance-icon");
+    balanceIcon.innerHTML=marketCoinSvg(0,21);
+    const balanceText=el("strong","","—");
+    balance.setAttribute("aria-label","Серебро");balance.append(balanceIcon,balanceText);
+    header.append(back,title,balance);root.appendChild(header);
+    const loading=el("div","bsh-loading","Загрузка магазина…");
+    root.appendChild(loading);
+    const format=(n)=>n.toLocaleString("ru-RU");
+    const duration=(offer)=> {
+      const days=Math.round(Number(offer.mod)/86400);
+      const mod10=days%10, mod100=days%100;
+      return days+" "+(mod10===1&&mod100!==11?"день":mod10>=2&&mod10<=4&&(mod100<12||mod100>14)?"дня":"дней");
+    };
+    const silverOffer=(offer)=>(offer?.moct===0||offer?.moct==="0")&&Number.isFinite(Number(offer.mop))&&Number(offer.mop)>0&&Number.isFinite(Number(offer.mod))&&Number(offer.mod)>0&&Number.isFinite(Number(offer.moid));
+    const notify=(heading, message)=> {
+      if(this.lifecycleClosed) return;
+      openShopModal(root,heading,(body)=> {
+        const paragraph=el("p","bsh-message",message); body.appendChild(paragraph);
+      });
+    };
+    let silver=0, pending=null, confirming=false, timer=0;
+    const syncCoins=(coins)=>{
+      if(!coins) return;
+      const sc=Number(coins[PacketDataKeys_default.SILVER_COINS]);
+      if(Number.isFinite(sc)){silver=sc;App_default.user.sliverCoins=sc;balanceText.textContent=format(sc);}
+      const gc=Number(coins[PacketDataKeys_default.GOLD_COINS]);if(Number.isFinite(gc))App_default.user.goldCoins=gc;
+    };
+    let active=null;
+    let buy=null;
+    let refreshPurchase=()=>{};
+    let destroyed=false;
+    const onPurchaseReply=(json)=>{
+      if(!pending || (json?.ty!=="umbds" && json?.ty!=="nece"))return;
+      const completed=pending;pending=null;window.clearTimeout(timer);timer=0;
+      if(json.ty==="umbds"){
+        syncCoins(json[PacketDataKeys_default.USER_ACCOUNT_COINS]);
+        refreshPurchase();
+        notify("ПОКУПКА УСПЕШНА",completed.title+" приобретено. Серебро: "+format(silver));
+      }else{
+        refreshPurchase();notify("НЕДОСТАТОЧНО МОНЕТ","Сервер отклонил покупку. Не хватает серебра.");
+      }
+    };
+    this.on("message",onPurchaseReply);
+    const purchase=(state)=>{
+      if(destroyed||pending||confirming||!state||state.type===9)return;
+      const offer=state.offers.find((o)=>String(o.moid)===state.offerId);
+      if(!silverOffer(offer)) return;
+      const parameters={"1":Number(state.colorId)};
+      if(state.type===0)parameters["2"]=Number(state.fileId);
+      if(!state.colors.some((item)=>item[0]===state.colorId)||!Object.values(parameters).every(Number.isFinite)||!Number.isFinite(Number(state.did)))return;
+      if(state.type===0&&!state.files.some((item)=>item[0]===state.fileId))return;
+      const price=Number(offer.mop);
+      if(silver<price){notify("НЕДОСТАТОЧНО МОНЕТ","Нужно "+format(price)+" серебра, доступно "+format(silver)+".");return;}
+      confirming=true;
+      openShopModal(root,"ПОДТВЕРЖДЕНИЕ ПОКУПКИ",(body,close,addCleanup)=>{
+        addCleanup(()=>{confirming=false;});
+        body.appendChild(el("p","bsh-message",state.title+". Срок: "+duration(offer)+". С баланса спишется "+format(price)+" серебра."));
+        const actions=el("div","bsh-confirm-actions"), cancel=btn("bsh-secondary","Отмена"), confirm=btn("bsh-buy bfa-primary","Купить");
+        actions.append(cancel,confirm);body.appendChild(actions);
+        cancel.onclick=close;
+        confirm.onclick=()=>{
+          if(destroyed||pending||!confirming||!silverOffer(offer)||silver<price)return;
+          confirm.disabled=true;close();
+          pending={title:state.title};refreshPurchase();
+          const request={
+            [PacketDataKeys_default.USER_OBJECT_ID]:App_default.user.objectId,
+            [PacketDataKeys_default.TOKEN]:App_default.user.token,
+            [PacketDataKeys_default.BUY_DECORATION_REQUEST]:{
+              [PacketDataKeys_default.DECORATION_ID]:Number(state.did),
+              [PacketDataKeys_default.MARKET_OFFER_ID]:Number(offer.moid),
+              [PacketDataKeys_default.SELECTED_PARAMETERS_IDS]:parameters
             }
-          })();
-          this.on("back", () => {
-            App_default.screen = new Dashboard();
+          };
+          timer=window.setTimeout(()=>{
+            if(!pending)return;pending=null;timer=0;refreshPurchase();
+            notify("НЕТ ОТВЕТА","Сервер не прислал ответ. Проверь рюкзак и баланс. Покупку автоматически повторять не будем.");
+          },5000);
+          try{App_default.server.send(PacketDataKeys_default.BUY_DECORATION,request);}
+          catch{window.clearTimeout(timer);timer=0;pending=null;refreshPurchase();notify("ОШИБКА","Не удалось отправить покупку.");}
+        };
+      });
+    };
+
+    let previewPlayer=null, previewWrap=null;
+    this.shopCleanup=()=>{
+      destroyed=true;window.clearTimeout(timer);pending=null;confirming=false;
+      if(previewPlayer){previewPlayer.destroy();previewPlayer=null;}
+      if(previewWrap)previewWrap.querySelectorAll('[data-bafia-username-animation]').forEach(node=>{if(node instanceof HTMLElement)releaseDecoration(node);});
+    };
+    this.on("back",()=>{App_default.screen=new Dashboard();});
+    (async()=>{
+      try{
+        const marketPromise=this.readPacket(PacketDataKeys_default.MARKET_GET,10000);
+        App_default.server.send(PacketDataKeys_default.MARKET_GET,{
+          [PacketDataKeys_default.USER_OBJECT_ID]:App_default.user.objectId,[PacketDataKeys_default.TOKEN]:App_default.user.token
+        });
+        const packet=await marketPromise;
+        if(destroyed||this.lifecycleClosed)return;
+        const market=packet?.[PacketDataKeys_default.MARKET];
+        if(!market)throw new Error("Нет данных магазина");
+        syncCoins(market[PacketDataKeys_default.USER_ACCOUNT_COINS]);
+        const entries=Array.isArray(market.mdcrs)?market.mdcrs:[];
+        const configs=[
+          {type:0,tab:"Анимации",title:"Анимация никнейма",icon:"<path d='m12 3 2.4 6.6L21 12l-6.6 2.4L12 21l-2.4-6.6L3 12l6.6-2.4Z'/>"},
+          {type:1,tab:"Фон",title:"Фон никнейма",icon:"<rect x='3' y='5' width='18' height='14' rx='3'/><path d='M7 15l4-5 3 3 3-4'/>"},
+          {type:2,tab:"Тень",title:"Тень никнейма",icon:"<circle cx='10' cy='10' r='6'/><path d='M17 10a6 6 0 1 1-7 7'/>"},
+          {type:8,tab:"Рамка",title:"Рамка фотографии",icon:"<circle cx='12' cy='12' r='9'/><circle cx='12' cy='12' r='5'/>"},
+          {type:9,tab:"VIP",title:"VIP аккаунт",icon:"<path d='m3 7 4.5 5L12 4l4.5 8L21 7l-2 12H5Z'/>"}
+        ];
+        const states=configs.map(cfg=>{
+          const entry=entries.find((x)=>Number(x?.mdcr?.dt)===cfg.type);
+          const values=entry?.mdcr?.dp??{};
+          const colors=Object.entries(values["1"]??{}).filter(([id,c])=>Number.isFinite(Number(id))&&typeof c==="string"&&CSS.supports("color",androidColorToCss2(String(c))));
+          const files=cfg.type===0?Object.entries(values["2"]??{}).filter(([id,f])=>Number.isFinite(Number(id))&&typeof f==="string"):[];
+          const offers=Array.isArray(entry?.mos)?entry.mos.filter(silverOffer):[];
+          const initial=colors.find(x=>String(x[1]).toLowerCase()==="#ffd33f49")||colors[0];
+          return {...cfg,did:entry?.mdcr?.did,colors,files,offers,colorId:initial?.[0]??"",fileId:files[0]?.[0]??"",offerId:offers[0]?String(offers[0].moid):""};
+        });
+        loading.remove();
+        const nav=el("nav","bsh-nav"), stage=el("main","bsh-stage"), top=el("section","bsh-top"), hero=el("div","bsh-hero"), gallery=el("section","bsh-gallery"), heading=el("div","bsh-gallery-head"), galleryTitle=el("strong"), count=el("small"), grid=el("div","bsh-grid"), dock=el("footer","bsh-dock"), tools=el("div","bsh-tools");
+        const avatar=document.createElement("img");avatar.className="bsh-avatar";avatar.alt="Аватар";
+        const avatarBox=el("div","bsh-avatar-box");avatarBox.appendChild(avatar);
+        const bio=el("div","bsh-bio"), previewLabel=el("small","","Примерка"), nickWrap=el("div","bsh-nick-wrap"), nick=el("span","bsh-nick",App_default.user.username||"Никнейм");
+        if (App_default.settings.data.hideUsername) nick.style.filter = "blur(5px)";
+        previewWrap=nickWrap;nickWrap.appendChild(nick);bio.append(previewLabel,nickWrap);hero.append(avatarBox,bio);top.appendChild(hero);
+        attachLocalBanner(hero,null,App_default.user.playerObjectId);
+        let avatarSrc="";
+        void getAvatarImg({[PacketDataKeys_default.PLAYER_OBJECT_ID]:App_default.user.playerObjectId,[PacketDataKeys_default.PHOTO]:App_default.user.photo}).then(src=>{
+          if(destroyed)return;avatarSrc=src;avatar.src=src;
+          grid.querySelectorAll(".bsh-tile-avatar").forEach(image=>{image.src=src;});
+        }).catch(()=>{});
+        heading.append(galleryTitle,count);gallery.append(heading,grid);
+        const colorButton=btn("bsh-setting"),termButton=btn("bsh-setting");
+        const colorDot=el("span","bsh-dot"), colorText=el("span","","Цвет"),termText=el("span");
+        colorButton.append(colorDot,colorText);termButton.append(termText);tools.append(colorButton,termButton);
+        const summary=el("div","bsh-summary"), priceBox=el("div","bsh-price-box"), priceLabel=el("small","","Стоимость"), priceText=el("strong"),priceIcon=el("span");
+        priceIcon.innerHTML=marketCoinSvg(0,21);priceBox.append(priceLabel,priceText);buy=btn("bsh-buy bfa-primary","Купить");
+        summary.append(priceBox,buy);dock.append(tools,summary);stage.append(top,gallery,dock);root.append(nav,stage);
+        const vip=el("section","bsh-vip-note");vip.append(el("strong","","VIP аккаунт"),el("p","","Пока не реализовано"));stage.appendChild(vip);
+        const selectedColor=(state)=>String(state.colors.find((item)=>item[0]===state.colorId)?.[1]??"");
+        const fileName=(state)=>String(state.files.find((item)=>item[0]===state.fileId)?.[1]??"");
+        const colorName=(value)=>androidColorToCss2(String(value));
+        const patternTitle=(filename)=>SHOP_PREVIEW_NAMES[filename.replace(/\.json$/,"")]??filename.replace(/\.json$/,"").replace(/_/g," ");
+        const setMask=(node,filename)=>{
+          const stem=filename.replace(/\.json$/,"");
+          if(!Object.prototype.hasOwnProperty.call(SHOP_PREVIEW_NAMES,stem))return;
+          const url="url("+JSON.stringify(new URL("username_animation_previews/"+stem+".webp",document.baseURI).href)+")";
+          node.style.maskImage=url;node.style.webkitMaskImage=url;
+        };
+        function paintPreview(){
+          if(!active||active.type===9)return;
+          if(previewPlayer){previewPlayer.destroy();previewPlayer=null;}
+          const color=selectedColor(active);
+          const dec={};
+          if(active.type===0&&color&&fileName(active))dec["0"]={"1":color,"2":fileName(active)};
+          if(active.type===1&&color)dec["1"]={"1":color};
+          if(active.type===2&&color)dec["2"]={"1":color};
+          previewPlayer=renderUsernameDecorations(nickWrap,nick,dec,{
+            animationPadding:isMobile()?"2px 16px":"3px 18px",animationMinHeight:isMobile()?"34px":"38px",
+            animationMinWidth:isMobile()?"135px":"152px",backgroundPadding:"2px 9px",borderRadius:"9px"
           });
+          if(active.type===2||active.type===8||(!color&&active.type!==0))nick.style.color="#fff5ed";
+          applyPhotoBorder(avatar,active.type===8&&color?{"8":{"1":color}}:{},isMobile()?5:6);
+          colorDot.style.background=colorName(color)||"transparent";
+          grid.style.setProperty("--bsh-pattern-color",colorName(color)||"#bf3745");
         }
-      };
+        refreshPurchase=()=>{
+          if(!active||!buy)return;
+          const offer=active.offers.find((item)=>String(item.moid)===active.offerId);
+          termText.textContent=offer?duration(offer):"Нет срока";
+          termButton.disabled=!active.offers.length;colorButton.disabled=!active.colors.length;
+          priceText.replaceChildren();
+          if(offer){priceText.append(priceIcon,document.createTextNode(format(Number(offer.mop))));}
+          else priceText.textContent="Недоступно";
+          const enabled=!!offer&&!!active.colorId&&(active.type!==0||!!active.fileId)&&!pending;
+          buy.disabled=!enabled;buy.textContent=pending?"Покупка…":"Купить";
+        };
+        const setSelected=()=>{
+          const selected=active.type===0?active.fileId:active.colorId;
+          for(const tile of Array.from(grid.querySelectorAll("button")))tile.setAttribute("aria-pressed",String(tile.dataset.option===selected));
+        };
+        const paintGrid=(reset=true)=>{
+          const scroll=reset?0:grid.scrollTop;grid.replaceChildren();
+          const options=active.type===0?active.files:active.colors;
+          count.textContent=options.length+" шт.";
+          if(!options.length){grid.appendChild(el("p","bsh-empty","Нет доступных вариантов"));return;}
+          for(const [id,raw] of options){
+            const tile=btn("bsh-tile");tile.dataset.option=id;
+            const pattern=el("div","bsh-pattern");
+            if(active.type===0){setMask(pattern,String(raw));tile.append(pattern,el("span","bsh-caption",patternTitle(String(raw))));}
+            else{
+              pattern.className="bsh-color-tile";
+              const color=colorName(raw);
+              if(active.type===8){
+                const image=document.createElement("img");image.className="bsh-tile-avatar";image.alt="";if(avatarSrc)image.src=avatarSrc;
+                image.style.border="3px solid "+color;pattern.appendChild(image);
+              }else{
+                const sample=el("span","bsh-sample",App_default.user.username||"Никнейм");
+                if(active.type===1){sample.style.background=color;sample.style.padding="2px 6px";}
+                else sample.style.textShadow="0 0 3px "+color+",0 0 7px "+color;
+                pattern.appendChild(sample);
+              }
+              tile.classList.add("bsh-color-option");
+              tile.setAttribute("aria-label","Цвет "+color.toUpperCase());
+              tile.appendChild(pattern);
+            }
+            tile.onclick=()=>{
+              if(active.type===0)active.fileId=id;else active.colorId=id;
+              setSelected();paintPreview();refreshPurchase();
+            };
+            grid.appendChild(tile);
+          }
+          setSelected();grid.scrollTop=scroll;
+        };
+        colorButton.onclick=()=>{
+          const state=active;if(!state||!state.colors.length)return;
+          openShopModal(root,"ВЫБЕРИТЕ ЦВЕТ",(body,close)=>{
+            body.classList.add("bsh-colors");
+            for(const [id,raw] of state.colors){
+              const swatch=btn("bsh-swatch");swatch.style.background=colorName(raw);
+              swatch.setAttribute("aria-label",colorName(raw));swatch.setAttribute("aria-pressed",String(state.colorId===id));
+              swatch.onclick=()=>{state.colorId=id;close();paintPreview();setSelected();refreshPurchase();};
+              body.appendChild(swatch);
+            }
+          });
+        };
+        termButton.onclick=()=>{
+          const state=active;if(!state||!state.offers.length)return;
+          openShopModal(root,"ВЫБЕРИТЕ СРОК",(body,close)=>{
+            body.classList.add("bsh-terms");
+            for(const offer of state.offers){
+              const row=btn("bsh-term");row.setAttribute("aria-pressed",String(state.offerId===String(offer.moid)));
+              const cost=el("span","bsh-term-price");const coin=el("span");coin.innerHTML=marketCoinSvg(0,21);
+              cost.append(coin,document.createTextNode(format(Number(offer.mop))));row.append(el("span","",duration(offer)),cost);
+              row.onclick=()=>{state.offerId=String(offer.moid);close();refreshPurchase();};body.appendChild(row);
+            }
+          });
+        };
+        buy.onclick=()=>purchase(active);
+        const tabButtons=states.map(state=>{
+          const b=btn("bsh-tab");b.innerHTML="<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'>"+state.icon+"</svg>";
+          b.appendChild(el("span","",state.tab));
+          b.onclick=()=>selectTab(state);nav.appendChild(b);return b;
+        });
+        function selectTab(state){
+          if(active===state)return;active=state;
+          tabButtons.forEach((b,index)=>b.setAttribute("aria-pressed",String(states[index]===state)));
+          const isVip=state.type===9;top.hidden=isVip;gallery.hidden=isVip;dock.hidden=isVip;vip.hidden=!isVip;
+          if(isVip){if(previewPlayer){previewPlayer.destroy();previewPlayer=null;}nickWrap.querySelectorAll('[data-bafia-username-animation]').forEach(node=>node.remove());grid.replaceChildren();return;}
+          galleryTitle.textContent=state.type===0?"Все анимации":"Выберите цвет";
+          paintGrid();paintPreview();refreshPurchase();
+        }
+        selectTab(states.find(state=>state.files.length)||states.find(state=>state.colors.length)||states[0]);
+      }catch(error){
+        if(!destroyed&&!this.lifecycleClosed){loading.textContent="Не удалось загрузить магазин. Вернитесь назад и попробуйте снова.";console.warn("Shop load failed",error);}
+      }
+    })();
+  }
+  destroy(){
+    this.shopCleanup?.();this.shopCleanup=null;super.destroy();
+  }
+};
     }
   });
 
@@ -41339,9 +39953,9 @@ ${format_default(timeout, "genitive")}`,
       loop: true,
       autoplay: true,
       rendererSettings: {
-        preserveAspectRatio: "none"
+        preserveAspectRatio: USERNAME_ANIMATION_ASPECT
       },
-      animationData: JSON.parse(JSON.stringify(animationData2))
+      ...usernameLottieInput(animationData2)
     });
     trackDecoration(container, animation);
     if (color) {
@@ -41491,7 +40105,7 @@ ${format_default(timeout, "genitive")}`,
       ).sort(
         (a, b) => a.value - b.value
       );
-      return entries2.length >= 5 ? entries2 : [];
+      return value2 === item?.itmaps?.["1"] || entries2.length >= 5 ? entries2 : [];
     };
     const findMap = (value2, depth = 0) => {
       if (!value2 || typeof value2 !== "object" || Array.isArray(value2) || depth > 3) {
@@ -41626,7 +40240,7 @@ ${format_default(timeout, "genitive")}`,
     build(panel, close);
     root.appendChild(overlay);
   }
-  var import_lottie_web4, usernameAnimations4, legacyVipEmojis, vipEmojiOptions, Backpack;
+  var import_lottie_web4, legacyVipEmojis, vipEmojiOptions, Backpack;
   var init_Backpack = __esm({
     "game/src/screen/Backpack.ts"() {
       init_PacketDataKeys();
@@ -41636,32 +40250,7 @@ ${format_default(timeout, "genitive")}`,
       init_Shop();
       init_Screen();
       import_lottie_web4 = __toESM(require_lottie());
-      init_arrows_0();
-      init_arrows_1();
-      init_arrows_2();
-      init_arrows_3();
-      init_gradient_0();
-      init_gradient_1();
-      init_gradient_2();
-      init_rings_0();
-      init_stars_pop_style_0();
-      init_dots_0();
-      init_dots_1();
-      init_sky_birds_0();
-      usernameAnimations4 = {
-        "arrows_0.json": arrows_0_default,
-        "arrows_1.json": arrows_1_default,
-        "arrows_2.json": arrows_2_default,
-        "arrows_3.json": arrows_3_default,
-        "gradient_0.json": gradient_0_default,
-        "gradient_1.json": gradient_1_default,
-        "gradient_2.json": gradient_2_default,
-        "rings_0.json": rings_0_default,
-        "stars_pop_style_0.json": stars_pop_style_0_default,
-        "dots_0.json": dots_0_default,
-        "dots_1.json": dots_1_default,
-        "sky_birds_0.json": sky_birds_0_default
-      };
+      init_Decorations();
       legacyVipEmojis = ["1", "\u231A", "\u231B", "\u23F0", "\u23F3", "\u2600", "\u2601", "\u2614", "\u260E", "\u2615", "\u261D", "\u263A", "\u2648", "\u2649", "\u264A", "\u264B", "\u264C", "\u264D", "\u264E", "\u264F", "\u2650", "\u2651", "\u2652", "\u2653", "\u2660", "\u2663", "\u2665", "\u2666", "\u2693", "\u26A1", "\u26BD", "\u26BE", "\u26D4", "\u26C5", "\u26EA", "\u26F2", "\u26F3", "\u26F5", "\u26FD", "\u26FA", "\u270A", "\u270B", "\u270C", "\u2744", "\u2764", "\u2B50", "\u{1F300}", "\u{1F301}", "\u{1F302}", "\u{1F303}", "\u{1F304}", "\u{1F305}", "\u{1F306}", "\u{1F307}", "\u{1F308}", "\u{1F309}", "\u{1F30A}", "\u{1F30B}", "\u{1F30C}", "\u{1F30D}", "\u{1F30E}", "\u{1F30F}", "\u{1F310}", "\u{1F311}", "\u{1F312}", "\u{1F313}", "\u{1F314}", "\u{1F315}", "\u{1F316}", "\u{1F317}", "\u{1F318}", "\u{1F319}", "\u{1F31A}", "\u{1F31B}", "\u{1F31C}", "\u{1F31D}", "\u{1F31E}", "\u{1F31F}", "\u{1F320}", "\u{1F321}", "\u{1F324}", "\u{1F325}", "\u{1F326}", "\u{1F327}", "\u{1F328}", "\u{1F329}", "\u{1F32A}", "\u{1F32B}", "\u{1F32C}", "\u{1F32D}", "\u{1F32E}", "\u{1F32F}", "\u{1F335}", "\u{1F336}", "\u{1F337}", "\u{1F338}", "\u{1F339}", "\u{1F33A}", "\u{1F33B}", "\u{1F33C}", "\u{1F33D}", "\u{1F33E}", "\u{1F33F}", "\u{1F340}", "\u{1F341}", "\u{1F342}", "\u{1F343}", "\u{1F344}", "\u{1F345}", "\u{1F346}", "\u{1F347}", "\u{1F348}", "\u{1F349}", "\u{1F34A}", "\u{1F34B}", "\u{1F34C}", "\u{1F34D}", "\u{1F34E}", "\u{1F34F}", "\u{1F350}", "\u{1F351}", "\u{1F352}", "\u{1F353}", "\u{1F354}", "\u{1F355}", "\u{1F356}", "\u{1F357}", "\u{1F358}", "\u{1F359}", "\u{1F35A}", "\u{1F35B}", "\u{1F35C}", "\u{1F35D}", "\u{1F35E}", "\u{1F35F}", "\u{1F360}", "\u{1F361}", "\u{1F362}", "\u{1F363}", "\u{1F364}", "\u{1F365}", "\u{1F366}", "\u{1F367}", "\u{1F368}", "\u{1F369}", "\u{1F36A}", "\u{1F36B}", "\u{1F36C}", "\u{1F36D}", "\u{1F36E}", "\u{1F36F}", "\u{1F370}", "\u{1F371}", "\u{1F372}", "\u{1F373}", "\u{1F374}", "\u{1F375}", "\u{1F376}", "\u{1F377}", "\u{1F378}", "\u{1F379}", "\u{1F37A}", "\u{1F37B}", "\u{1F37C}", "\u{1F37D}", "\u{1F37E}", "\u{1F37F}", "\u{1F380}", "\u{1F381}", "\u{1F382}", "\u{1F383}", "\u{1F384}", "\u{1F385}", "\u{1F386}", "\u{1F387}", "\u{1F388}", "\u{1F389}", "\u{1F38A}", "\u{1F38B}", "\u{1F38C}", "\u{1F38D}", "\u{1F38E}", "\u{1F38F}", "\u{1F390}", "\u{1F391}", "\u{1F392}", "\u{1F393}", "\u{1F396}", "\u{1F397}", "\u{1F399}", "\u{1F39A}", "\u{1F39B}", "\u{1F39E}", "\u{1F39F}", "\u{1F3A0}", "\u{1F3A1}", "\u{1F3A2}", "\u{1F3A3}", "\u{1F3A4}", "\u{1F3A5}", "\u{1F3A6}", "\u{1F3A7}", "\u{1F3A8}", "\u{1F3A9}", "\u{1F3AA}", "\u{1F3AB}", "\u{1F3AC}", "\u{1F3AD}", "\u{1F3AE}", "\u{1F3AF}", "\u{1F3B0}", "\u{1F3B1}", "\u{1F3B2}", "\u{1F3B3}", "\u{1F3B4}", "\u{1F3B5}", "\u{1F3B6}", "\u{1F3B7}", "\u{1F3B8}", "\u{1F3B9}", "\u{1F3BA}", "\u{1F3BB}", "\u{1F3BC}", "\u{1F3BD}", "\u{1F3BE}", "\u{1F3BF}", "\u{1F3C0}", "\u{1F3C1}", "\u{1F3C2}", "\u{1F3C3}", "\u{1F3C4}", "\u{1F3C5}", "\u{1F3C6}", "\u{1F3C7}", "\u{1F3C8}", "\u{1F3C9}", "\u{1F3CA}", "\u{1F3CB}", "\u{1F3CC}", "\u{1F3CD}", "\u{1F3CE}", "\u{1F3CF}", "\u{1F3D0}", "\u{1F3D1}", "\u{1F3D2}", "\u{1F3D3}", "\u{1F3D4}", "\u{1F3D5}", "\u{1F3D6}", "\u{1F3D7}", "\u{1F3D8}", "\u{1F3D9}", "\u{1F3DA}", "\u{1F3DB}", "\u{1F3DC}", "\u{1F3DD}", "\u{1F3DE}", "\u{1F3DF}", "\u{1F3E0}", "\u{1F3E1}", "\u{1F3E2}", "\u{1F3E3}", "\u{1F3E4}", "\u{1F3E5}", "\u{1F3E6}", "\u{1F3E7}", "\u{1F3E8}", "\u{1F3E9}", "\u{1F3EA}", "\u{1F3EB}", "\u{1F3EC}", "\u{1F3ED}", "\u{1F3EE}", "\u{1F3EF}", "\u{1F3F0}", "\u{1F3F3}", "\u{1F3F4}", "\u{1F3F5}", "\u{1F3F7}", "\u{1F3F8}", "\u{1F3F9}", "\u{1F3FA}", "\u{1F400}", "\u{1F401}", "\u{1F402}", "\u{1F403}", "\u{1F404}", "\u{1F405}", "\u{1F406}", "\u{1F407}", "\u{1F408}", "\u{1F409}", "\u{1F40A}", "\u{1F40B}", "\u{1F40C}", "\u{1F40D}", "\u{1F40E}", "\u{1F40F}", "\u{1F410}", "\u{1F411}", "\u{1F412}", "\u{1F413}", "\u{1F414}", "\u{1F415}", "\u{1F416}", "\u{1F417}", "\u{1F418}", "\u{1F419}", "\u{1F41A}", "\u{1F41B}", "\u{1F41C}", "\u{1F41D}", "\u{1F41E}", "\u{1F41F}", "\u{1F420}", "\u{1F421}", "\u{1F422}", "\u{1F423}", "\u{1F424}", "\u{1F425}", "\u{1F426}", "\u{1F427}", "\u{1F428}", "\u{1F429}", "\u{1F42A}", "\u{1F42B}", "\u{1F42C}", "\u{1F42D}", "\u{1F42E}", "\u{1F42F}", "\u{1F430}", "\u{1F431}", "\u{1F432}", "\u{1F433}", "\u{1F434}", "\u{1F435}", "\u{1F436}", "\u{1F437}", "\u{1F438}", "\u{1F439}", "\u{1F43A}", "\u{1F43B}", "\u{1F43C}", "\u{1F43D}", "\u{1F43E}", "\u{1F43F}", "\u{1F440}", "\u{1F441}", "\u{1F442}", "\u{1F443}", "\u{1F444}", "\u{1F445}", "\u{1F446}", "\u{1F447}", "\u{1F448}", "\u{1F449}", "\u{1F44A}", "\u{1F44B}", "\u{1F44C}", "\u{1F44D}", "\u{1F44E}", "\u{1F44F}", "\u{1F450}", "\u{1F451}", "\u{1F452}", "\u{1F453}", "\u{1F454}", "\u{1F455}", "\u{1F456}", "\u{1F457}", "\u{1F458}", "\u{1F459}", "\u{1F45A}", "\u{1F45B}", "\u{1F45C}", "\u{1F45D}", "\u{1F45E}", "\u{1F45F}", "\u{1F460}", "\u{1F461}", "\u{1F462}", "\u{1F463}", "\u{1F464}", "\u{1F465}", "\u{1F466}", "\u{1F467}", "\u{1F468}", "\u{1F469}", "\u{1F46A}", "\u{1F46B}", "\u{1F46C}", "\u{1F46D}", "\u{1F46E}", "\u{1F46F}", "\u{1F470}", "\u{1F471}", "\u{1F472}", "\u{1F473}", "\u{1F474}", "\u{1F475}", "\u{1F476}", "\u{1F477}", "\u{1F478}", "\u{1F479}", "\u{1F47A}", "\u{1F47B}", "\u{1F47C}", "\u{1F47D}", "\u{1F47E}", "\u{1F47F}", "\u{1F480}", "\u{1F481}", "\u{1F482}", "\u{1F483}", "\u{1F484}", "\u{1F485}", "\u{1F486}", "\u{1F487}", "\u{1F488}", "\u{1F489}", "\u{1F48A}", "\u{1F48B}", "\u{1F48C}", "\u{1F48D}", "\u{1F48E}", "\u{1F48F}", "\u{1F490}", "\u{1F491}", "\u{1F492}", "\u{1F493}", "\u{1F494}", "\u{1F495}", "\u{1F496}", "\u{1F497}", "\u{1F498}", "\u{1F499}", "\u{1F49A}", "\u{1F49B}", "\u{1F49C}", "\u{1F49D}", "\u{1F49E}", "\u{1F49F}", "\u{1F4A0}", "\u{1F4A1}", "\u{1F4A2}", "\u{1F4A3}", "\u{1F4A4}", "\u{1F4A5}", "\u{1F4A6}", "\u{1F4A7}", "\u{1F4A8}", "\u{1F4A9}", "\u{1F4AA}", "\u{1F4AB}", "\u{1F4AC}", "\u{1F4AD}", "\u{1F4AE}", "\u{1F4AF}", "\u{1F4B0}", "\u{1F4B1}", "\u{1F4B2}", "\u{1F4B3}", "\u{1F4B4}", "\u{1F4B5}", "\u{1F4B6}", "\u{1F4B7}", "\u{1F4B8}", "\u{1F4B9}", "\u{1F4BA}", "\u{1F4BB}", "\u{1F4BC}", "\u{1F4BD}", "\u{1F4BE}", "\u{1F4BF}", "\u{1F4C0}", "\u{1F4C1}", "\u{1F4C2}", "\u{1F4C3}", "\u{1F4C4}", "\u{1F4C5}", "\u{1F4C6}", "\u{1F4C7}", "\u{1F4C8}", "\u{1F4C9}", "\u{1F4CA}", "\u{1F4CB}", "\u{1F4CC}", "\u{1F4CD}", "\u{1F4CE}", "\u{1F4CF}", "\u{1F4D0}", "\u{1F4D1}", "\u{1F4D2}", "\u{1F4D3}", "\u{1F4D4}", "\u{1F4D5}", "\u{1F4D6}", "\u{1F4D7}", "\u{1F4D8}", "\u{1F4D9}", "\u{1F4DA}", "\u{1F4DB}", "\u{1F4DC}", "\u{1F4DD}", "\u{1F4DE}", "\u{1F4DF}", "\u{1F4E0}", "\u{1F4E1}", "\u{1F4E2}", "\u{1F4E3}", "\u{1F4E4}", "\u{1F4E5}", "\u{1F4E6}", "\u{1F4E7}", "\u{1F4E8}", "\u{1F4E9}", "\u{1F4EA}", "\u{1F4EB}", "\u{1F4EC}", "\u{1F4ED}", "\u{1F4EE}", "\u{1F4EF}", "\u{1F4F0}", "\u{1F4F1}", "\u{1F4F2}", "\u{1F4F3}", "\u{1F4F4}", "\u{1F4F5}", "\u{1F4F6}", "\u{1F4F7}", "\u{1F4F8}", "\u{1F4F9}", "\u{1F4FA}", "\u{1F4FB}", "\u{1F4FC}", "\u{1F4FD}", "\u{1F4FF}", "\u{1F50A}", "\u{1F50B}", "\u{1F51E}", "\u{1F525}", "\u{1F526}", "\u{1F527}", "\u{1F528}", "\u{1F529}", "\u{1F52A}", "\u{1F52B}", "\u{1F52C}", "\u{1F52D}", "\u{1F52E}", "\u{1F52F}", "\u{1F54A}", "\u{1F54B}", "\u{1F54C}", "\u{1F54D}", "\u{1F54E}", "\u{1F56F}", "\u{1F570}", "\u{1F574}", "\u{1F575}", "\u{1F576}", "\u{1F577}", "\u{1F578}", "\u{1F579}", "\u{1F57A}", "\u{1F590}", "\u{1F596}", "\u{1F5A4}", "\u{1F5E1}", "\u{1F5DC}", "\u{1F5DD}", "\u{1F5DE}", "\u{1F5FB}", "\u{1F5FC}", "\u{1F5FD}", "\u{1F5FF}", "\u{1F600}", "\u{1F601}", "\u{1F602}", "\u{1F603}", "\u{1F604}", "\u{1F605}", "\u{1F606}", "\u{1F607}", "\u{1F608}", "\u{1F609}", "\u{1F60A}", "\u{1F60B}", "\u{1F60C}", "\u{1F60D}", "\u{1F60E}", "\u{1F60F}", "\u{1F610}", "\u{1F611}", "\u{1F612}", "\u{1F613}", "\u{1F614}", "\u{1F615}", "\u{1F616}", "\u{1F617}", "\u{1F618}", "\u{1F619}", "\u{1F61A}", "\u{1F61B}", "\u{1F61C}", "\u{1F61D}", "\u{1F61E}", "\u{1F61F}", "\u{1F620}", "\u{1F621}", "\u{1F622}", "\u{1F623}", "\u{1F624}", "\u{1F625}", "\u{1F626}", "\u{1F627}", "\u{1F628}", "\u{1F629}", "\u{1F62A}", "\u{1F62B}", "\u{1F62C}", "\u{1F62D}", "\u{1F62E}", "\u{1F62F}", "\u{1F630}", "\u{1F631}", "\u{1F632}", "\u{1F633}", "\u{1F634}", "\u{1F635}", "\u{1F636}", "\u{1F637}", "\u{1F638}", "\u{1F639}", "\u{1F63A}", "\u{1F63B}", "\u{1F63C}", "\u{1F63D}", "\u{1F63E}", "\u{1F63F}", "\u{1F640}", "\u{1F641}", "\u{1F642}", "\u{1F643}", "\u{1F644}", "\u{1F645}", "\u{1F646}", "\u{1F647}", "\u{1F648}", "\u{1F649}", "\u{1F64A}", "\u{1F64B}", "\u{1F64C}", "\u{1F64D}", "\u{1F64E}", "\u{1F64F}", "\u{1F680}", "\u{1F681}", "\u{1F682}", "\u{1F683}", "\u{1F684}", "\u{1F685}", "\u{1F686}", "\u{1F687}", "\u{1F688}", "\u{1F689}", "\u{1F68A}", "\u{1F68B}", "\u{1F68C}", "\u{1F68D}", "\u{1F68E}", "\u{1F68F}", "\u{1F690}", "\u{1F691}", "\u{1F692}", "\u{1F693}", "\u{1F694}", "\u{1F695}", "\u{1F696}", "\u{1F697}", "\u{1F698}", "\u{1F699}", "\u{1F69A}", "\u{1F69B}", "\u{1F69C}", "\u{1F69D}", "\u{1F69E}", "\u{1F69F}", "\u{1F6A0}", "\u{1F6A1}", "\u{1F6A2}", "\u{1F6A3}", "\u{1F6A4}", "\u{1F6A5}", "\u{1F6A6}", "\u{1F6A7}", "\u{1F6A8}", "\u{1F6A9}", "\u{1F6AA}", "\u{1F6AB}", "\u{1F6AC}", "\u{1F6AD}", "\u{1F6AE}", "\u{1F6AF}", "\u{1F6B0}", "\u{1F6B1}", "\u{1F6B2}", "\u{1F6B3}", "\u{1F6B4}", "\u{1F6B5}", "\u{1F6B6}", "\u{1F6B7}", "\u{1F6B8}", "\u{1F6B9}", "\u{1F6BA}", "\u{1F6BB}", "\u{1F6BC}", "\u{1F6BD}", "\u{1F6BE}", "\u{1F6BF}", "\u{1F6C0}", "\u{1F6C1}", "\u{1F6C2}", "\u{1F6C3}", "\u{1F6C4}", "\u{1F6C5}", "\u{1F6CB}", "\u{1F6CC}", "\u{1F6CD}", "\u{1F6CE}", "\u{1F6CF}", "\u{1F6D0}", "\u{1F6D1}", "\u{1F6D2}", "\u{1F6D5}", "\u{1F6D6}", "\u{1F6D7}", "\u{1F6E0}", "\u{1F6E1}", "\u{1F6E2}", "\u{1F6E3}", "\u{1F6E4}", "\u{1F6E5}", "\u{1F6E9}", "\u{1F6EB}", "\u{1F6EC}", "\u{1F6F0}", "\u{1F6F3}", "\u{1F6F4}", "\u{1F6F5}", "\u{1F6F6}", "\u{1F6F7}", "\u{1F6F8}", "\u{1F6F9}", "\u{1F6FA}", "\u{1F6FB}", "\u{1F6FC}", "\u{1F7E0}", "\u{1F7E1}", "\u{1F7E2}", "\u{1F7E3}", "\u{1F7E4}", "\u{1F7E5}", "\u{1F7E6}", "\u{1F7E7}", "\u{1F7E8}", "\u{1F7E9}", "\u{1F7EA}", "\u{1F7EB}", "\u{1F90C}", "\u{1F90D}", "\u{1F90E}", "\u{1F90F}", "\u{1F910}", "\u{1F911}", "\u{1F912}", "\u{1F913}", "\u{1F914}", "\u{1F915}", "\u{1F916}", "\u{1F917}", "\u{1F918}", "\u{1F919}", "\u{1F91A}", "\u{1F91B}", "\u{1F91C}", "\u{1F91D}", "\u{1F91E}", "\u{1F91F}", "\u{1F920}", "\u{1F921}", "\u{1F922}", "\u{1F923}", "\u{1F924}", "\u{1F925}", "\u{1F926}", "\u{1F927}", "\u{1F928}", "\u{1F929}", "\u{1F92A}", "\u{1F92B}", "\u{1F92C}", "\u{1F92D}", "\u{1F92E}", "\u{1F92F}", "\u{1F930}", "\u{1F931}", "\u{1F932}", "\u{1F933}", "\u{1F934}", "\u{1F935}", "\u{1F936}", "\u{1F937}", "\u{1F938}", "\u{1F939}", "\u{1F93A}", "\u{1F93C}", "\u{1F93D}", "\u{1F93E}", "\u{1F93F}", "\u{1F940}", "\u{1F941}", "\u{1F942}", "\u{1F943}", "\u{1F944}", "\u{1F945}", "\u{1F947}", "\u{1F948}", "\u{1F949}", "\u{1F94A}", "\u{1F94B}", "\u{1F94C}", "\u{1F94D}", "\u{1F94E}", "\u{1F94F}", "\u{1F950}", "\u{1F951}", "\u{1F952}", "\u{1F953}", "\u{1F954}", "\u{1F955}", "\u{1F956}", "\u{1F957}", "\u{1F958}", "\u{1F959}", "\u{1F95A}", "\u{1F95B}", "\u{1F95C}", "\u{1F95D}", "\u{1F95E}", "\u{1F95F}", "\u{1F960}", "\u{1F961}", "\u{1F962}", "\u{1F963}", "\u{1F964}", "\u{1F965}", "\u{1F966}", "\u{1F967}", "\u{1F968}", "\u{1F969}", "\u{1F96A}", "\u{1F96B}", "\u{1F96C}", "\u{1F96D}", "\u{1F96E}", "\u{1F96F}", "\u{1F970}", "\u{1F971}", "\u{1F972}", "\u{1F973}", "\u{1F974}", "\u{1F975}", "\u{1F976}", "\u{1F977}", "\u{1F978}", "\u{1F97A}", "\u{1F97B}", "\u{1F97C}", "\u{1F97D}", "\u{1F97E}", "\u{1F97F}", "\u{1F980}", "\u{1F981}", "\u{1F982}", "\u{1F983}", "\u{1F984}", "\u{1F985}", "\u{1F986}", "\u{1F987}", "\u{1F988}", "\u{1F989}", "\u{1F98A}", "\u{1F98B}", "\u{1F98C}", "\u{1F98D}", "\u{1F98E}", "\u{1F98F}", "\u{1F990}", "\u{1F991}", "\u{1F992}", "\u{1F993}", "\u{1F994}", "\u{1F995}", "\u{1F996}", "\u{1F997}", "\u{1F998}", "\u{1F999}", "\u{1F99A}", "\u{1F99B}", "\u{1F99C}", "\u{1F99D}", "\u{1F99E}", "\u{1F99F}", "\u{1F9A0}", "\u{1F9A1}", "\u{1F9A2}", "\u{1F9A3}", "\u{1F9A4}", "\u{1F9A5}", "\u{1F9A6}", "\u{1F9A7}", "\u{1F9A8}", "\u{1F9A9}", "\u{1F9AA}", "\u{1F9AB}", "\u{1F9AC}", "\u{1F9AD}", "\u{1F9AE}", "\u{1F9AF}", "\u{1F9B4}", "\u{1F9B5}", "\u{1F9B6}", "\u{1F9B7}", "\u{1F9B8}", "\u{1F9B9}", "\u{1F9BA}", "\u{1F9BB}", "\u{1F9BC}", "\u{1F9BD}", "\u{1F9BE}", "\u{1F9BF}", "\u{1F9C0}", "\u{1F9C1}", "\u{1F9C2}", "\u{1F9C3}", "\u{1F9C4}", "\u{1F9C5}", "\u{1F9C6}", "\u{1F9C7}", "\u{1F9C8}", "\u{1F9C9}", "\u{1F9CA}", "\u{1F9CB}", "\u{1F9CD}", "\u{1F9CE}", "\u{1F9CF}", "\u{1F9D0}", "\u{1F9D1}", "\u{1F9D2}", "\u{1F9D3}", "\u{1F9D4}", "\u{1F9D5}", "\u{1F9D6}", "\u{1F9D7}", "\u{1F9D8}", "\u{1F9D9}", "\u{1F9DA}", "\u{1F9DB}", "\u{1F9DC}", "\u{1F9DD}", "\u{1F9DE}", "\u{1F9DF}", "\u{1F9E0}", "\u{1F9E1}", "\u{1F9E2}", "\u{1F9E3}", "\u{1F9E4}", "\u{1F9E5}", "\u{1F9E6}", "\u{1F9E7}", "\u{1F9E8}", "\u{1F9E9}", "\u{1F9EA}", "\u{1F9EB}", "\u{1F9EC}", "\u{1F9ED}", "\u{1F9EE}", "\u{1F9EF}", "\u{1F9F0}", "\u{1F9F1}", "\u{1F9F2}", "\u{1F9F3}", "\u{1F9F4}", "\u{1F9F5}", "\u{1F9F6}", "\u{1F9F7}", "\u{1F9F8}", "\u{1F9F9}", "\u{1F9FA}", "\u{1F9FB}", "\u{1F9FC}", "\u{1F9FD}", "\u{1F9FE}", "\u{1F9FF}", "\u{1FA70}", "\u{1FA71}", "\u{1FA72}", "\u{1FA73}", "\u{1FA74}", "\u{1FA78}", "\u{1FA79}", "\u{1FA7A}", "\u{1FA80}", "\u{1FA81}", "\u{1FA82}", "\u{1FA83}", "\u{1FA84}", "\u{1FA85}", "\u{1FA86}", "\u{1FA90}", "\u{1FA91}", "\u{1FA92}", "\u{1FA93}", "\u{1FA94}", "\u{1FA95}", "\u{1FA96}", "\u{1FA97}", "\u{1FA98}", "\u{1FA99}", "\u{1FA9A}", "\u{1FA9B}", "\u{1FA9C}", "\u{1FA9D}", "\u{1FA9E}", "\u{1FA9F}", "\u{1FAA0}", "\u{1FAA1}", "\u{1FAA2}", "\u{1FAA3}", "\u{1FAA4}", "\u{1FAA5}", "\u{1FAA6}", "\u{1FAA7}", "\u{1FAA8}", "\u{1FAB0}", "\u{1FAB1}", "\u{1FAB2}", "\u{1FAB3}", "\u{1FAB4}", "\u{1FAB5}", "\u{1FAB6}", "\u{1FAC0}", "\u{1FAC1}", "\u{1FAC2}", "\u{1FAD0}", "\u{1FAD1}", "\u{1FAD2}", "\u{1FAD3}", "\u{1FAD4}", "\u{1FAD5}", "\u{1FAD6}"];
       vipEmojiOptions = [
         "\u{1F451}",
@@ -41694,9 +40283,57 @@ ${format_default(timeout, "genitive")}`,
           this.on("back", () => {
             App_default.screen = new Dashboard();
           });
-          this.load();
+          this.element.addEventListener("click", (event) => {
+            if (this.pending && !back.contains(event.target)) {
+              event.preventDefault();
+              event.stopImmediatePropagation();
+            }
+          }, true);
+          void this.load();
+        }
+        pending = false;
+        reconnect() {
+          void this.load();
+        }
+        clearInventory() {
+          this.pending = false;
+          this.removeInterval("expires");
+          this.element.replaceChildren(this.element.querySelector(".header"));
+        }
+        unavailable(message) {
+          this.network.abort();
+          this.clearInventory();
+          this.networkError(message, () => void this.load());
+        }
+        async change(card, type, request, reply) {
+          const socket = this.loadSocket;
+          if (this.pending || !this.element.contains(card) || this.lifecycleClosed || App_default.screen !== this) return;
+          const id = (request.bia ?? request.birm ?? request.bied).bio;
+          if (!socket || !this.currentLoad(socket) || !this.validId(id) || !App_default.server.send(type, request)) {
+            this.unavailable("\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043E\u0442\u043F\u0440\u0430\u0432\u0438\u0442\u044C \u0437\u0430\u043F\u0440\u043E\u0441. \u041E\u0431\u043D\u043E\u0432\u0438\u0442\u0435 \u0440\u044E\u043A\u0437\u0430\u043A.");
+            return;
+          }
+          this.pending = true;
+          const ack = await this.readPacket(reply, 12e3, (packet) => {
+            const key = type === "bda" ? "bdrmd" : type === "bia" ? "birmd" : reply;
+            const echoed = type === "baied" ? packet[reply]?.aio : packet[key];
+            return this.validId(echoed) && String(echoed) === String(id);
+          });
+          if (this.lifecycleClosed || App_default.screen !== this || this.loadSocket !== socket) return;
+          if (!ack || !this.currentLoad(socket)) {
+            this.unavailable("\u041D\u0435\u0442 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u044F. \u041E\u0431\u043D\u043E\u0432\u0438\u0442\u0435 \u0440\u044E\u043A\u0437\u0430\u043A \u043F\u0435\u0440\u0435\u0434 \u0441\u043B\u0435\u0434\u0443\u044E\u0449\u0438\u043C \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0435\u043C.");
+            return;
+          }
+          this.loadSocket = void 0;
+          void this.load();
+        }
+        validId(id) {
+          return typeof id === "string" && id.trim() !== "" || typeof id === "number" && Number.isFinite(id);
         }
         async load() {
+          if (!this.beginLoad()) return;
+          const socket = App_default.server.webSocket;
+          this.clearInventory();
           const content2 = document.createElement("div");
           content2.style.flex = "1";
           content2.style.overflowY = "auto";
@@ -41711,23 +40348,40 @@ ${format_default(timeout, "genitive")}`,
           loading.style.textAlign = "center";
           content2.appendChild(loading);
           try {
-            App_default.server.send("bpg", {
+            if (!App_default.server.send("bpg", {
               [PacketDataKeys_default.USER_OBJECT_ID]: App_default.user.objectId,
               [PacketDataKeys_default.TOKEN]: App_default.user.token
+            })) throw new Error("\u041D\u0435\u0442 \u0441\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u044F");
+            const packet = await this.readPacket("bpg", 12e3, ({ bp }) => {
+              const lists = ["bds", "bads", "bits", "baits"];
+              return bp && typeof bp === "object" && !Array.isArray(bp) && (bp.bps == null || Number.isSafeInteger(Number(bp.bps)) && Number(bp.bps) >= 0) && (bp.bps != null || lists.some((k) => Array.isArray(bp[k]))) && lists.every((k) => bp[k] == null || Array.isArray(bp[k]));
             });
-            const packet = await App_default.server.requirePacket("bpg");
-            const data2 = packet.bp ?? {};
+            if (this.lifecycleClosed || App_default.screen !== this || this.loadSocket !== socket) return;
+            if (!packet || !this.currentLoad(socket)) throw new Error("\u041D\u0435\u0442 \u0434\u0430\u043D\u043D\u044B\u0445 \u0440\u044E\u043A\u0437\u0430\u043A\u0430");
+            const data2 = packet.bp;
+            const received = Date.now();
+            const timers = /* @__PURE__ */ new Map();
+            const addExpiry = (status, seconds) => {
+              timers.set(status, received + (Number.isFinite(seconds) ? seconds : 0) * 1e3);
+            };
+            const refreshExpiry = () => {
+              const now = Date.now();
+              for (const [status, end] of timers) {
+                const left = Math.ceil((end - now) / 1e3);
+                const label = left > 0 ? formatBackpackDuration(left) : "\u2298 \u041D\u0435\u0430\u043A\u0442\u0438\u0432\u043D\u043E";
+                if (status.textContent !== label) status.textContent = label;
+                if (left <= 0) {
+                  status.style.color = "#a50000";
+                  timers.delete(status);
+                }
+              }
+              if (!timers.size) this.removeInterval("expires");
+            };
             const storedDecorations = Array.isArray(data2.bds) ? data2.bds : [];
             const activeDecorations = Array.isArray(data2.bads) ? data2.bads : [];
             const storedItems = Array.isArray(data2.bits) ? data2.bits : [];
             const activeItems = Array.isArray(data2.baits) ? data2.baits : [];
-            console.log(
-              "BACKPACK GENERIC ITEMS:",
-              {
-                bits: storedItems,
-                baits: activeItems
-              }
-            );
+            const decorationRow = (item) => item && (typeof item.dt === "number" || typeof item.dt === "string") && String(item.dt).trim() !== "" && Number.isInteger(Number(item.dt));
             const backpackSize = Number(data2.bps) || 0;
             const vipBackpackSize = Number(data2.bpsv) || 0;
             content2.innerHTML = "";
@@ -41773,11 +40427,15 @@ ${format_default(timeout, "genitive")}`,
                 name2.style.color = "#111";
                 wrap2.appendChild(name2);
                 const filename = String(parameters?.["2"] ?? "");
-                renderTintedLottie2(
+                const player = renderTintedLottie2(
                   layer,
-                  usernameAnimations4[filename],
+                  getUsernameAnimationAsset(filename),
                   color
                 );
+                const speed = Number(parameters?.["3"] ?? 100) / 100;
+                const alpha = Number(parameters?.["0"] ?? 100) / 100;
+                if (Number.isFinite(speed)) player?.setSpeed(speed);
+                if (Number.isFinite(alpha)) layer.style.opacity = String(alpha);
                 return;
               }
               if (type === 1) {
@@ -41857,9 +40515,8 @@ ${format_default(timeout, "genitive")}`,
               card.appendChild(title);
               const trash = createTrashButton();
               trash.onclick = () => {
-                const objectId = String(
-                  isActive ? item.aio ?? "" : item.bio ?? ""
-                );
+                const rawId = isActive ? item.aio : item.bio;
+                const objectId = this.validId(rawId) ? String(rawId) : "";
                 if (!objectId) {
                   openBackpackModal(
                     this.element,
@@ -41930,62 +40587,7 @@ ${format_default(timeout, "genitive")}`,
                       remove.textContent = "\u0423\u0434\u0430\u043B\u044F\u0435\u043C...";
                       const requestType = isActive ? "badrm" : "bdrm";
                       const responseType = isActive ? "badrmd" : "bdrmd";
-                      const request = {
-                        birm: {
-                          bio: objectId
-                        }
-                      };
-                      console.log(
-                        "BACKPACK DECORATION REMOVE REQUEST:",
-                        {
-                          ty: requestType,
-                          ...request
-                        }
-                      );
-                      try {
-                        App_default.server.send(
-                          requestType,
-                          request
-                        );
-                        const response = await App_default.server.requirePacket(
-                          responseType
-                        );
-                        console.log(
-                          "BACKPACK DECORATION REMOVE RESPONSE:",
-                          response
-                        );
-                        close();
-                        App_default.screen = new _Backpack();
-                      } catch (error2) {
-                        remove.disabled = false;
-                        remove.textContent = "\u0423\u0434\u0430\u043B\u0438\u0442\u044C";
-                        close();
-                        openBackpackModal(
-                          this.element,
-                          "\u041E\u0428\u0418\u0411\u041A\u0410",
-                          (body2, close2) => {
-                            const info = document.createElement("div");
-                            info.textContent = `\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0443\u0434\u0430\u043B\u0438\u0442\u044C \u043F\u0440\u0435\u0434\u043C\u0435\u0442: ${error2}`;
-                            info.style.fontSize = "17px";
-                            info.style.textAlign = "center";
-                            info.style.lineHeight = "1.35";
-                            body2.appendChild(info);
-                            const ok = document.createElement("button");
-                            ok.textContent = "\u041F\u043E\u043D\u044F\u0442\u043D\u043E";
-                            ok.style.width = "100%";
-                            ok.style.height = "46px";
-                            ok.style.marginTop = "16px";
-                            ok.style.border = "1px solid #555";
-                            ok.style.borderRadius = "9px";
-                            ok.classList.add("bfa-primary");
-                            ok.style.background = "#d93d47";
-                            ok.style.color = "white";
-                            ok.style.fontSize = "17px";
-                            ok.onclick = close2;
-                            body2.appendChild(ok);
-                          }
-                        );
-                      }
+                      await this.change(card, requestType, { birm: { bio: objectId } }, responseType);
                     };
                   }
                 );
@@ -42007,15 +40609,8 @@ ${format_default(timeout, "genitive")}`,
               );
               if (isActive) {
                 const status = document.createElement("div");
-                if (Number(item.iea) > 0) {
-                  status.textContent = formatBackpackDuration(
-                    Number(item.iea)
-                  );
-                  status.style.color = "#333";
-                } else {
-                  status.textContent = "\u2298 \u041D\u0435\u0430\u043A\u0442\u0438\u0432\u043D\u043E";
-                  status.style.color = "#a50000";
-                }
+                status.style.color = "#333";
+                addExpiry(status, Number(item.iea));
                 status.style.fontSize = "16px";
                 status.style.marginTop = "5px";
                 card.appendChild(status);
@@ -42036,6 +40631,7 @@ ${format_default(timeout, "genitive")}`,
               time3.style.whiteSpace = "nowrap";
               bottom.appendChild(time3);
               const apply2 = document.createElement("button");
+              apply2.disabled = !this.validId(item.bio);
               apply2.textContent = "\u041F\u0440\u0438\u043C\u0435\u043D\u0438\u0442\u044C";
               apply2.style.height = "36px";
               apply2.style.padding = "0 10px";
@@ -42088,60 +40684,7 @@ ${format_default(timeout, "genitive")}`,
                       close();
                       apply2.disabled = true;
                       apply2.textContent = "\u041F\u0440\u0438\u043C\u0435\u043D\u044F\u0435\u043C...";
-                      try {
-                        const request = {
-                          bia: {
-                            bio: item.bio
-                          }
-                        };
-                        console.log(
-                          "BACKPACK DECORATION ACTIVATE REQUEST:",
-                          {
-                            ty: "bda",
-                            ...request
-                          }
-                        );
-                        App_default.server.send(
-                          "bda",
-                          request
-                        );
-                        const response = await App_default.server.requirePacket(
-                          "bdad"
-                        );
-                        console.log(
-                          "BACKPACK DECORATION ACTIVATE RESPONSE:",
-                          response
-                        );
-                        App_default.screen = new _Backpack();
-                      } catch (error2) {
-                        apply2.disabled = false;
-                        apply2.textContent = "\u041F\u0440\u0438\u043C\u0435\u043D\u0438\u0442\u044C";
-                        openBackpackModal(
-                          this.element,
-                          "\u041E\u0428\u0418\u0411\u041A\u0410",
-                          (body2, close2) => {
-                            const info = document.createElement("div");
-                            info.textContent = `\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u0440\u0438\u043C\u0435\u043D\u0438\u0442\u044C \u043F\u0440\u0435\u0434\u043C\u0435\u0442: ${error2}`;
-                            info.style.fontSize = "17px";
-                            info.style.textAlign = "center";
-                            info.style.lineHeight = "1.35";
-                            body2.appendChild(info);
-                            const ok = document.createElement("button");
-                            ok.textContent = "\u041F\u043E\u043D\u044F\u0442\u043D\u043E";
-                            ok.style.width = "100%";
-                            ok.style.height = "46px";
-                            ok.style.marginTop = "16px";
-                            ok.style.border = "1px solid #555";
-                            ok.style.borderRadius = "9px";
-                            ok.classList.add("bfa-primary");
-                            ok.style.background = "#d93d47";
-                            ok.style.color = "white";
-                            ok.style.fontSize = "17px";
-                            ok.onclick = close2;
-                            body2.appendChild(ok);
-                          }
-                        );
-                      }
+                      await this.change(card, "bda", { bia: { bio: item.bio } }, "bdad");
                     };
                     actions.appendChild(yes);
                   }
@@ -42153,14 +40696,12 @@ ${format_default(timeout, "genitive")}`,
               if (typeof item === "string") {
                 return item;
               }
-              return String(
-                item?.bio ?? item?.objectId ?? ""
-              );
+              const id = item?.bio ?? item?.objectId;
+              return this.validId(id) ? String(id) : "";
             };
             const getActiveItemObjectId = (item) => {
-              return String(
-                item?.aio ?? item?.bio ?? item?.objectId ?? ""
-              );
+              const id = item?.aio ?? item?.bio ?? item?.objectId;
+              return this.validId(id) ? String(id) : "";
             };
             const getGenericItemType = (item) => {
               if (typeof item === "string") {
@@ -42275,28 +40816,7 @@ ${format_default(timeout, "genitive")}`,
                       remove.textContent = "\u0423\u0434\u0430\u043B\u044F\u0435\u043C...";
                       const requestType = isActive ? "bairm" : "birm";
                       const responseType = isActive ? "bairmd" : "birmd";
-                      try {
-                        App_default.server.send(
-                          requestType,
-                          {
-                            birm: {
-                              bio: objectId
-                            }
-                          }
-                        );
-                        await App_default.server.requirePacket(
-                          responseType
-                        );
-                        close();
-                        App_default.screen = new _Backpack();
-                      } catch (error2) {
-                        remove.disabled = false;
-                        remove.textContent = "\u0423\u0434\u0430\u043B\u0438\u0442\u044C";
-                        close();
-                        showItemError(
-                          `\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0443\u0434\u0430\u043B\u0438\u0442\u044C VIP-\u043F\u0440\u0435\u0434\u043C\u0435\u0442: ${error2}`
-                        );
-                      }
+                      await this.change(card, requestType, { birm: { bio: objectId } }, responseType);
                     };
                   }
                 );
@@ -42363,36 +40883,7 @@ ${format_default(timeout, "genitive")}`,
                 eyeArrow.style.lineHeight = "1";
                 eyeArrow.style.textAlign = "center";
                 visibilityButton.appendChild(eyeArrow);
-                const editVipParameter = async (parameter, value2) => {
-                  if (!objectId) {
-                    showItemError(
-                      "\u0423 \u0430\u043A\u0442\u0438\u0432\u043D\u043E\u0433\u043E VIP \u043D\u0435\u0442 objectId."
-                    );
-                    return false;
-                  }
-                  try {
-                    App_default.server.send(
-                      "baied",
-                      {
-                        bied: {
-                          bio: objectId,
-                          itmps: {
-                            [parameter]: value2
-                          }
-                        }
-                      }
-                    );
-                    await App_default.server.requirePacket(
-                      "baiedd"
-                    );
-                    return true;
-                  } catch (error2) {
-                    showItemError(
-                      `\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0438\u0437\u043C\u0435\u043D\u0438\u0442\u044C VIP: ${error2}`
-                    );
-                    return false;
-                  }
-                };
+                const editVipParameter = (parameter, value2) => this.change(card, "baied", { bied: { bio: objectId, itmps: { [parameter]: value2 } } }, "baiedd");
                 iconButton.onclick = () => {
                   openVipPopup(
                     this.element,
@@ -42437,16 +40928,7 @@ ${format_default(timeout, "genitive")}`,
                           scroller.appendChild(option);
                           option.onclick = async () => {
                             option.disabled = true;
-                            const ok = await editVipParameter(
-                              "1",
-                              value2
-                            );
-                            if (!ok) {
-                              option.disabled = false;
-                              return;
-                            }
-                            close();
-                            App_default.screen = new _Backpack();
+                            await editVipParameter("1", value2);
                           };
                         }
                       );
@@ -42493,16 +40975,7 @@ ${format_default(timeout, "genitive")}`,
                         option.appendChild(text2);
                         option.onclick = async () => {
                           option.disabled = true;
-                          const ok = await editVipParameter(
-                            "0",
-                            value2
-                          );
-                          if (!ok) {
-                            option.disabled = false;
-                            return;
-                          }
-                          close();
-                          App_default.screen = new _Backpack();
+                          await editVipParameter("0", value2);
                         };
                         return option;
                       };
@@ -42533,10 +41006,10 @@ ${format_default(timeout, "genitive")}`,
                 const expireAfter = Number(
                   item?.iea ?? item?.expireAfterSeconds ?? 0
                 ) || 0;
-                status.textContent = expireAfter > 0 ? formatBackpackDuration(expireAfter) : "\u2298 \u041D\u0435\u0430\u043A\u0442\u0438\u0432\u043D\u043E";
+                addExpiry(status, expireAfter);
                 status.style.fontSize = "16px";
                 status.style.marginTop = "auto";
-                status.style.color = expireAfter > 0 ? "#333" : "#a50000";
+                status.style.color = "#333";
                 status.style.whiteSpace = "nowrap";
                 card.appendChild(status);
                 return card;
@@ -42629,26 +41102,7 @@ ${format_default(timeout, "genitive")}`,
                       close();
                       apply2.disabled = true;
                       apply2.textContent = "\u041F\u0440\u0438\u043C\u0435\u043D\u044F\u0435\u043C...";
-                      try {
-                        App_default.server.send(
-                          "bia",
-                          {
-                            bia: {
-                              bio: objectId
-                            }
-                          }
-                        );
-                        await App_default.server.requirePacket(
-                          "biad"
-                        );
-                        App_default.screen = new _Backpack();
-                      } catch (error2) {
-                        apply2.disabled = false;
-                        apply2.textContent = "\u041F\u0440\u0438\u043C\u0435\u043D\u0438\u0442\u044C";
-                        showItemError(
-                          `\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0430\u043A\u0442\u0438\u0432\u0438\u0440\u043E\u0432\u0430\u0442\u044C VIP: ${error2}`
-                        );
-                      }
+                      await this.change(card, "bia", { bia: { bio: objectId } }, "biad");
                     };
                   }
                 );
@@ -42657,6 +41111,7 @@ ${format_default(timeout, "genitive")}`,
             };
             activeItems.forEach(
               (item) => {
+                if (!item || typeof item !== "string" && typeof item !== "object" || Array.isArray(item)) return;
                 if (getGenericItemType(item) !== 0) {
                   return;
                 }
@@ -42670,6 +41125,7 @@ ${format_default(timeout, "genitive")}`,
             );
             activeDecorations.forEach(
               (item) => {
+                if (!decorationRow(item)) return;
                 activeGrid.appendChild(
                   createDecorationCard(
                     item,
@@ -42713,6 +41169,7 @@ ${format_default(timeout, "genitive")}`,
             content2.appendChild(inventoryGrid);
             storedItems.forEach(
               (item) => {
+                if (!item || typeof item !== "string" && typeof item !== "object" || Array.isArray(item)) return;
                 if (getGenericItemType(item) !== 0) {
                   console.warn(
                     "Unknown backpack item type:",
@@ -42730,6 +41187,7 @@ ${format_default(timeout, "genitive")}`,
             );
             storedDecorations.forEach(
               (item) => {
+                if (!decorationRow(item)) return;
                 inventoryGrid.appendChild(
                   createDecorationCard(
                     item,
@@ -42944,14 +41402,16 @@ ${format_default(timeout, "genitive")}`,
                 }
               );
             };
+            refreshExpiry();
+            if (timers.size) {
+              this.setInterval("expires", refreshExpiry, 1e3);
+              const signal = this.network.signal;
+              document.addEventListener("visibilitychange", refreshExpiry, { signal });
+              window.addEventListener("pageshow", refreshExpiry, { signal });
+            }
           } catch (error2) {
-            content2.innerHTML = "";
-            const errorText = document.createElement("div");
-            errorText.textContent = `\u041E\u0448\u0438\u0431\u043A\u0430 \u0437\u0430\u0433\u0440\u0443\u0437\u043A\u0438 \u0440\u044E\u043A\u0437\u0430\u043A\u0430: ${error2}`;
-            errorText.style.padding = "14px";
-            errorText.style.background = "rgba(0,0,0,0.65)";
-            errorText.style.borderRadius = "10px";
-            content2.appendChild(errorText);
+            if (!this.lifecycleClosed && this.loadSocket === socket)
+              this.unavailable("\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044C \u0440\u044E\u043A\u0437\u0430\u043A. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0441\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u0435.");
           }
         }
       };
@@ -43614,6 +42074,7 @@ ${format_default(timeout, "genitive")}`,
           this.element.appendChild(div2);
           function updateInfo() {
             nick.textContent = App_default.user.username;
+            rankEl.classList.toggle("bafia-star-rank",Number(App_default.user.level)>=9);
             getTexture(`rank/rank${Math.round(App_default.user.level / 2)}_36.png`).then((e) => rankImg.src = e);
             const avatarIdentity = String(
               App_default.user.playerObjectId ?? App_default.user.objectId ?? ""
@@ -43824,21 +42285,11 @@ ${format_default(timeout, "genitive")}`,
           backpackIcon.style.justifyContent = "center";
           backpackIcon.style.flexShrink = "0";
           backpackIcon.innerHTML = `
-  <svg
-    width="23"
-    height="23"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    stroke-width="1.9"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-    aria-hidden="true"
-  >
-    <path d="M8 7V5.8A3.2 3.2 0 0 1 11.2 2.6h1.6A3.2 3.2 0 0 1 16 5.8V7"/>
-    <path d="M6.2 7.2h11.6a2 2 0 0 1 2 2v9.6a2 2 0 0 1-2 2H6.2a2 2 0 0 1-2-2V9.2a2 2 0 0 1 2-2Z"/>
-    <path d="M8 11h8"/>
-    <path d="M8.2 16.8h7.6"/>
+  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M9 5V3.9A1.9 1.9 0 0 1 10.9 2h2.2A1.9 1.9 0 0 1 15 3.9V5"/>
+    <path d="M5.5 9A5 5 0 0 1 10.5 4h3a5 5 0 0 1 5 5v10.5A2.5 2.5 0 0 1 16 22H8a2.5 2.5 0 0 1-2.5-2.5V9Z"/>
+    <path d="M5.5 10H4a1 1 0 0 0-1 1v5a2 2 0 0 0 2 2h.5M18.5 10H20a1 1 0 0 1 1 1v5a2 2 0 0 1-2 2h-.5"/>
+    <rect x="8" y="12.5" width="8" height="6.5" rx="2"/><path d="M8.5 14.8h7M10.5 7.7h3"/>
   </svg>
 `;
           const backpackText = document.createElement("span");
@@ -44908,6 +43359,7 @@ ${e2}`
 .bfd-nick{font-size:25px;font-weight:800;line-height:1.12;letter-spacing:-.03em;white-space:normal;overflow-wrap:anywhere;min-width:0;text-align:left}
 .bfd-rank{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:3px 6px;align-items:center;padding-top:7px;border-top:1px solid #dba8ac35;min-width:0}
 .bfd-rank img{width:20px;height:20px;object-fit:contain}
+.bfd-rank.bafia-star-rank img{transform:scale(1.05)}
 .bfd-level{font-size:14px;font-weight:700;color:#ffebd8;white-space:nowrap}
 .bfd-xpnum{font:600 12px/1.2 ui-monospace,monospace;text-align:right;color:#f3d4ce;overflow-wrap:anywhere;min-width:0}
 .bfd-xptrack{grid-column:1/-1;min-width:0;position:relative;height:5px;border-radius:10px;background:#ffffff24;overflow:hidden;isolation:isolate;z-index:0}
@@ -44977,6 +43429,8 @@ ${e2}`
 #bfd-dashboard button.bfd-backpack svg{width:17px;height:17px}
 }
 @container (max-width:310px){
+#bfd-dashboard .bfd-player.bfd-panorama .bfd-wallet{margin:0 -15px -15px;padding:7px 15px 22px;border-radius:0 0 13px 13px;border-inline:0;border-bottom:0}
+#bfd-dashboard .bfd-player.bfd-panorama .bfd-currency{font-size:12px}
 .bfd-identity{grid-template-columns:80px minmax(0,1fr);grid-template-areas:"portrait nick" "portrait bag" "tools tools";row-gap:6px}
 .bfd-avatar{width:80px;height:80px}.bfd-identity .bfd-backpack{justify-self:start}
 #bfd-dashboard .bfd-other{gap:6px}
@@ -44986,11 +43440,188 @@ ${e2}`
 .bfd-content>.bfd-player{grid-column:1/-1}
 .bfd-content>section{min-width:0}
 }
+/* Panorama: the live card only. Keep the original controls, decoration layers,
+   crop transform and Appearance.ts theme variables. Rows grow for wrapped text. */
+.bfd-panorama-default-art{display:none}
+#bfd-dashboard .bfd-player.bfd-panorama .bfd-avatar:has(>img[data-bafia-photo-border]){outline:0;box-shadow:0 4px 16px #10061466}
+@container (min-width:311px){
+.bfd-player.bfd-panorama:not(.bfb-custom)>.bfd-panorama-default-art{display:block;position:absolute;z-index:-1;inset:0;pointer-events:none;border-radius:inherit;overflow:hidden;isolation:isolate}
+.bfd-panorama-default-art::before{content:"";position:absolute;z-index:-1;inset:0;border-radius:inherit;pointer-events:none;background:radial-gradient(circle at 88% 16%,#ef888240 0%,transparent 26%),linear-gradient(115deg,transparent 60%,#190e1833 60% 61%,transparent 61%)}
+.bfd-panorama-default-art::after{content:"";position:absolute;z-index:-1;right:0;bottom:0;width:60%;height:70%;border-bottom-right-radius:13px;background:#25191d4c;pointer-events:none;clip-path:polygon(0 100%,0 75%,8% 75%,8% 57%,15% 57%,15% 69%,24% 69%,24% 42%,29% 42%,29% 32%,33% 32%,33% 42%,38% 42%,38% 73%,48% 73%,48% 56%,56% 56%,56% 69%,62% 69%,62% 24%,65% 14%,68% 24%,72% 24%,72% 65%,83% 65%,83% 45%,91% 45%,91% 72%,100% 72%,100% 100%)}
+
+  #bfd-dashboard .bfd-player.bfd-panorama{
+    --portrait:92px;
+    --upper:128.5px;
+    --inset:19px;
+    --gutter:18px;
+    padding:0;
+    gap:0;
+    grid-template-columns:var(--inset) var(--portrait) var(--gutter) minmax(0,1fr) 44px 44px 9px;
+    grid-template-rows:1fr calc(var(--portrait) - 84px) auto minmax(40px,auto) auto auto;
+    color:#fff3e8;
+    text-shadow:0 1px 3px #140c19a0;
+    font-variant-numeric:tabular-nums;
+  }
+  /* Balance: reduce empty upper space by 44 CSS pixels. Keep 1px borders separate from
+     content because the launcher scales and rounds each border independently. */
+  #bfd-dashboard .bfd-player.bfd-panorama:before,
+  #bfd-dashboard .bfd-player.bfd-panorama:after{
+    display:block;position:static;visibility:hidden;box-sizing:content-box;
+    width:0;height:auto;min-height:var(--upper);grid-area:1/1/5/-1;
+    border-block:1px solid transparent;background:none;clip-path:none;
+  }
+  #bfd-dashboard .bfd-player.bfd-panorama:after{grid-area:5/1/6/-1;min-height:12px;border:none}
+  .bfd-player.bfd-panorama :is(.bfd-identity,.bfd-bio,.bfd-quick){display:contents}
+  .bfd-player.bfd-panorama .bfd-avatar{
+    grid-area:2/2/5/3;
+    align-self:end;
+    width:var(--portrait);height:var(--portrait);
+    outline:none;
+    box-shadow:0 0 0 2px #291c24,0 0 0 3.5px #ffcfaa,0 4px 16px #10061466;
+  }
+  #bfd-dashboard .bfd-player.bfd-panorama button.bfd-edit{
+    --bfd-bg:linear-gradient(155deg,#b95157,#7c2838);
+    --bfd-border:#ffccae;
+  }
+  #bfd-dashboard .bfd-player.bfd-panorama .bfd-edit-mark{height:27px;width:27px;border-width:1.5px}
+  #bfd-dashboard .bfd-player.bfd-panorama .bfd-edit-mark svg{width:15px;height:15px}
+  #bfd-dashboard .bfd-player.bfd-panorama .bfd-identity .bfd-nickrow{
+    grid-area:3/4;
+    align-self:center;margin-top:8px;
+    flex-wrap:nowrap;
+    gap:5px;
+    pointer-events:none;
+  }
+  .bfd-player.bfd-panorama .bfd-nickrow>div{min-width:0!important}
+  .bfd-player.bfd-panorama .bfd-nickrow:has([data-bafia-username-animation]) .bfd-nick{font-size:clamp(18px,5cqi,25px)!important}
+  .bfd-player.bfd-panorama .bfd-nickrow:after{
+    content:"";width:6px;height:6px;flex:none;
+    border:solid #ffd1b5;border-width:2px 2px 0 0;
+    transform:rotate(45deg);margin:0 5px 0 1px;
+  }
+  #bfd-dashboard .bfd-player.bfd-panorama .bfd-identity button.bfd-btn{
+    --bfd-bg:transparent;--bfd-border:transparent;
+    width:44px;height:44px;min-width:0;min-height:44px;
+    padding:0;box-shadow:none;align-self:center;
+    filter:drop-shadow(0 1px 2px #1c0c1bb0);
+  }
+  #bfd-dashboard .bfd-player.bfd-panorama .bfd-identity button.bfd-btn svg{width:24px;height:24px}
+  /* The existing, named profile button covers the nickname and chevron.
+     It stays focusable even with an empty or not-yet-loaded nickname. */
+  #bfd-dashboard .bfd-player.bfd-panorama .bfd-quick button.bfd-icon-action:first-child{
+    grid-area:3/4;width:100%;height:auto;align-self:stretch;z-index:1;
+    background:transparent;border:0;filter:none;color:transparent;
+  }
+  .bfd-player.bfd-panorama .bfd-quick button:first-child svg,
+  .bfd-player.bfd-panorama .bfd-backpack>span:last-child{display:none!important}
+  #bfd-dashboard .bfd-player.bfd-panorama .bfd-identity .bfd-backpack{grid-area:3/5;position:relative;top:4px}
+  #bfd-dashboard .bfd-player.bfd-panorama .bfd-quick button:last-child{grid-area:3/6;position:relative;top:4px}
+  .bfd-player.bfd-panorama .bfd-quick button:last-child:before{
+    content:"";position:absolute;left:-1px;height:15px;width:1px;background:#ffebd547;
+  }
+  .bfd-player.bfd-panorama .bfd-rank{
+    grid-area:4/4/5/-1;
+    padding:0;margin:0 17px 3px 0;border:0;
+    grid-template-columns:16px auto minmax(0,1fr);gap:10px 4px;align-content:end;
+  }
+  .bfd-player.bfd-panorama .bfd-rank img{width:16px;height:16px}
+  .bfd-player.bfd-panorama .bfd-rank.bafia-star-rank img{transform:scale(1.0625)}
+  .bfd-player.bfd-panorama .bfd-rank:not(:has(img[src])) img{display:none}
+  .bfd-player.bfd-panorama .bfd-rank:not(:has(img[src])):before{
+    content:"";width:12px;height:12px;background:#ffbc91;
+    clip-path:polygon(0 36%,50% 0,100% 36%,50% 72%,0 36%,0 51%,50% 87%,100% 51%,100% 65%,50% 100%,0 65%);
+  }
+  .bfd-player.bfd-panorama .bfd-level{font-size:13px}
+  .bfd-player.bfd-panorama .bfd-xpnum{font-weight:700;font-family:inherit;line-height:1.25;color:#f9e6df}
+  .bfd-player.bfd-panorama .bfd-xptrack{height:4px;background:#ffede63d}
+  #bfd-dashboard .bfd-player.bfd-panorama .bfd-xpfill{background:linear-gradient(90deg,#e84963,#ffb278)}
+  #bfd-dashboard .bfd-player.bfd-panorama .bfd-wallet{
+    grid-area:6/1/7/-1;align-items:center;
+    box-sizing:content-box;min-height:37px;padding:4px 14px;margin:0;
+    border:0;border-top:1px solid #fccebc30;border-radius:0 0 13px 13px;background:rgba(23,14,23,.36);
+  }
+  .bfd-player.bfd-panorama .bfd-currency{
+    grid-template-columns:21px minmax(0,max-content);
+    gap:2px 8px;justify-content:center;
+    padding:0 4px;line-height:1.1;font-size:13px;position:relative;border:0;
+  }
+  .bfd-player.bfd-panorama .bfd-currency>span:first-child{grid-row:1/3}
+  .bfd-player.bfd-panorama .bfd-currency svg{width:21px;height:21px}
+  #bfd-dashboard .bfd-player.bfd-panorama .bfd-currency small{grid-column:2;color:#ecdcd9;font-size:10px;font-weight:400}
+  .bfd-player.bfd-panorama .bfd-currency+.bfd-currency:before{
+    content:"";position:absolute;left:0;width:1px;height:21px;background:#fccebc30;
+  }
+}
+@container (min-width:311px) and (max-width:422px){
+  #bfd-dashboard .bfd-player.bfd-panorama{--portrait:88px;--upper:136.47px}
+  #bfd-dashboard .bfd-player.bfd-panorama:after{min-height:10px;border-block:1px solid transparent}
+}
+@container (min-width:311px) and (max-width:370px){
+  #bfd-dashboard .bfd-player.bfd-panorama{--inset:13px;--gutter:12px}
+  .bfd-player.bfd-panorama .bfd-rank{margin-right:10px}
+  .bfd-player.bfd-panorama .bfd-level,.bfd-player.bfd-panorama .bfd-xpnum{font-size:11px}
+  .bfd-player.bfd-panorama .bfd-currency{gap:2px 4px;font-size:12px}
+  .bfd-player.bfd-panorama .bfd-nick{font-size:19px!important}
+  .bfd-player.bfd-panorama .bfd-nickrow>div:has([data-bafia-username-animation]){padding-inline:5px!important}
+  .bfd-player.bfd-panorama .bfd-nickrow>span{font-size:18px!important}
+}
+
+/* Duet, with the requested larger Rooms tile. Banner selectors unchanged. */
+#bfd-dashboard .bfd-content>section>.bfd-section{background:transparent;margin-bottom:9px;font-size:13px;letter-spacing:.095em}
+#bfd-dashboard .bfd-play{grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:11px}
+#bfd-dashboard .bfd-play button.bfd-btn{position:relative;isolation:isolate;overflow:hidden;display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto 1fr;align-items:start;align-content:stretch;justify-content:stretch;gap:10px 3px;min-height:108px;padding:13px 12px;border-radius:14px;box-shadow:0 4px 11px #1b12152b}
+#bfd-dashboard .bfd-play button.bfd-btn::before{content:"";position:absolute;z-index:-1;right:-13px;top:-46px;width:115px;height:128px;border:1px solid #ffdec120;border-radius:12px;transform:rotate(38deg);box-shadow:0 0 0 9px #ffdbb90b,0 0 0 21px #ffdbb908;pointer-events:none}
+#bfd-dashboard .bfd-play .bfd-icon-tile{width:32px;height:32px;grid-column:1;grid-row:1;align-self:start;justify-self:start;border:0;border-radius:0;background:transparent;color:#ffd1bd}
+#bfd-dashboard .bfd-play .bfd-icon-tile svg{width:31px;height:31px;stroke:currentColor}
+#bfd-dashboard .bfd-play .bfd-mode-text{display:contents}
+#bfd-dashboard .bfd-play .bfd-mode-text>span:first-child{grid-area:2/1/3/-1;align-self:end;text-align:left;font-size:18px;font-weight:750;letter-spacing:-.025em;line-height:1.12;min-width:0;overflow-wrap:anywhere}
+#bfd-dashboard .bfd-play .bfd-competitive .bfd-mode-text>span:first-child{font-size:clamp(12px,3.35cqi,16px)}
+#bfd-dashboard .bfd-play .bfd-online{grid-area:1/2;justify-self:end;align-self:start;min-width:0;gap:4px;font-size:12px;line-height:1.15;color:#ffede3;text-align:right;overflow-wrap:anywhere;margin-top:7px}
+#bfd-dashboard .bfd-play button.bfd-rooms::after{content:"";display:block;grid-area:1/2;justify-self:end;align-self:start;margin:7px 3px 0 0;width:10px;height:10px;border-width:2px;opacity:.85}
+#bfd-dashboard .bfd-play button.bfd-competitive::after{display:none}
+#bfd-dashboard .bfd-other{display:grid;grid-template-columns:minmax(0,1fr);gap:0;border:1px solid #c5a09582;border-radius:14px;overflow:hidden;box-shadow:0 3px 10px #1b12152b;--bfd-duet-social:linear-gradient(100deg,#39252a,#2c2025);background:var(--bfd-duet-social)}
+#bfd-dashboard .bfd-other button.bfd-btn{display:grid;grid-template-columns:26px minmax(0,1fr) auto 9px;align-items:center;justify-content:stretch;gap:10px;min-height:54px;padding:9px 14px;border:0;border-radius:0;box-shadow:none;text-align:left;font-size:16px;position:relative;grid-column:auto;grid-row:auto}
+#bfd-dashboard .bfd-other button.bfd-btn:not(.bfd-shop),#bfd-dashboard .bfd-other button.bfd-btn:not(.bfd-shop):enabled:is(:hover,:active){background:var(--bfd-duet-social);color:#fff0e9}
+#bfd-dashboard .bfd-other button.bfd-btn:not(.bfd-shop)::before{content:"";position:absolute;left:50px;right:14px;bottom:0;height:1px;background:#ffded224;pointer-events:none}
+#bfd-dashboard .bfd-other button.bfd-btn::after{content:"";grid-column:4;width:7px;height:7px;border-top:2px solid currentColor;border-right:2px solid currentColor;transform:rotate(45deg);justify-self:center;opacity:.62}
+#bfd-dashboard .bfd-other .bfd-menu-icon,#bfd-dashboard .bfd-other .bfd-shop>span:first-child{grid-column:1;display:grid;place-items:center;color:#f7c8b9}
+#bfd-dashboard .bfd-other .bfd-menu-icon svg,#bfd-dashboard .bfd-other .bfd-shop svg{width:23px;height:23px}
+#bfd-dashboard .bfd-other .bfd-link-label{grid-column:2;font-size:16px;font-weight:700;min-width:0;overflow-wrap:anywhere;text-align:left}
+#bfd-dashboard .bfd-other .bfd-notice{grid-column:3;background:transparent;color:#ffd1bf;gap:3px;padding:0;justify-content:flex-end;flex-wrap:wrap;max-width:105px;font-weight:700;font-variant-numeric:tabular-nums}
+#bfd-dashboard .bfd-other .bfd-notice img{width:13px;height:13px;margin-left:2px!important}
+#bfd-dashboard .bfd-other button.bfd-shop{--bfd-bg:linear-gradient(105deg,#704a32,#51352a);color:var(--bfd-fg,#ffe4b7)}
+#bfd-dashboard .bfd-other button.bfd-shop::after,#bfd-dashboard .bfd-other button.bfd-shop>span:first-child{color:#f7d79c}
+[data-bafia-button-theme="1"] #bfd-dashboard .bfd-other{--bfd-duet-social:var(--bafia-button-secondary);border-color:var(--bafia-button-border)}
+[data-bafia-button-theme="1"] #bfd-dashboard .bfd-other button.bfd-btn:not(.bfd-shop){color:var(--bfd-fg,#fff7f3)}
+@container(max-width:370px){
+  #bfd-dashboard .bfd-play{gap:8px}
+  #bfd-dashboard .bfd-play button.bfd-btn{min-height:98px;padding:10px 8px;gap:8px 2px}
+  #bfd-dashboard .bfd-play .bfd-icon-tile,#bfd-dashboard .bfd-play .bfd-icon-tile svg{width:26px;height:26px}
+  #bfd-dashboard .bfd-play .bfd-online{font-size:11px!important;margin-top:4px}
+  #bfd-dashboard .bfd-play .bfd-competitive .bfd-mode-text>span:first-child{font-size:clamp(11px,3.35cqi,13px)}
+  #bfd-dashboard .bfd-other button.bfd-btn{padding-inline:11px;gap:8px;min-height:52px}
+  #bfd-dashboard .bfd-other .bfd-link-label{font-size:15px}
+}
+@container(min-width:520px){
+  #bfd-dashboard .bfd-content{grid-template-columns:minmax(0,1fr)}
+  #bfd-dashboard .bfd-other{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #bfd-dashboard .bfd-other button.bfd-btn:nth-child(odd):not(.bfd-shop){border-right:1px solid #ffded224}
+  #bfd-dashboard .bfd-other button.bfd-shop{grid-column:1/-1}
+}
+
+@container(max-width:519px){
+  #bfd-dashboard .bfd-other button.bfd-btn{min-height:clamp(54px,calc(10dvh - 20px),66px)}
+}
+@container(max-width:370px){
+  #bfd-dashboard .bfd-other button.bfd-btn{min-height:clamp(52px,calc(10dvh - 22px),62px)}
+}
 `;
     const scrollDash=document.createElement('div');scrollDash.className='bfd-scroll';
     resetDash(div2,'bfd-content');
     this.element.appendChild(dashboardCSS);this.element.appendChild(scrollDash);scrollDash.appendChild(div2);
     resetDash(profileArea,'bfd-player');
+    profileArea.classList.add('bfd-panorama');
+    const standardBannerArt=document.createElement('span');standardBannerArt.className='bfd-panorama-default-art';standardBannerArt.setAttribute('aria-hidden','true');
     resetDash(centerProfile,'bfd-identity');
     resetDash(avatarWrap,'bfd-avatar');
     avatar.style.width='100%';avatar.style.height='100%';
@@ -45008,29 +43639,31 @@ ${e2}`
     for(const [bD,labelD] of [[btnProfile,'Профиль'],[btnSettings,'Настройки']]){resetDash(bD,'bfd-btn');bD.classList.add('bfd-icon-action');bD.title=labelD;bD.setAttribute('aria-label',labelD);}
     resetDash(btnBackpackTop,'bfd-btn');btnBackpackTop.classList.add('bfd-backpack');btnBackpackTop.title='Рюкзак';btnBackpackTop.setAttribute('aria-label','Рюкзак');
     editAvatar.type='button';const editMarkD=document.createElement('span');editMarkD.className='bfd-edit-mark';editMarkD.setAttribute('aria-hidden','true');editMarkD.append(...Array.from(editAvatar.childNodes));const pencilD=editMarkD.querySelector('svg');pencilD?.setAttribute('width','15');pencilD?.setAttribute('height','15');editAvatar.appendChild(editMarkD);avatarWrap.appendChild(editAvatar);profileButtons.replaceChildren(btnProfile,btnSettings);bioDash.appendChild(profileButtons);centerProfile.appendChild(btnBackpackTop);
-    profileArea.replaceChildren(centerProfile,rankEl,walletDash);
+    profileArea.replaceChildren(standardBannerArt,centerProfile,rankEl,walletDash);
     const bannerHost=this.element.querySelector('.bfd-header');
     if(bannerHost instanceof HTMLElement)attachLocalBanner(profileArea,bannerHost,App_default.user.playerObjectId);
 
     const gameDash=document.createElement('section');const modesDash=document.createElement('div');modesDash.className='bfd-play';
     resetDash(btnRooms,'bfd-btn');btnRooms.classList.add('bfd-rooms');
     resetDash(roomsIcon,'bfd-room-lines');for(const lineD of Array.from(roomsIcon.children)){if(lineD instanceof HTMLElement)lineD.removeAttribute('style');}
-    const roomTileD=document.createElement('span');roomTileD.className='bfd-icon-tile';roomTileD.appendChild(roomsIcon);
+    const roomTileD=document.createElement('span');roomTileD.className='bfd-icon-tile';roomTileD.appendChild(iconDash('<path d="M3 21h18M6 21V5l10-2v18M16 6h3v15M11 12h.1"/>'));
     const roomTextD=document.createElement('span');roomTextD.className='bfd-mode-text';roomTextD.appendChild(roomsText);
     btnRooms.replaceChildren(roomTileD,roomTextD);
     resetDash(btnMM,'bfd-btn');btnMM.classList.add('bfd-competitive');resetDash(mmTextWrap,'bfd-mode-text');resetDash(mmOnlineText,'bfd-online');
-    mmOnlineText.style.fontSize='13px';mmOnlineText.style.fontWeight='500';
+    mmOnlineText.style.fontWeight='500';
     const mmTileD=document.createElement('span');mmTileD.className='bfd-icon-tile';mmTileD.appendChild(mmIcon);
     btnMM.replaceChildren(mmTileD,mmTextWrap);
-    modesDash.append(btnRooms,btnMM);gameDash.append(titleDash('Играть'),modesDash);
+    modesDash.append(btnMM,btnRooms);gameDash.append(titleDash('Играть'),modesDash);
     const linksDash=document.createElement('section');const gridDash=document.createElement('div');gridDash.className='bfd-other';
     for(const bD of [btnGlobalChat,btnFriends,btnRatings,btnHistory])resetDash(bD,'bfd-btn');btnGlobalChat.classList.add('bfd-social');btnFriends.classList.add('bfd-social');
-    btnFriends.style.flexWrap='wrap';btnFriends.style.gap='7px';
-    btnRatings.prepend(iconDash('<path d="M5 20V11h4v9M10 20V4h4v16m1 0v-6h4v6M3 20h18"/>'));
-    btnHistory.prepend(iconDash('<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5.2l3.6 2.2"/>'));
+    chatText.classList.add('bfd-link-label');friendsText.classList.add('bfd-link-label');
+    btnGlobalChat.replaceChildren(iconDash('<path d="M21 11.5a9 9 0 0 1-9 9 9 9 0 0 1-4-.9L3 21l1.4-4.8A9 9 0 1 1 21 11.5Z"/><path d="M8 10h8M8 14h5"/>'),chatText);
+    btnFriends.replaceChildren(iconDash('<circle cx="9" cy="8" r="3.5"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M16 5a3.5 3.5 0 0 1 0 7M21 20v-2a6 6 0 0 0-4-5.5"/>'),friendsText);
+    btnRatings.replaceChildren(iconDash('<path d="M5 20V11h4v9M10 20V4h4v16m1 0v-6h4v6M3 20h18"/>'),textDash('span','bfd-link-label','Рейтинги'));
+    btnHistory.replaceChildren(iconDash('<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5.2l3.6 2.2"/>'),textDash('span','bfd-link-label','История'));
     btnRatings.classList.add('bfd-rating');btnHistory.classList.add('bfd-history');gridDash.append(btnGlobalChat,btnFriends,btnRatings,btnHistory);linksDash.append(titleDash('Сообщество'),gridDash);
     resetDash(btnShop,'bfd-btn');btnShop.classList.add('bfd-shop');
-    const shopCopyD=document.createElement('span');shopCopyD.className='bfd-mode-text';shopCopyD.appendChild(shopText);
+    const shopCopyD=document.createElement('span');shopCopyD.className='bfd-link-label';shopCopyD.appendChild(shopText);
     btnShop.replaceChildren(shopIcon,shopCopyD);gridDash.appendChild(btnShop);
     initBafiaPoolOnline(App_default);
     

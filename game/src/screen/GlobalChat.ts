@@ -1,3 +1,4 @@
+import { paintChatIdentity } from '../utils/ChatCosmetics';
 import { ChatWindow, ChatAuthors } from "../utils/ChatWindow";
 import { missingRoomSnapshotMessages } from "../utils/RoomStallWatch";
 import App from "../App";
@@ -1476,7 +1477,7 @@ export default class GlobalChat extends Screen {
         avatar.onmousedown=e=>e.preventDefault();
         avatar.onclick=()=>ProfileInfo(playerObjectId);
         const nick = document.createElement('span');
-        createElement('span',{css:{marginLeft:'2px'},text:user[PacketDataKeys.VIP]?username+` ${user[PacketDataKeys.VIP]}`:username,appendTo:nick});
+        paintChatIdentity(nick, avatar, username, user, "message");
         if(username==App.user.username && App.settings.data.hideUsername)nick.style.filter='blur(5px)';
         nick.className='black bgc-nick';
         keepChatInputFocus(nick, this.input);
@@ -1579,7 +1580,7 @@ export default class GlobalChat extends Screen {
       //   getTexture(`vip/0M.png`).then(e => img.src = e);
       //   nick.appendChild(img);
       // }
-      createElement('span', { css: { marginLeft: '2px' }, text: user[PacketDataKeys.VIP] ? username + ` ${user[PacketDataKeys.VIP]}` : username, appendTo: nick });
+      paintChatIdentity(nick, avatar, username, user, "online");
       if(username == App.user.username && App.settings.data.hideUsername) nick.style.filter = 'blur(5px)';
       nick.className = 'black bgc-nick';
       keepChatInputFocus(nick, this.input);

@@ -1104,6 +1104,7 @@ this.element.appendChild(div);
 
 function updateInfo() {
   nick.textContent = App.user.username;
+  rankEl.classList.toggle("bafia-star-rank",Number(App.user.level)>=9);
 
   getTexture(`rank/rank${Math.round(App.user.level / 2)}_36.png`)
     .then(e => rankImg.src = e);
@@ -1406,21 +1407,11 @@ backpackIcon.style.justifyContent = 'center';
 backpackIcon.style.flexShrink = '0';
 
 backpackIcon.innerHTML = `
-  <svg
-    width="23"
-    height="23"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    stroke-width="1.9"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-    aria-hidden="true"
-  >
-    <path d="M8 7V5.8A3.2 3.2 0 0 1 11.2 2.6h1.6A3.2 3.2 0 0 1 16 5.8V7"/>
-    <path d="M6.2 7.2h11.6a2 2 0 0 1 2 2v9.6a2 2 0 0 1-2 2H6.2a2 2 0 0 1-2-2V9.2a2 2 0 0 1 2-2Z"/>
-    <path d="M8 11h8"/>
-    <path d="M8.2 16.8h7.6"/>
+  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M9 5V3.9A1.9 1.9 0 0 1 10.9 2h2.2A1.9 1.9 0 0 1 15 3.9V5"/>
+    <path d="M5.5 9A5 5 0 0 1 10.5 4h3a5 5 0 0 1 5 5v10.5A2.5 2.5 0 0 1 16 22H8a2.5 2.5 0 0 1-2.5-2.5V9Z"/>
+    <path d="M5.5 10H4a1 1 0 0 0-1 1v5a2 2 0 0 0 2 2h.5M18.5 10H20a1 1 0 0 1 1 1v5a2 2 0 0 1-2 2h-.5"/>
+    <rect x="8" y="12.5" width="8" height="6.5" rx="2"/><path d="M8.5 14.8h7M10.5 7.7h3"/>
   </svg>
 `;
 
@@ -3143,6 +3134,7 @@ bottomMenu.appendChild(btnShop);
 .bfd-nick{font-size:25px;font-weight:800;line-height:1.12;letter-spacing:-.03em;white-space:normal;overflow-wrap:anywhere;min-width:0;text-align:left}
 .bfd-rank{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:3px 6px;align-items:center;padding-top:7px;border-top:1px solid #dba8ac35;min-width:0}
 .bfd-rank img{width:20px;height:20px;object-fit:contain}
+.bfd-rank.bafia-star-rank img{transform:scale(1.05)}
 .bfd-level{font-size:14px;font-weight:700;color:#ffebd8;white-space:nowrap}
 .bfd-xpnum{font:600 12px/1.2 ui-monospace,monospace;text-align:right;color:#f3d4ce;overflow-wrap:anywhere;min-width:0}
 .bfd-xptrack{grid-column:1/-1;min-width:0;position:relative;height:5px;border-radius:10px;background:#ffffff24;overflow:hidden;isolation:isolate;z-index:0}
@@ -3212,6 +3204,8 @@ bottomMenu.appendChild(btnShop);
 #bfd-dashboard button.bfd-backpack svg{width:17px;height:17px}
 }
 @container (max-width:310px){
+#bfd-dashboard .bfd-player.bfd-panorama .bfd-wallet{margin:0 -15px -15px;padding:7px 15px 22px;border-radius:0 0 13px 13px;border-inline:0;border-bottom:0}
+#bfd-dashboard .bfd-player.bfd-panorama .bfd-currency{font-size:12px}
 .bfd-identity{grid-template-columns:80px minmax(0,1fr);grid-template-areas:"portrait nick" "portrait bag" "tools tools";row-gap:6px}
 .bfd-avatar{width:80px;height:80px}.bfd-identity .bfd-backpack{justify-self:start}
 #bfd-dashboard .bfd-other{gap:6px}
@@ -3221,11 +3215,188 @@ bottomMenu.appendChild(btnShop);
 .bfd-content>.bfd-player{grid-column:1/-1}
 .bfd-content>section{min-width:0}
 }
+/* Panorama: the live card only. Keep the original controls, decoration layers,
+   crop transform and Appearance.ts theme variables. Rows grow for wrapped text. */
+.bfd-panorama-default-art{display:none}
+#bfd-dashboard .bfd-player.bfd-panorama .bfd-avatar:has(>img[data-bafia-photo-border]){outline:0;box-shadow:0 4px 16px #10061466}
+@container (min-width:311px){
+.bfd-player.bfd-panorama:not(.bfb-custom)>.bfd-panorama-default-art{display:block;position:absolute;z-index:-1;inset:0;pointer-events:none;border-radius:inherit;overflow:hidden;isolation:isolate}
+.bfd-panorama-default-art::before{content:"";position:absolute;z-index:-1;inset:0;border-radius:inherit;pointer-events:none;background:radial-gradient(circle at 88% 16%,#ef888240 0%,transparent 26%),linear-gradient(115deg,transparent 60%,#190e1833 60% 61%,transparent 61%)}
+.bfd-panorama-default-art::after{content:"";position:absolute;z-index:-1;right:0;bottom:0;width:60%;height:70%;border-bottom-right-radius:13px;background:#25191d4c;pointer-events:none;clip-path:polygon(0 100%,0 75%,8% 75%,8% 57%,15% 57%,15% 69%,24% 69%,24% 42%,29% 42%,29% 32%,33% 32%,33% 42%,38% 42%,38% 73%,48% 73%,48% 56%,56% 56%,56% 69%,62% 69%,62% 24%,65% 14%,68% 24%,72% 24%,72% 65%,83% 65%,83% 45%,91% 45%,91% 72%,100% 72%,100% 100%)}
+
+  #bfd-dashboard .bfd-player.bfd-panorama{
+    --portrait:92px;
+    --upper:128.5px;
+    --inset:19px;
+    --gutter:18px;
+    padding:0;
+    gap:0;
+    grid-template-columns:var(--inset) var(--portrait) var(--gutter) minmax(0,1fr) 44px 44px 9px;
+    grid-template-rows:1fr calc(var(--portrait) - 84px) auto minmax(40px,auto) auto auto;
+    color:#fff3e8;
+    text-shadow:0 1px 3px #140c19a0;
+    font-variant-numeric:tabular-nums;
+  }
+  /* Balance: reduce empty upper space by 44 CSS pixels. Keep 1px borders separate from
+     content because the launcher scales and rounds each border independently. */
+  #bfd-dashboard .bfd-player.bfd-panorama:before,
+  #bfd-dashboard .bfd-player.bfd-panorama:after{
+    display:block;position:static;visibility:hidden;box-sizing:content-box;
+    width:0;height:auto;min-height:var(--upper);grid-area:1/1/5/-1;
+    border-block:1px solid transparent;background:none;clip-path:none;
+  }
+  #bfd-dashboard .bfd-player.bfd-panorama:after{grid-area:5/1/6/-1;min-height:12px;border:none}
+  .bfd-player.bfd-panorama :is(.bfd-identity,.bfd-bio,.bfd-quick){display:contents}
+  .bfd-player.bfd-panorama .bfd-avatar{
+    grid-area:2/2/5/3;
+    align-self:end;
+    width:var(--portrait);height:var(--portrait);
+    outline:none;
+    box-shadow:0 0 0 2px #291c24,0 0 0 3.5px #ffcfaa,0 4px 16px #10061466;
+  }
+  #bfd-dashboard .bfd-player.bfd-panorama button.bfd-edit{
+    --bfd-bg:linear-gradient(155deg,#b95157,#7c2838);
+    --bfd-border:#ffccae;
+  }
+  #bfd-dashboard .bfd-player.bfd-panorama .bfd-edit-mark{height:27px;width:27px;border-width:1.5px}
+  #bfd-dashboard .bfd-player.bfd-panorama .bfd-edit-mark svg{width:15px;height:15px}
+  #bfd-dashboard .bfd-player.bfd-panorama .bfd-identity .bfd-nickrow{
+    grid-area:3/4;
+    align-self:center;margin-top:8px;
+    flex-wrap:nowrap;
+    gap:5px;
+    pointer-events:none;
+  }
+  .bfd-player.bfd-panorama .bfd-nickrow>div{min-width:0!important}
+  .bfd-player.bfd-panorama .bfd-nickrow:has([data-bafia-username-animation]) .bfd-nick{font-size:clamp(18px,5cqi,25px)!important}
+  .bfd-player.bfd-panorama .bfd-nickrow:after{
+    content:"";width:6px;height:6px;flex:none;
+    border:solid #ffd1b5;border-width:2px 2px 0 0;
+    transform:rotate(45deg);margin:0 5px 0 1px;
+  }
+  #bfd-dashboard .bfd-player.bfd-panorama .bfd-identity button.bfd-btn{
+    --bfd-bg:transparent;--bfd-border:transparent;
+    width:44px;height:44px;min-width:0;min-height:44px;
+    padding:0;box-shadow:none;align-self:center;
+    filter:drop-shadow(0 1px 2px #1c0c1bb0);
+  }
+  #bfd-dashboard .bfd-player.bfd-panorama .bfd-identity button.bfd-btn svg{width:24px;height:24px}
+  /* The existing, named profile button covers the nickname and chevron.
+     It stays focusable even with an empty or not-yet-loaded nickname. */
+  #bfd-dashboard .bfd-player.bfd-panorama .bfd-quick button.bfd-icon-action:first-child{
+    grid-area:3/4;width:100%;height:auto;align-self:stretch;z-index:1;
+    background:transparent;border:0;filter:none;color:transparent;
+  }
+  .bfd-player.bfd-panorama .bfd-quick button:first-child svg,
+  .bfd-player.bfd-panorama .bfd-backpack>span:last-child{display:none!important}
+  #bfd-dashboard .bfd-player.bfd-panorama .bfd-identity .bfd-backpack{grid-area:3/5;position:relative;top:4px}
+  #bfd-dashboard .bfd-player.bfd-panorama .bfd-quick button:last-child{grid-area:3/6;position:relative;top:4px}
+  .bfd-player.bfd-panorama .bfd-quick button:last-child:before{
+    content:"";position:absolute;left:-1px;height:15px;width:1px;background:#ffebd547;
+  }
+  .bfd-player.bfd-panorama .bfd-rank{
+    grid-area:4/4/5/-1;
+    padding:0;margin:0 17px 3px 0;border:0;
+    grid-template-columns:16px auto minmax(0,1fr);gap:10px 4px;align-content:end;
+  }
+  .bfd-player.bfd-panorama .bfd-rank img{width:16px;height:16px}
+  .bfd-player.bfd-panorama .bfd-rank.bafia-star-rank img{transform:scale(1.0625)}
+  .bfd-player.bfd-panorama .bfd-rank:not(:has(img[src])) img{display:none}
+  .bfd-player.bfd-panorama .bfd-rank:not(:has(img[src])):before{
+    content:"";width:12px;height:12px;background:#ffbc91;
+    clip-path:polygon(0 36%,50% 0,100% 36%,50% 72%,0 36%,0 51%,50% 87%,100% 51%,100% 65%,50% 100%,0 65%);
+  }
+  .bfd-player.bfd-panorama .bfd-level{font-size:13px}
+  .bfd-player.bfd-panorama .bfd-xpnum{font-weight:700;font-family:inherit;line-height:1.25;color:#f9e6df}
+  .bfd-player.bfd-panorama .bfd-xptrack{height:4px;background:#ffede63d}
+  #bfd-dashboard .bfd-player.bfd-panorama .bfd-xpfill{background:linear-gradient(90deg,#e84963,#ffb278)}
+  #bfd-dashboard .bfd-player.bfd-panorama .bfd-wallet{
+    grid-area:6/1/7/-1;align-items:center;
+    box-sizing:content-box;min-height:37px;padding:4px 14px;margin:0;
+    border:0;border-top:1px solid #fccebc30;border-radius:0 0 13px 13px;background:rgba(23,14,23,.36);
+  }
+  .bfd-player.bfd-panorama .bfd-currency{
+    grid-template-columns:21px minmax(0,max-content);
+    gap:2px 8px;justify-content:center;
+    padding:0 4px;line-height:1.1;font-size:13px;position:relative;border:0;
+  }
+  .bfd-player.bfd-panorama .bfd-currency>span:first-child{grid-row:1/3}
+  .bfd-player.bfd-panorama .bfd-currency svg{width:21px;height:21px}
+  #bfd-dashboard .bfd-player.bfd-panorama .bfd-currency small{grid-column:2;color:#ecdcd9;font-size:10px;font-weight:400}
+  .bfd-player.bfd-panorama .bfd-currency+.bfd-currency:before{
+    content:"";position:absolute;left:0;width:1px;height:21px;background:#fccebc30;
+  }
+}
+@container (min-width:311px) and (max-width:422px){
+  #bfd-dashboard .bfd-player.bfd-panorama{--portrait:88px;--upper:136.47px}
+  #bfd-dashboard .bfd-player.bfd-panorama:after{min-height:10px;border-block:1px solid transparent}
+}
+@container (min-width:311px) and (max-width:370px){
+  #bfd-dashboard .bfd-player.bfd-panorama{--inset:13px;--gutter:12px}
+  .bfd-player.bfd-panorama .bfd-rank{margin-right:10px}
+  .bfd-player.bfd-panorama .bfd-level,.bfd-player.bfd-panorama .bfd-xpnum{font-size:11px}
+  .bfd-player.bfd-panorama .bfd-currency{gap:2px 4px;font-size:12px}
+  .bfd-player.bfd-panorama .bfd-nick{font-size:19px!important}
+  .bfd-player.bfd-panorama .bfd-nickrow>div:has([data-bafia-username-animation]){padding-inline:5px!important}
+  .bfd-player.bfd-panorama .bfd-nickrow>span{font-size:18px!important}
+}
+
+/* Duet, with the requested larger Rooms tile. Banner selectors unchanged. */
+#bfd-dashboard .bfd-content>section>.bfd-section{background:transparent;margin-bottom:9px;font-size:13px;letter-spacing:.095em}
+#bfd-dashboard .bfd-play{grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:11px}
+#bfd-dashboard .bfd-play button.bfd-btn{position:relative;isolation:isolate;overflow:hidden;display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto 1fr;align-items:start;align-content:stretch;justify-content:stretch;gap:10px 3px;min-height:108px;padding:13px 12px;border-radius:14px;box-shadow:0 4px 11px #1b12152b}
+#bfd-dashboard .bfd-play button.bfd-btn::before{content:"";position:absolute;z-index:-1;right:-13px;top:-46px;width:115px;height:128px;border:1px solid #ffdec120;border-radius:12px;transform:rotate(38deg);box-shadow:0 0 0 9px #ffdbb90b,0 0 0 21px #ffdbb908;pointer-events:none}
+#bfd-dashboard .bfd-play .bfd-icon-tile{width:32px;height:32px;grid-column:1;grid-row:1;align-self:start;justify-self:start;border:0;border-radius:0;background:transparent;color:#ffd1bd}
+#bfd-dashboard .bfd-play .bfd-icon-tile svg{width:31px;height:31px;stroke:currentColor}
+#bfd-dashboard .bfd-play .bfd-mode-text{display:contents}
+#bfd-dashboard .bfd-play .bfd-mode-text>span:first-child{grid-area:2/1/3/-1;align-self:end;text-align:left;font-size:18px;font-weight:750;letter-spacing:-.025em;line-height:1.12;min-width:0;overflow-wrap:anywhere}
+#bfd-dashboard .bfd-play .bfd-competitive .bfd-mode-text>span:first-child{font-size:clamp(12px,3.35cqi,16px)}
+#bfd-dashboard .bfd-play .bfd-online{grid-area:1/2;justify-self:end;align-self:start;min-width:0;gap:4px;font-size:12px;line-height:1.15;color:#ffede3;text-align:right;overflow-wrap:anywhere;margin-top:7px}
+#bfd-dashboard .bfd-play button.bfd-rooms::after{content:"";display:block;grid-area:1/2;justify-self:end;align-self:start;margin:7px 3px 0 0;width:10px;height:10px;border-width:2px;opacity:.85}
+#bfd-dashboard .bfd-play button.bfd-competitive::after{display:none}
+#bfd-dashboard .bfd-other{display:grid;grid-template-columns:minmax(0,1fr);gap:0;border:1px solid #c5a09582;border-radius:14px;overflow:hidden;box-shadow:0 3px 10px #1b12152b;--bfd-duet-social:linear-gradient(100deg,#39252a,#2c2025);background:var(--bfd-duet-social)}
+#bfd-dashboard .bfd-other button.bfd-btn{display:grid;grid-template-columns:26px minmax(0,1fr) auto 9px;align-items:center;justify-content:stretch;gap:10px;min-height:54px;padding:9px 14px;border:0;border-radius:0;box-shadow:none;text-align:left;font-size:16px;position:relative;grid-column:auto;grid-row:auto}
+#bfd-dashboard .bfd-other button.bfd-btn:not(.bfd-shop),#bfd-dashboard .bfd-other button.bfd-btn:not(.bfd-shop):enabled:is(:hover,:active){background:var(--bfd-duet-social);color:#fff0e9}
+#bfd-dashboard .bfd-other button.bfd-btn:not(.bfd-shop)::before{content:"";position:absolute;left:50px;right:14px;bottom:0;height:1px;background:#ffded224;pointer-events:none}
+#bfd-dashboard .bfd-other button.bfd-btn::after{content:"";grid-column:4;width:7px;height:7px;border-top:2px solid currentColor;border-right:2px solid currentColor;transform:rotate(45deg);justify-self:center;opacity:.62}
+#bfd-dashboard .bfd-other .bfd-menu-icon,#bfd-dashboard .bfd-other .bfd-shop>span:first-child{grid-column:1;display:grid;place-items:center;color:#f7c8b9}
+#bfd-dashboard .bfd-other .bfd-menu-icon svg,#bfd-dashboard .bfd-other .bfd-shop svg{width:23px;height:23px}
+#bfd-dashboard .bfd-other .bfd-link-label{grid-column:2;font-size:16px;font-weight:700;min-width:0;overflow-wrap:anywhere;text-align:left}
+#bfd-dashboard .bfd-other .bfd-notice{grid-column:3;background:transparent;color:#ffd1bf;gap:3px;padding:0;justify-content:flex-end;flex-wrap:wrap;max-width:105px;font-weight:700;font-variant-numeric:tabular-nums}
+#bfd-dashboard .bfd-other .bfd-notice img{width:13px;height:13px;margin-left:2px!important}
+#bfd-dashboard .bfd-other button.bfd-shop{--bfd-bg:linear-gradient(105deg,#704a32,#51352a);color:var(--bfd-fg,#ffe4b7)}
+#bfd-dashboard .bfd-other button.bfd-shop::after,#bfd-dashboard .bfd-other button.bfd-shop>span:first-child{color:#f7d79c}
+[data-bafia-button-theme="1"] #bfd-dashboard .bfd-other{--bfd-duet-social:var(--bafia-button-secondary);border-color:var(--bafia-button-border)}
+[data-bafia-button-theme="1"] #bfd-dashboard .bfd-other button.bfd-btn:not(.bfd-shop){color:var(--bfd-fg,#fff7f3)}
+@container(max-width:370px){
+  #bfd-dashboard .bfd-play{gap:8px}
+  #bfd-dashboard .bfd-play button.bfd-btn{min-height:98px;padding:10px 8px;gap:8px 2px}
+  #bfd-dashboard .bfd-play .bfd-icon-tile,#bfd-dashboard .bfd-play .bfd-icon-tile svg{width:26px;height:26px}
+  #bfd-dashboard .bfd-play .bfd-online{font-size:11px!important;margin-top:4px}
+  #bfd-dashboard .bfd-play .bfd-competitive .bfd-mode-text>span:first-child{font-size:clamp(11px,3.35cqi,13px)}
+  #bfd-dashboard .bfd-other button.bfd-btn{padding-inline:11px;gap:8px;min-height:52px}
+  #bfd-dashboard .bfd-other .bfd-link-label{font-size:15px}
+}
+@container(min-width:520px){
+  #bfd-dashboard .bfd-content{grid-template-columns:minmax(0,1fr)}
+  #bfd-dashboard .bfd-other{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #bfd-dashboard .bfd-other button.bfd-btn:nth-child(odd):not(.bfd-shop){border-right:1px solid #ffded224}
+  #bfd-dashboard .bfd-other button.bfd-shop{grid-column:1/-1}
+}
+
+@container(max-width:519px){
+  #bfd-dashboard .bfd-other button.bfd-btn{min-height:clamp(54px,calc(10dvh - 20px),66px)}
+}
+@container(max-width:370px){
+  #bfd-dashboard .bfd-other button.bfd-btn{min-height:clamp(52px,calc(10dvh - 22px),62px)}
+}
 `;
     const scrollDash=document.createElement('div');scrollDash.className='bfd-scroll';
     resetDash(div,'bfd-content');
     this.element.appendChild(dashboardCSS);this.element.appendChild(scrollDash);scrollDash.appendChild(div);
     resetDash(profileArea,'bfd-player');
+    profileArea.classList.add('bfd-panorama');
+    const standardBannerArt=document.createElement('span');standardBannerArt.className='bfd-panorama-default-art';standardBannerArt.setAttribute('aria-hidden','true');
     resetDash(centerProfile,'bfd-identity');
     resetDash(avatarWrap,'bfd-avatar');
     avatar.style.width='100%';avatar.style.height='100%';
@@ -3243,29 +3414,31 @@ bottomMenu.appendChild(btnShop);
     for(const [bD,labelD] of [[btnProfile,'Профиль'],[btnSettings,'Настройки']] as const){resetDash(bD,'bfd-btn');bD.classList.add('bfd-icon-action');bD.title=labelD;bD.setAttribute('aria-label',labelD);}
     resetDash(btnBackpackTop,'bfd-btn');btnBackpackTop.classList.add('bfd-backpack');btnBackpackTop.title='Рюкзак';btnBackpackTop.setAttribute('aria-label','Рюкзак');
     editAvatar.type='button';const editMarkD=document.createElement('span');editMarkD.className='bfd-edit-mark';editMarkD.setAttribute('aria-hidden','true');editMarkD.append(...Array.from(editAvatar.childNodes));const pencilD=editMarkD.querySelector('svg');pencilD?.setAttribute('width','15');pencilD?.setAttribute('height','15');editAvatar.appendChild(editMarkD);avatarWrap.appendChild(editAvatar);profileButtons.replaceChildren(btnProfile,btnSettings);bioDash.appendChild(profileButtons);centerProfile.appendChild(btnBackpackTop);
-    profileArea.replaceChildren(centerProfile,rankEl,walletDash);
+    profileArea.replaceChildren(standardBannerArt,centerProfile,rankEl,walletDash);
     const bannerHost=this.element.querySelector('.bfd-header');
     if(bannerHost instanceof HTMLElement)attachLocalBanner(profileArea,bannerHost,App.user.playerObjectId);
 
     const gameDash=document.createElement('section');const modesDash=document.createElement('div');modesDash.className='bfd-play';
     resetDash(btnRooms,'bfd-btn');btnRooms.classList.add('bfd-rooms');
     resetDash(roomsIcon,'bfd-room-lines');for(const lineD of Array.from(roomsIcon.children)){if(lineD instanceof HTMLElement)lineD.removeAttribute('style');}
-    const roomTileD=document.createElement('span');roomTileD.className='bfd-icon-tile';roomTileD.appendChild(roomsIcon);
+    const roomTileD=document.createElement('span');roomTileD.className='bfd-icon-tile';roomTileD.appendChild(iconDash('<path d="M3 21h18M6 21V5l10-2v18M16 6h3v15M11 12h.1"/>'));
     const roomTextD=document.createElement('span');roomTextD.className='bfd-mode-text';roomTextD.appendChild(roomsText);
     btnRooms.replaceChildren(roomTileD,roomTextD);
     resetDash(btnMM,'bfd-btn');btnMM.classList.add('bfd-competitive');resetDash(mmTextWrap,'bfd-mode-text');resetDash(mmOnlineText,'bfd-online');
-    mmOnlineText.style.fontSize='13px';mmOnlineText.style.fontWeight='500';
+    mmOnlineText.style.fontWeight='500';
     const mmTileD=document.createElement('span');mmTileD.className='bfd-icon-tile';mmTileD.appendChild(mmIcon);
     btnMM.replaceChildren(mmTileD,mmTextWrap);
-    modesDash.append(btnRooms,btnMM);gameDash.append(titleDash('Играть'),modesDash);
+    modesDash.append(btnMM,btnRooms);gameDash.append(titleDash('Играть'),modesDash);
     const linksDash=document.createElement('section');const gridDash=document.createElement('div');gridDash.className='bfd-other';
     for(const bD of [btnGlobalChat,btnFriends,btnRatings,btnHistory])resetDash(bD,'bfd-btn');btnGlobalChat.classList.add('bfd-social');btnFriends.classList.add('bfd-social');
-    btnFriends.style.flexWrap='wrap';btnFriends.style.gap='7px';
-    btnRatings.prepend(iconDash('<path d="M5 20V11h4v9M10 20V4h4v16m1 0v-6h4v6M3 20h18"/>'));
-    btnHistory.prepend(iconDash('<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5.2l3.6 2.2"/>'));
+    chatText.classList.add('bfd-link-label');friendsText.classList.add('bfd-link-label');
+    btnGlobalChat.replaceChildren(iconDash('<path d="M21 11.5a9 9 0 0 1-9 9 9 9 0 0 1-4-.9L3 21l1.4-4.8A9 9 0 1 1 21 11.5Z"/><path d="M8 10h8M8 14h5"/>'),chatText);
+    btnFriends.replaceChildren(iconDash('<circle cx="9" cy="8" r="3.5"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M16 5a3.5 3.5 0 0 1 0 7M21 20v-2a6 6 0 0 0-4-5.5"/>'),friendsText);
+    btnRatings.replaceChildren(iconDash('<path d="M5 20V11h4v9M10 20V4h4v16m1 0v-6h4v6M3 20h18"/>'),textDash('span','bfd-link-label','Рейтинги'));
+    btnHistory.replaceChildren(iconDash('<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5.2l3.6 2.2"/>'),textDash('span','bfd-link-label','История'));
     btnRatings.classList.add('bfd-rating');btnHistory.classList.add('bfd-history');gridDash.append(btnGlobalChat,btnFriends,btnRatings,btnHistory);linksDash.append(titleDash('Сообщество'),gridDash);
     resetDash(btnShop,'bfd-btn');btnShop.classList.add('bfd-shop');
-    const shopCopyD=document.createElement('span');shopCopyD.className='bfd-mode-text';shopCopyD.appendChild(shopText);
+    const shopCopyD=document.createElement('span');shopCopyD.className='bfd-link-label';shopCopyD.appendChild(shopText);
     btnShop.replaceChildren(shopIcon,shopCopyD);gridDash.appendChild(btnShop);
     initBafiaPoolOnline(App);
     

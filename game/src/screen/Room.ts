@@ -727,6 +727,28 @@ export default class Room extends Screen {
 
   private tableSocket?: WebSocket;
 
+  private cardRevision = 0;
+  private confirmedViewer = '';
+  private confirmViewer(snapshot: any, reset: boolean) {
+    if (reset) this.confirmedViewer = '';
+    const id = this.viewerPlayerId();
+    const roster = snapshot?.[PacketDataKeys.PLAYERS];
+    if (id && Array.isArray(roster) && roster.some((row: any) =>
+      row?.[PacketDataKeys.PLAYER_USER]?.[PacketDataKeys.PLAYER_OBJECT_ID] === id
+    )) this.confirmedViewer = id;
+  }
+
+  private liveParticipant() {
+    const id = this.viewerPlayerId();
+    return !!id && id === this.confirmedViewer && !this.isHistory && this.status === 3 &&
+      this.me()?.playerObjectId === id && this.me()?.alive === true;
+  }
+
+  private canAct() {
+    return this.liveParticipant() && !this.roomRecoveryApplying && this.tableReady();
+  }
+
+  private surrenderButton?: HTMLButtonElement;
   private tableReady() {
     const socket = App.server.webSocket;
     return this.tableSocket === socket && this.currentLoad(socket) && App.server.canSend();
@@ -838,6 +860,7 @@ export default class Room extends Screen {
       applyCounters(await counters);
       if (!current()) return false;
     } else void counters.then(applyCounters);
+    this.confirmViewer(snapshot, true);
     this.tableSocket = socket;
     this.knownMafiaRoles.clear();
     function preInit() {
@@ -1280,6 +1303,8 @@ export default class Room extends Screen {
       } else if(data[PacketDataKeys.TYPE] == PacketDataKeys.GAME_STATUS){
         const priorStatus=this.status;
         this.status = data[PacketDataKeys.GAME_STATUS][PacketDataKeys.STATUS];
+        const startPhase = data[PacketDataKeys.GAME_STATUS][PacketDataKeys.DAYTIME];
+        if (this.status === 3 && priorStatus !== 3 && [0,1,2,3].includes(startPhase)) this.gameDayTime = startPhase;
         if(this.status===3&&priorStatus!==3)resetFinishedHistory(this);
         if(this.status!==3)this.knownMafiaRoles.clear();
         this.timer = data[PacketDataKeys.GAME_STATUS][PacketDataKeys.TIMER];
@@ -1306,12 +1331,16 @@ export default class Room extends Screen {
         if (this.roomReconnectInProgress) return;
         this.clearNetworkError();
         const restoredChat = this.tableSocket !== App.server.webSocket;
+        this.confirmViewer(data[PacketDataKeys.ROOM_STATISTICS], restoredChat);
         this.tableSocket = App.server.webSocket;
         this.roomRecoveryApplying=recoverySnapshot;
         try {
         if(data[PacketDataKeys.ROOM_STATISTICS][PacketDataKeys.GAME_STATUS]){
           const previousStatus = this.status;
-          if(recoverySnapshot&&typeof data[PacketDataKeys.ROOM_STATISTICS][PacketDataKeys.GAME_STATUS][PacketDataKeys.DAYTIME]==='number')this.gameDayTime=data[PacketDataKeys.ROOM_STATISTICS][PacketDataKeys.GAME_STATUS][PacketDataKeys.DAYTIME];
+          const state = data[PacketDataKeys.ROOM_STATISTICS][PacketDataKeys.GAME_STATUS];
+          const phase = state[PacketDataKeys.DAYTIME];
+          if ((recoverySnapshot || (previousStatus !== 3 && state[PacketDataKeys.STATUS] === 3)) &&
+              [0, 1, 2, 3].includes(phase)) this.gameDayTime = phase;
           this.status = data[PacketDataKeys.ROOM_STATISTICS][PacketDataKeys.GAME_STATUS][PacketDataKeys.STATUS];
           if(this.status===3&&previousStatus!==3)resetFinishedHistory(this);
         if(this.status!==3)this.knownMafiaRoles.clear();
@@ -2809,6 +2838,7 @@ export default class Room extends Screen {
             display: 'none'
           }
         });
+        this.localAffectedByRoles = [];
         this.affectedByRolesElem = createElement('div', {
           css: {
             width: '125px',
@@ -2893,7 +2923,7 @@ export default class Room extends Screen {
             transition: 'color 3s'
           }
         });
-        giveUpButton = createElement('button', {
+        giveUpButton = this.surrenderButton = createElement('button', {
           text: 'Сдаться',
           css: {
             marginTop: '-5px',
@@ -2902,12 +2932,12 @@ export default class Room extends Screen {
         });
         {
           const role = this.me()?.role ?? 1;
-          if(this.players.length > 7 && this.me()?.alive && ((playersStat[PacketDataKeys.MAFIA_ALIVE] == 1 && isMafia(role)) || (playersStat[PacketDataKeys.CIVILIAN_ALIVE] == 1 && !isMafia(role) || (playersStat[PacketDataKeys.MAFIA_ALIVE] == 1 && playersStat[PacketDataKeys.CIVILIAN_ALIVE] == 1)))) {
+          if(this.players.length > 7 && this.liveParticipant() && ((playersStat[PacketDataKeys.MAFIA_ALIVE] == 1 && isMafia(role)) || (playersStat[PacketDataKeys.CIVILIAN_ALIVE] == 1 && !isMafia(role) || (playersStat[PacketDataKeys.MAFIA_ALIVE] == 1 && playersStat[PacketDataKeys.CIVILIAN_ALIVE] == 1)))) {
             this.timerEl.style.marginTop = '0';
             giveUpButton.style.display = 'block';
           }
         }
-        giveUpButton.onclick = () => {if(!this.isHistory && this.tableReady())App.server.send(PacketDataKeys.GIVE_UP, { [PacketDataKeys.ROOM_OBJECT_ID]: this.roomObjectId });};
+        giveUpButton.onclick = () => {if(this.canAct() && this.gameInfoElem.contains(giveUpButton))App.server.send(PacketDataKeys.GIVE_UP, { [PacketDataKeys.ROOM_OBJECT_ID]: this.roomObjectId });};
         div.appendChild(mafia);
         div.appendChild(mir);
         div.appendChild(this.timerEl);
@@ -2947,17 +2977,19 @@ export default class Room extends Screen {
 
         wait(500).then(() => {
           const role = this.me()?.role ?? 1;
-          if(this.players.length > 7 && this.me()?.alive && ((data[PacketDataKeys.MAFIA_ALIVE] == 1 && isMafia(role)) || (data[PacketDataKeys.CIVILIAN_ALIVE] == 1 && !isMafia(role) || (data[PacketDataKeys.MAFIA_ALIVE] == 1 && data[PacketDataKeys.CIVILIAN_ALIVE] == 1)))) {
+          if(this.players.length > 7 && this.liveParticipant() && ((data[PacketDataKeys.MAFIA_ALIVE] == 1 && isMafia(role)) || (data[PacketDataKeys.CIVILIAN_ALIVE] == 1 && !isMafia(role) || (data[PacketDataKeys.MAFIA_ALIVE] == 1 && data[PacketDataKeys.CIVILIAN_ALIVE] == 1)))) {
             giveUpButton.style.display = 'block';
             this.timerEl.style.marginTop = '0';
           }
         });
       } else if(data[PacketDataKeys.TYPE] == PacketDataKeys.USER_DATA){
-        for(const pl of data[PacketDataKeys.PLAYERS_DATA]) {
-          // const pl = data[PacketDataKeys.PLAYERS_DATA][p];
-          const uo = pl[PacketDataKeys.PLAYER_OBJECT_ID];
-
-          if(pl[PacketDataKeys.AFFECTED_BY_ROLES]) this.playersData[uo].affectedByRoles = pl[PacketDataKeys.AFFECTED_BY_ROLES];
+        const rows = data[PacketDataKeys.PLAYERS_DATA];
+        if (!Array.isArray(rows)) return;
+        for (const pl of rows) {
+          const uo = pl?.[PacketDataKeys.PLAYER_OBJECT_ID];
+          if (typeof uo !== 'string' || !uo || !Object.prototype.hasOwnProperty.call(this.playersData, uo)) continue;
+          const effects = pl[PacketDataKeys.AFFECTED_BY_ROLES];
+          if (Array.isArray(effects) && effects.every(Number.isInteger)) this.playersData[uo].affectedByRoles = effects;
           if(typeof pl[PacketDataKeys.ALIVE] == 'boolean') this.playersData[uo].alive = pl[PacketDataKeys.ALIVE];
           if(typeof pl[PacketDataKeys.IS_DAY_ACTION_USED] == 'boolean') this.playersData[uo].isDayActionUsed = pl[PacketDataKeys.IS_DAY_ACTION_USED];
           if(typeof pl[PacketDataKeys.IS_NIGHT_ACTION_ALTERNATIVE] == 'boolean') this.playersData[uo].isNightActionAlternative = pl[PacketDataKeys.IS_NIGHT_ACTION_ALTERNATIVE];
@@ -2991,7 +3023,11 @@ export default class Room extends Screen {
     }
   }
 
-  async changeDayTime(resetAutoAction=true){
+  async changeDayTime(resetAutoAction=true) {
+    // Reset before the first await so a late background load cannot rearm a sent action.
+    if (resetAutoAction) for (const uo in this.playersData) {
+      this.playersData[uo].didAutoClick = false;
+    }
     this.element.classList.toggle('brc-night',this.gameDayTime<2);
     for(const panel of [this.playersListElem,this.gameInfoElem,this.messagesElem]){
       panel.style.outline = '1px solid var(--brc-outline,#c3ad9f)';
@@ -3010,9 +3046,7 @@ export default class Room extends Screen {
 
     }
 
-    if(resetAutoAction)for(const uo in this.playersData){
-      this.playersData[uo].didAutoClick = false;
-    }
+
   }
 
   
@@ -3039,10 +3073,12 @@ export default class Room extends Screen {
 
     this.gamePlayersListElem.innerHTML = '';
 
+    if (this.surrenderButton && !this.liveParticipant()) this.surrenderButton.style.display = 'none';
+    const revision = ++this.cardRevision;
     this.rememberVisibleMafiaRoles(entries);
     for(const [uo, pl] of entries) {
       const displayRole=this.roleForCard(uo,pl);
-      if(this.isHistory?uo===this.viewerPlayerId():pl.username == App.user.username) {
+      if(uo === this.viewerPlayerId()) {
         /*
           At the end the real role stays revealed, but dead.png must remain
           over it — this is the original client's "dead player" mark.
@@ -3227,7 +3263,7 @@ export default class Room extends Screen {
         })());
       if(action == '' && this.gameDayTime == 3) action = 'kill';
       if(this.gameDayTime == 1 && this.me()?.affectedByRoles?.includes(9) && !this.me()?.isNightActionUsed) isActionUsed = false;
-      if(!this.isHistory&&action != '' && this.status == 3 && !isActionUsed && this.me()?.alive && this.playersData[uo].alive){
+      if(!this.isHistory&&action != '' && this.liveParticipant() && !isActionUsed && this.playersData[uo].alive){
         const actionImg = document.createElement('img');
         getTexture(`roles/${action}.png`).then(e => actionImg.src = e);
         actionImg.width = isMobile() ? 58 : 50;
@@ -3239,8 +3275,10 @@ export default class Room extends Screen {
         actionImg.style.animationDelay = '.3s';
         actionImg.onmousedown = e => e.preventDefault();
         actionImg.oncontextmenu = contextMenuCallback
+        const actor = this.viewerPlayerId(), phase = this.gameDayTime;
         actionImg.onclick = roleImg.onclick = () => {
-          if (this.roomRecoveryApplying || !this.tableReady()) return;
+          if (!this.canAct() || actor !== this.viewerPlayerId() || phase !== this.gameDayTime ||
+              !this.playersData[uo]?.alive || revision !== this.cardRevision) return;
           App.server.send(PacketDataKeys.ROLE_ACTION, {
             [PacketDataKeys.PLAYER_OBJECT_ID]: uo,
             [PacketDataKeys.ROOM_OBJECT_ID]: this.roomObjectId,
@@ -3253,6 +3291,8 @@ export default class Room extends Screen {
         if(this.tableReady() && !this.roomRecoveryApplying && this.playersData[uo].autoClick && !this.playersData[uo].didAutoClick) {
           this.playersData[uo].didAutoClick = true;
           actionImg.click();
+          // The click may have rebuilt the list. Do not append cards from the old pass.
+          if (revision !== this.cardRevision) return;
         }
       } else {
         keepChatInputFocus(roleImg, this.input);
@@ -3529,8 +3569,8 @@ export default class Room extends Screen {
           {
             backgroundPadding: '2px 6px',
             animationPadding: isMobile() ? '2px 12px' : '3px 14px',
-            animationMinHeight: isMobile() ? '22px' : '24px',
-            animationMinWidth: '100px',
+            animationMinHeight: isMobile() ? '24px' : '26px',
+            animationMinWidth: 'min(125px, 100%)',
             borderRadius: '6px'
           }
         );
@@ -4505,7 +4545,7 @@ export default class Room extends Screen {
     const myRole =
       this.me()?.role;
 
-    if(typeof myRole !== 'number') {
+    if (typeof myRole !== 'number' || !Number.isInteger(myRole) || myRole < 1 || myRole > 11 || this.confirmedViewer !== this.viewerPlayerId()) {
       return;
     }
 
@@ -4829,8 +4869,8 @@ export default class Room extends Screen {
         {
           backgroundPadding: '2px 6px',
             animationPadding: isMobile() ? '2px 12px' : '3px 14px',
-            animationMinHeight: isMobile() ? '22px' : '24px',
-            animationMinWidth: 'min(100px, 100%)',
+            animationMinHeight: isMobile() ? '24px' : '26px',
+            animationMinWidth: 'min(125px, 100%)',
             borderRadius: '6px'
         }
       );
@@ -4855,7 +4895,7 @@ export default class Room extends Screen {
             : vipVariant;
         vip.style.flexShrink = '0';
         nameRow.appendChild(vip);
-        if(nickWrap.style.minWidth)nickWrap.style.minWidth='max(0px, min(100px, calc(100% - 24px)))';
+        if(nickWrap.style.minWidth)nickWrap.style.minWidth='max(0px, min(125px, calc(100% - 32px)))';
       }
 
       keepChatInputFocus(nameRow, this.input);

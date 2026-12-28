@@ -5,37 +5,8 @@ import ProfileInfo from "../dialog/ProfileInfo";
 import PacketDataKeys from "../../../core/src/PacketDataKeys";
 import Screen from "./Screen";
 import lottie from "lottie-web";
-import arrows0 from "../assets/username_animations/arrows_0.json";
-import arrows1 from "../assets/username_animations/arrows_1.json";
-import arrows2 from "../assets/username_animations/arrows_2.json";
-import arrows3 from "../assets/username_animations/arrows_3.json";
+import { getUsernameAnimationAsset, usernameLottieInput, USERNAME_ANIMATION_ASPECT } from "../utils/Decorations";
 
-import gradient0 from "../assets/username_animations/gradient_0.json";
-import gradient1 from "../assets/username_animations/gradient_1.json";
-import gradient2 from "../assets/username_animations/gradient_2.json";
-
-import rings0 from "../assets/username_animations/rings_0.json";
-import starsPopStyle0 from "../assets/username_animations/stars_pop_style_0.json";
-import dots0 from "../assets/username_animations/dots_0.json";
-import dots1 from "../assets/username_animations/dots_1.json";
-import skyBirds0 from "../assets/username_animations/sky_birds_0.json";
-
-const usernameAnimations: Record<string, any> = {
-    'arrows_0.json': arrows0,
-    'arrows_1.json': arrows1,
-    'arrows_2.json': arrows2,
-    'arrows_3.json': arrows3,
-
-    'gradient_0.json': gradient0,
-    'gradient_1.json': gradient1,
-    'gradient_2.json': gradient2,
-
-    'rings_0.json': rings0,
-    'stars_pop_style_0.json': starsPopStyle0,
-    'dots_0.json': dots0,
-    'dots_1.json': dots1,
-    'sky_birds_0.json': skyBirds0
-};
 
 export default class Ratings extends Screen {
   private ratingCleanup?:()=>void;
@@ -492,6 +463,8 @@ if(node.ty === 1 && typeof node.sc === 'string') {
 */
 
 const avatarDecorations = user.dcrs ?? {};
+const ratingVip = String(user.v ?? "").trim();
+const hasRatingVip = !!ratingVip && !["0","null","undefined"].includes(ratingVip);
 const photoBorder = avatarDecorations['8'];
 
 if(photoBorder?.['1']) {
@@ -637,7 +610,7 @@ if(usernameShadow?.['1']) {
     androidColorToCss(usernameShadow['1']);
 
   playerName.style.textShadow =
-    `0 1px 4px ${shadowColor}`;
+    `0 0 3px ${shadowColor}, 0 0 7px ${shadowColor}`;
 }
 
           const playerNameWrap = document.createElement('div');
@@ -664,7 +637,7 @@ if(usernameBackground?.['1']) {
 }
           const usernameAnimation = user.dcrs?.['0'];
 
-if(usernameAnimation?.['2'] && usernameAnimations[usernameAnimation['2']]) {
+if(usernameAnimation?.['2'] && getUsernameAnimationAsset(usernameAnimation['2'])) {
 
    
     /*
@@ -686,6 +659,8 @@ if(usernameAnimation?.['2'] && usernameAnimations[usernameAnimation['2']]) {
    
     playerNameWrap.style.padding = '2px 16px';
     playerNameWrap.style.minHeight = '32px';
+    playerNameRow.style.width = '100%';
+    playerNameWrap.style.minWidth = hasRatingVip ? 'min(100px, max(0px, calc(100% - 24px)))' : 'min(100px, 100%)';
     if(!usernameBackground?.['1']) playerNameWrap.style.borderRadius = '10px';
 
     const animationLayer = document.createElement('div');
@@ -713,7 +688,7 @@ if(usernameAnimation?.['2'] && usernameAnimations[usernameAnimation['2']]) {
 
     
     const animationData =
-    usernameAnimations[usernameAnimation?.['2']];
+    getUsernameAnimationAsset(usernameAnimation?.['2']);
 
 const animation = lottie.loadAnimation({
     container: animationLayer,
@@ -722,10 +697,10 @@ const animation = lottie.loadAnimation({
     autoplay: true,
 
     rendererSettings: {
-        preserveAspectRatio: 'none'
+        preserveAspectRatio: USERNAME_ANIMATION_ASPECT
     },
 
-    animationData: JSON.parse(JSON.stringify(animationData))
+    ...usernameLottieInput(animationData)
 });
 
     animations.set(playerRow, animation);
@@ -826,9 +801,9 @@ if(animationColor) {
 
 } 
 
-const vipVariant = user.v;
+const vipVariant = ratingVip;
 
-if(vipVariant) {
+if(hasRatingVip) {
   const vip = document.createElement('span');
 
   vip.textContent =
@@ -908,7 +883,7 @@ if(vipVariant) {
         const indexOf = new WeakMap<HTMLElement,number>();
         const slotClass = (index:number) => {
           const animation = users[index].dcrs?.['0']?.['2'];
-          return animation && usernameAnimations[animation] ? 'brt-slot brt-animated' : 'brt-slot';
+          return animation && getUsernameAnimationAsset(animation) ? 'brt-slot brt-animated' : 'brt-slot';
         };
         const release = (row:HTMLElement, index:number) => {
           if(!row.firstChild || row === document.activeElement) return;

@@ -1,101 +1,173 @@
 import App from "../App";
 import Screen from "./Screen";
-import { wrap } from "../../../core/src/utils/TypeScript";
-import fs from "../../../core/src/fs/fs";
-import { getAvatarImg, getDefaultAvatar, getImage, getRoleImg, getTexture } from "../utils/Resources";
-import { createElement } from "../../../core/src/utils/DOM";
+import { getAvatarImg, getDefaultAvatar, getRoleImg } from "../utils/Resources";
 import Dashboard from "./Dashboard";
 import PacketDataKeys from "../../../core/src/PacketDataKeys";
 import MessageBox from "../dialog/MessageBox";
 import ProfileInfo from "../dialog/ProfileInfo";
 import { Role, RuRoles } from "../enums";
 import Room from "./Room";
-import format from "../../../core/src/utils/format";
 import { applyPhotoBorder, renderUsernameDecorations } from "../utils/Decorations";
-
+type Phase = 'loading'|'idle'|'search'|'offer'|'sent'|'accepted'|'roles'|'return'|'enter'|'offline';
 export default class Matchmaking extends Screen {
-  online = 0;
-
-  el!: HTMLDivElement
+  private phase: Phase = 'loading';
+  private queue?: number;
+  private found?: number;
+  private accepted?: number;
+  private size = 12;
+  private until?: number;
+  private inRoom = false;
+  private resumeSent = false;
+  private cancelled = false;
+  private notice = '';
+  private closeBinding: {remove():void};
+  private lastAction = -Infinity;
+  private roleInputs = new Map<number,HTMLInputElement>();
+  private roleNumbers = new Map<number,HTMLElement>();
+  private ui = (key:string) => this.element.querySelector<HTMLElement>('[data-mm="'+key+'"]')!;
+  private action = () => this.ui('action') as HTMLButtonElement;
 
   constructor(){
-    super('Matchmaking');
-
+    super('Matchmaking', true);
     App.title = 'Соревновательный';
-
-    this.element.style.height = '100%';
-    this.element.style.maxHeight = '100%';
-    this.element.style.display = 'flex';
-    this.element.style.flexDirection = 'column';
-    this.element.style.overflow = 'hidden';
-    this.element.style.boxSizing = 'border-box';
-
-    
-
-    const header = document.createElement('div');
-    header.className = 'header';
-    this.element.appendChild(header);
-    const back = document.createElement('button');
-    back.className = 'back';
-    back.onclick = () => this.emit('back');
-    header.appendChild(back);
-    const backImg = document.createElement('img');
-    backImg.width = 24;
-    getTexture(`ui/Jb.png`).then(e => backImg.src = e);
-    back.appendChild(backImg);
-    const titleElem = document.createElement('label');
-    titleElem.textContent = 'Соревновательный';
-    header.appendChild(titleElem);
-
-    this.on('back', () => {
-      App.screen = new Dashboard();
-    });
-
+    this.element.id = 'bmm';
+    // Counteract only the small mobile default so targets remain finger-sized.
+    const zoom = Number(App.element.style.zoom);
+    if (zoom === 0.6) this.element.style.zoom = String(1 / zoom);
+    this.element.innerHTML = `
+    <style>
+    #bmm{--ink:#302827;--muted:#685d59;--paper:#eee7df;--wine:var(--bafia-header-base,#922435);display:flex;flex-direction:column;overflow:hidden;color:var(--ink);font:14px Arial,sans-serif}
+    #bmm *{box-sizing:border-box}
+    #bmm [hidden]{display:none!important}
+    #bmm .header{display:grid;grid-template-columns:34px 1fr 34px;align-items:center;flex:none;height:43px;padding:0 7px;background:var(--bafia-header-gradient,linear-gradient(115deg,#a42c39,#6c1728));box-shadow:0 2px 8px #27101533;color:#fff7f2;text-align:center;font-size:15px;font-weight:700}
+    #bmm button{cursor:pointer;touch-action:manipulation;min-height:39px;transition:none;padding:5px 8px;border-radius:8px;font-size:14px;font-weight:bold}
+    #bmm button:active{transform:none}
+    #bmm .header button{background:#ffffff10;color:inherit;border:1px solid #ffffff36;display:grid;place-items:center;min-height:31px;height:31px;padding:0}
+    #bmm .header button svg{width:18px;height:18px}
+    #bmm main{width:min(100%,480px);padding:10px;display:flex;flex:1;min-height:0;margin:auto;flex-direction:column;gap:9px;overflow:auto;padding-bottom:max(10px,env(safe-area-inset-bottom))}
+    #bmm section,#bmm details{flex:none;background:var(--paper);border:1px solid #ffffff75;border-radius:11px;padding:10px;box-shadow:0 3px 10px #21151a21}
+    #bmm .summary{display:grid;grid-template-columns:1fr 1fr;text-align:center;padding:9px 0}
+    #bmm .summary div+div{border-left:1px solid #cbbeb4}
+    #bmm small{display:block;color:var(--muted);font-size:11px;font-weight:600}
+    #bmm .summary b{display:block;margin-top:3px;font-size:19px;font-variant-numeric:tabular-nums}
+    #bmm h2{margin:0;font-size:15px;line-height:1.25}
+    #bmm .podium{padding:10px}
+    #bmm .podium summary{cursor:pointer;font-weight:bold;font-size:15px}
+    #bmm .podium[open] summary{margin-bottom:7px}
+    #bmm [data-mm=list]>div{background:#e0d6cc!important;min-height:37px!important;padding:3px 7px!important;grid-template-columns:31px minmax(0,1fr) auto!important}
+    #bmm [data-mm=list]>div:last-child{margin-bottom:0!important}
+    #bmm [data-mm=list]>div>div:last-child{font-size:12px!important}
+    #bmm [data-mm=list] img{max-width:31px;max-height:31px}
+    #bmm .panel{margin-top:auto;padding:12px}
+    #bmm .headline,#bmm .counts{display:flex;align-items:center;justify-content:space-between;gap:6px}
+    #bmm .headline h2{font-size:17px;letter-spacing:-.2px}
+    #bmm time{font:bold 18px/1.2 Arial;font-variant-numeric:tabular-nums;background:#fff7ee;color:var(--wine);border-radius:7px;padding:4px 7px}
+    #bmm .counts{margin-top:10px;font-size:13px;color:var(--muted)}
+    #bmm .counts b{font-size:15px;color:var(--ink)}
+    #bmm .track{display:flex;gap:3px;margin-top:6px}
+    #bmm .track i{flex:1;height:6px;border-radius:3px;background:#d3c6bb}
+    #bmm .track i.on{background:var(--bafia-button-border,#b13442)}
+    #bmm p{margin:8px 0 0;font-size:12px;line-height:1.4;color:var(--muted)}
+    #bmm .panel button{width:100%;display:block;border:1px solid #b6a59b;background:#e2d7cd;color:var(--ink);margin-top:9px;min-height:42px}
+    #bmm button.bfa-primary{background:var(--bafia-button-gradient,linear-gradient(115deg,#c93644,#9d2031));border-color:var(--bafia-button-border,#8f2331);color:white;font-size:15px;min-height:44px}
+    #bmm .panel button:disabled{cursor:default;opacity:.7}
+    #bmm .panel button[data-mm=leave]{min-height:35px;margin-top:4px;border:0;background:transparent;color:var(--muted)}
+    #bmm [data-mm=roles] label{display:flex;gap:7px;align-items:center;min-height:37px;border-bottom:1px solid #38271c19;font-size:13px}
+    #bmm [data-mm=roles] input{width:18px;height:18px;accent-color:var(--wine)}
+    #bmm [data-mm=roles] b{margin-left:auto;white-space:nowrap}
+    #bmm [data-mm=roles] img{width:19px;height:27px;object-fit:contain}
+    #bmm[data-role=true] .panel{margin-top:0}
+    #bmm[data-role=true] .summary,#bmm[data-role=true] .podium{display:none}
+    @media(max-height:720px){#bmm .podium{padding:8px 10px}#bmm main{gap:8px;padding:8px}#bmm .panel{padding:10px}}
+    @media(max-height:465px){#bmm .summary{display:none}#bmm .header{height:38px}#bmm .panel{margin-top:0}}
+    @media(max-width:355px){#bmm .headline h2{font-size:15px}#bmm .header{font-size:14px}#bmm time{font-size:17px}#bmm main{padding:8px}}
+    </style>
+    <div class="header"><button aria-label="Назад" data-mm="back"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button><span>Соревновательный</span></div>
+    <main>
+      <section class="summary"><div><small>Ваш рейтинг</small><b data-mm="score">—</b></div><div><small>В очереди на 12</small><b data-mm="queue">—</b></div></section>
+      <details class="podium"><summary>Лидеры дня</summary><div data-mm="list">Загрузка…</div></details>
+      <section class="panel">
+        <div class="headline"><h2 data-mm="title" role="status">Проверяем статус</h2><time data-mm="time" hidden></time></div>
+        <div data-mm="progress" hidden><div class="counts"><span data-mm="label"></span><b data-mm="count"></b></div><div class="track" data-mm="track"></div></div>
+        <div data-mm="roles" hidden></div>
+        <p data-mm="note" hidden></p>
+        <button data-mm="action" hidden></button>
+        <button data-mm="leave" hidden>Выйти из поиска</button>
+      </section>
+    </main>`;
+    this.element.querySelector('details')!.open=App.element.getBoundingClientRect().height>720;
+    this.ui('back').onclick=()=>this.emit('back');
+    this.on('back',()=>{ if (App.screen===this) App.screen=new Dashboard(); });
+    this.on('message', d=>this.receive(d));
+    this.closeBinding=App.server.on('close',()=>this.disconnect());
+    document.addEventListener('visibilitychange',this.tickClock);
+    window.addEventListener('pageshow',this.tickClock);
+    this.ui('leave').onclick=()=>{ if(this.phase==='offer' && this.live()) this.cancel(); };
     this.init();
   }
 
-  reconnect() {
-    if (this.lifecycleClosed || this.loadSocket === App.server.webSocket) return;
-    this.removeInterval("selection");
-    this.removeInterval("search");
-    this.removeByKey("search");
-    this.networkError("Соединение прервалось. Проверьте состояние подбора.", () => {
-      this.el?.remove();
-      void this.init();
-    });
+  private live(){
+    return this.currentLoad(App.server.webSocket) && App.server.canSend();
   }
-  async init(){
-    if (!this.beginLoad()) return;
-    const socket = App.server.webSocket;
-    App.server.send("mmgsk", {
-      [PacketDataKeys.USER_OBJECT_ID]: App.user.objectId,
-      [PacketDataKeys.TOKEN]: App.user.token
-    });
 
-    App.server.send('mmguiabk', { mmbpa: 12 });
-    void this.readPacket("mmuiabk").then(e => {
-      if (e && this.currentLoad(socket)) this.online = e.mmuiabk;
+  private disconnect(){
+    if(this.lifecycleClosed) return;
+    if(this.phase==='sent'||this.phase==='accepted') this.resumeSent=true;
+    this.stopClock();
+    this.removeTimeout('status');
+    this.phase='offline';
+    this.render();
+  }
+
+  reconnect(){
+    if(!this.lifecycleClosed && this.loadSocket!==App.server.webSocket) {
+      this.disconnect();
+      if(App.server.canSend()) this.init();
+    }
+  }
+
+  destroy(){
+    if(this.lifecycleClosed) return;
+    if(this.live() && (this.phase==='search'||this.phase==='offer')) App.server.send('mmruk',{});
+    this.closeBinding.remove();
+    document.removeEventListener('visibilitychange',this.tickClock);
+    window.removeEventListener('pageshow',this.tickClock);
+    super.destroy();
+  }
+
+  private init(){
+    if(!this.beginLoad()) return;
+    const socket=App.server.webSocket;
+    this.phase='loading';
+    this.notice='';
+    this.queue=undefined;
+    this.render();
+    // Keep the shared server's ownership check for outstanding room replies.
+    const reply=this.readPacket(['mmms','mmrr','mmag','mmsr','mmis','mmib','mmss','mmunag','mmneue','nelfmm']);
+    void reply.then(()=>{
+      if(this.currentLoad(socket) && this.phase==='loading') this.unanswered();
     });
-    const data = await this.readPacket(["mmms", 'mmrr', 'mmag']);
-    if (!data || !this.currentLoad(socket)) {
-      if (!this.lifecycleClosed) this.networkError("Подбор игры не ответил.");
-      return;
+    if(!App.server.send('mmgsk',{[PacketDataKeys.USER_OBJECT_ID]:App.user.objectId,[PacketDataKeys.TOKEN]:App.user.token})){
+      this.disconnect();return;
     }
-    
-    if(data.ty == 'mmrr') {
-      App.screen = new Room(data.rr.o, {
-        isMM: true,
-        sendRoomEnter: false,
-        dontWaitForAnswer: true,
-        selectedRoles: data.rr.sr
-      });
-      return;
-    }
-    if(data.ty == 'mmsr') {
-      this.selectRole(data.mmlt, data.mmcusr);
-      return;
-    }
-    this.search(data);
+    App.server.send('mmguiabk',{mmbpa:12});
+  }
+
+  private watchStatus(){
+    this.setTimeout('status',()=>this.unanswered(),10000);
+  }
+  private unanswered(){
+    if(!this.live()) return;
+    this.removeTimeout('status');
+    this.notice='Нет ответа. Обновите статус подбора.';
+    this.render();
+  }
+  private refresh(){
+    if(this.phase==='sent'||this.phase==='accepted') this.resumeSent=true;
+    this.stopClock();
+    this.notice='';
+    this.loadSocket=undefined;
+    this.init();
   }
 
   private androidColorToCss(color?: string) {
@@ -142,6 +214,7 @@ export default class Matchmaking extends Screen {
       const du =
         db?.[PacketDataKeys.DASHBOARD_USER];
 
+      if(!du || !Number.isFinite(du[PacketDataKeys.MATCH_MAKING_SCORE])) return;
       if(du)
         App.user.update(du);
 
@@ -150,7 +223,7 @@ export default class Matchmaking extends Screen {
           du?.[PacketDataKeys.MATCH_MAKING_SCORE]
         ) || 0}`;
     } catch {
-      scoreValue.textContent = '0';
+      scoreValue.textContent = '—';
     }
   }
 
@@ -168,7 +241,7 @@ export default class Matchmaking extends Screen {
     loading.style.padding = '14px';
     loading.style.textAlign = 'center';
     loading.style.color = '#222';
-    loading.style.fontSize = '17px';
+    loading.style.fontSize = '13px';
 
     pedestalList.appendChild(loading);
 
@@ -224,14 +297,14 @@ export default class Matchmaking extends Screen {
             document.createElement('div');
 
           row.style.width = '100%';
-          row.style.minHeight = '58px';
+          row.style.minHeight = '37px';
           row.style.display = 'grid';
           row.style.gridTemplateColumns =
-            '52px minmax(0, 1fr) auto';
+            '31px minmax(0, 1fr) auto';
           row.style.alignItems = 'center';
-          row.style.gap = '8px';
-          row.style.padding = '5px 11px';
-          row.style.marginBottom = '6px';
+          row.style.gap = '6px';
+          row.style.padding = '3px 7px';
+          row.style.marginBottom = '4px';
           row.style.boxSizing = 'border-box';
           row.style.borderRadius = '9px';
           row.style.background =
@@ -278,16 +351,16 @@ export default class Matchmaking extends Screen {
             document.createElement('div');
 
           avatarWrap.style.position = 'relative';
-          avatarWrap.style.width = '48px';
-          avatarWrap.style.height = '48px';
+          avatarWrap.style.width = '31px';
+          avatarWrap.style.height = '31px';
 
           row.appendChild(avatarWrap);
 
           const avatar =
             document.createElement('img');
 
-          avatar.style.width = '48px';
-          avatar.style.height = '48px';
+          avatar.style.width = '31px';
+          avatar.style.height = '31px';
           avatar.style.objectFit = 'cover';
           avatar.style.borderRadius = '50%';
           avatar.style.background = '#777';
@@ -350,8 +423,8 @@ export default class Matchmaking extends Screen {
           online.style.position = 'absolute';
           online.style.left = '-2px';
           online.style.top = '-2px';
-          online.style.width = '12px';
-          online.style.height = '12px';
+          online.style.width = '9px';
+          online.style.height = '9px';
           online.style.border = '2px solid white';
           online.style.borderRadius = '50%';
 
@@ -397,7 +470,7 @@ export default class Matchmaking extends Screen {
               ''
             );
 
-          name.style.fontSize = '19px';
+          name.style.fontSize = '14px';
           name.style.fontWeight = 'bold';
           name.style.whiteSpace = 'nowrap';
           name.style.overflow = 'hidden';
@@ -416,10 +489,10 @@ export default class Matchmaking extends Screen {
                   '2px 7px',
 
                 animationPadding:
-                  '2px 12px',
+                  '2px 9px',
 
                 animationMinHeight:
-                  '30px',
+                  '23px',
 
                 borderRadius:
                   '8px'
@@ -449,7 +522,7 @@ export default class Matchmaking extends Screen {
                 ? '👑'
                 : vipVariant;
 
-            vip.style.fontSize = '20px';
+            vip.style.fontSize = '15px';
             vip.style.flexShrink = '0';
 
             nameRow.appendChild(vip);
@@ -465,7 +538,7 @@ export default class Matchmaking extends Screen {
               ] ?? 0
             }`;
 
-          value.style.fontSize = '21px';
+          value.style.fontSize = '14px';
           value.style.fontWeight = '600';
           value.style.whiteSpace = 'nowrap';
           value.style.paddingLeft = '6px';
@@ -490,471 +563,257 @@ export default class Matchmaking extends Screen {
     }
   }
 
-  async search(data: any){
-    this.removeInterval('selection');
-    this.removeInterval('search');
-    this.removeByKey('search');
+  private count(n:any, max=Number.MAX_SAFE_INTEGER){
+    return Number.isSafeInteger(n) && n>=0 && n<=max ? n as number : undefined;
+  }
+  private stopClock(){
+    this.removeInterval('match');
+    this.until=undefined;
+  }
+  private clock(seconds:any, same=false){
+    const n=this.count(seconds);
+    if(!same) this.stopClock();
+    if(n!==undefined) this.until=Math.min(this.until??Infinity, Date.now()+n*1000);
+    this.tickClock();
+  }
+  private left(){
+    return this.until===undefined ? undefined : Math.max(0,Math.ceil((this.until-Date.now())/1000));
+  }
+  private tickClock=()=>{
+    if(this.lifecycleClosed) return;
+    const left=this.left();
+    const clock=this.ui('time');
+    clock.hidden=left===undefined;
+    if(left===undefined) return;
+    clock.textContent=String(Math.floor(left/60)).padStart(2,'0')+':'+String(left%60).padStart(2,'0');
+    if(!left || document.hidden) this.removeInterval('match');
+    else if(!this.intervals.has('match')) this.setInterval('match',this.tickClock,250);
+    if(!left) this.render();
+  };
 
-    let isSearching = false;
-    let isAccepting = false;
-    let timer = 0;
-    let roomMM = false;
-
-    this.el = createElement('div', {
-      css: {
-        flex: '1 1 auto',
-        minHeight: '0',
-        display: 'flex',
-        flexDirection: 'column',
-        width: '100%',
-        padding: '18px 18px 22px',
-        boxSizing: 'border-box',
-        overflow: 'hidden'
-      },
-      appendTo: this.element
-    });
-
-    /* Текущие соревновательные очки */
-
-    const scoreRow =
-      document.createElement('div');
-
-    scoreRow.style.display = 'flex';
-    scoreRow.style.justifyContent = 'center';
-    scoreRow.style.flexShrink = '0';
-
-    this.el.appendChild(scoreRow);
-
-    const scoreCard =
-      document.createElement('div');
-
-    scoreCard.style.minWidth = '76px';
-    scoreCard.style.height = '52px';
-    scoreCard.style.padding = '0 12px';
-    scoreCard.style.display = 'flex';
-    scoreCard.style.alignItems = 'center';
-    scoreCard.style.justifyContent = 'center';
-    scoreCard.style.gap = '7px';
-    scoreCard.style.boxSizing = 'border-box';
-    scoreCard.style.background =
-      'rgba(211, 198, 190, 0.88)';
-    scoreCard.style.borderRadius = '11px';
-    scoreCard.style.color = '#111';
-    scoreCard.style.fontSize = '25px';
-    scoreCard.style.fontWeight = 'bold';
-
-    scoreRow.appendChild(scoreCard);
-
-    const scoreTrophy =
-      document.createElement('span');
-
-    scoreTrophy.textContent = '🏆';
-    scoreTrophy.style.fontSize = '27px';
-
-    scoreCard.appendChild(scoreTrophy);
-
-    const scoreValue =
-      document.createElement('span');
-
-    scoreValue.textContent = '0';
-
-    scoreCard.appendChild(scoreValue);
-
-    void this.loadOwnCompetitiveScore(
-      scoreValue
-    );
-
-    /*
-      The Android screen deliberately leaves a large calm
-      background area between the score and today's podium.
-    */
-    const visualSpacer =
-      document.createElement('div');
-
-    visualSpacer.style.flex =
-      '0 1 clamp(115px, 20vh, 205px)';
-
-    this.el.appendChild(visualSpacer);
-
-    const pedestal =
-      document.createElement('div');
-
-    pedestal.style.width = '100%';
-    pedestal.style.flexShrink = '0';
-
-    this.el.appendChild(pedestal);
-
-    const pedestalTitle =
-      document.createElement('div');
-
-    pedestalTitle.textContent =
-      'Сегодня на пьедестале';
-
-    pedestalTitle.style.textAlign = 'center';
-    pedestalTitle.style.fontSize = '25px';
-    pedestalTitle.style.fontWeight = 'bold';
-    pedestalTitle.style.color = '#111';
-    pedestalTitle.style.marginBottom = '8px';
-
-    pedestal.appendChild(pedestalTitle);
-
-    const pedestalList =
-      document.createElement('div');
-
-    pedestalList.style.width = '100%';
-
-    pedestal.appendChild(pedestalList);
-
-    void this.loadPedestal(
-      pedestalList
-    );
-
-    /*
-      Bottom controls. "Подробнее" intentionally omitted.
-    */
-    const bottom =
-      document.createElement('div');
-
-    bottom.style.marginTop = 'auto';
-    bottom.style.width = '100%';
-    bottom.style.flexShrink = '0';
-
-    this.el.appendChild(bottom);
-
-    const info = createElement('div', {
-      text: 'Сейчас играют: ' + this.online,
-      css: {
-        width: '100%',
-        minHeight: '55px',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        boxSizing: 'border-box',
-        padding: '8px 12px',
-        marginBottom: '10px',
-        borderRadius: '9px',
-        background: 'rgba(211, 198, 190, 0.88)',
-        color: '#111',
-        fontSize: '22px',
-        textAlign: 'center'
-      },
-      appendTo: bottom
-    });
-
-    const btn2 = createElement('button', {
-      text: 'Вернуться в игру',
-      appendTo: bottom,
-      hide: true
-    });
-
-    btn2.style.width = '100%';
-    btn2.style.minHeight = '52px';
-    btn2.style.marginBottom = '10px';
-    btn2.style.borderRadius = '8px';
-    btn2.style.fontSize = '20px';
-
-    const btn = createElement('button', {
-      text: 'Начать поиск',
-      appendTo: bottom
-    });
-
-    btn.style.width = '100%';
-    btn.style.minHeight = '58px';
-    btn.style.border = '1px solid #7c1c22';
-    btn.style.borderRadius = '9px';
-    btn.classList.add("bfa-primary");
-    btn.style.background = '#d93d47';
-    btn.style.color = 'white';
-    btn.style.fontSize = '22px';
-    btn.style.fontWeight = 'bold';
-
-    if(data.ty == 'mmag'){
-      timer = data.mmlt;
-      isAccepting = true;
-      btn.innerHTML = `Принять (${timer})`;
-      info.innerText = `Приняли: ${data.mmagua}`;
+  private render(){
+    const phase=this.phase;
+    const roles=phase==='roles';
+    const offer=['offer','sent','accepted'].includes(phase);
+    const searching=phase==='search';
+    const expired=this.left()===0;
+    const timed=offer||roles;
+    this.element.dataset.role=String(roles);
+    this.ui('queue').textContent=String(this.queue??'—');
+    this.ui('roles').hidden=!roles;
+    this.ui('time').hidden=!timed||this.until===undefined;
+    this.ui('progress').hidden=!searching&&!offer;
+    if(searching||offer){
+      const value=searching?this.found:this.accepted;
+      this.ui('label').textContent=searching?'Найдено игроков':'Приняли матч';
+      this.ui('count').textContent=(value??'—')+' / '+this.size;
+      const track=this.ui('track');
+      if(track.children.length!==this.size){
+        track.replaceChildren(...Array.from({length:this.size},()=>document.createElement('i')));
+      }
+      Array.from(track.children).forEach((el,i)=>el.classList.toggle('on',i<(value??0)));
     }
-
-    this.setInterval('search', () => {
-      if(!isAccepting) return;
-
-      try {
-        timer--;
-        btn.innerHTML =
-          `Принять (${timer})`;
-      } catch {}
-    }, 1000);
-
-    if(data.mmms) {
-      if(data.mmms.mmuir){
-        btn2.style.display = 'block';
-
-        btn2.onclick = () => {
-          App.server.send('mmrtr', {});
-        };
-
-        roomMM = true;
-      }
+    const title={
+      loading:'Проверяем статус',idle:this.inRoom?'Матч уже идёт':'Поиск матча',search:'Ищем игроков',
+      offer:'Матч найден',sent:'Ответ отправлен',accepted:'Вы приняли матч',roles:'Выбор ролей',
+      return:'Возвращаемся в матч',enter:'Входим в матч',offline:'Нет соединения'
+    }[phase];
+    this.ui('title').textContent=timed && expired?'Время вышло':title;
+    let note=this.notice;
+    let label='',primary=true;
+    if(phase==='idle'){
+      label=this.inRoom?'Вернуться в игру':'Начать поиск';
+      if(!note&&!this.inRoom) note='За столом 12 игроков.';
+    }else if(searching){
+      label='Отменить поиск';primary=false;
+    }else if(timed){
+      if(expired || this.until===undefined){
+        note=expired?'Ждём решения сервера.':'Сервер не передал время.';
+        label='Обновить статус';primary=false;
+      }else if(phase==='offer'){
+        label='Принять матч';
+      }else if(phase==='sent') note='Ждём подтверждения сервера.';
+      else if(phase==='accepted') note=this.accepted===this.size?'Ждём начала матча.':'Ждём остальных игроков.';
+      if(roles) for(const input of this.roleInputs.values())input.disabled=!this.left();
+    }else if(phase==='offline'){
+      note='После подключения проверим статус матча.';
+      if(this.live())label='Обновить статус';
     }
-
-    btn.onclick = async() => {
-      if(isAccepting) {
-        App.server.send('mmag', {});
-        btn.disabled = true;
-        return;
+    else if(this.notice) label='Обновить статус';
+    this.ui('note').textContent=note;
+    this.ui('note').hidden=!note;
+    // Do not let a gesture begun on Cancel finish on Accept.
+    let button=this.action();
+    if(button.dataset.phase!==phase || button.textContent!==label){
+      const fresh=button.cloneNode(false) as HTMLButtonElement;
+      fresh.dataset.phase=phase;
+      button.replaceWith(fresh);
+      button=fresh;
+    }
+    button.hidden=!label;
+    button.disabled=!label;
+    button.classList.toggle('bfa-primary',primary);
+    button.textContent=label;
+    this.ui('leave').hidden=phase!=='offer'||expired;
+    button.onclick=()=>{
+      if(!this.live()||phase!==this.phase||button!==this.action()||button.hidden||document.hidden)return;
+      if(label==='Обновить статус'){this.refresh();return;}
+      if(phase==='offer'){
+        if(!this.left()){this.tickClock();return;}
+        if(!App.server.send('mmag',{})){this.disconnect();return;}
+        this.phase='sent';
+      }else if(searching){
+        if(performance.now()-this.lastAction<350)return;
+        this.cancel();return;
+      }else if(phase==='idle'){
+        if(performance.now()-this.lastAction<350)return;
+        this.lastAction=performance.now();
+        if(!App.server.send(this.inRoom?'mmrtr':'mmauk',this.inRoom?{}:{mmbpa:12})){
+          this.disconnect();return;
+        }
+        this.phase=this.inRoom?'return':'search';
+        if(this.inRoom)this.watchStatus();
+        this.cancelled=false;
+        this.notice='';
+        this.found=undefined;
+        this.size=12;
       }
-
-      if(isSearching) {
-        App.server.send('mmruk', {});
-
-        App.server.send(
-          'mmguiabk',
-          { mmbpa: 12 }
-        );
-
-        btn.innerHTML =
-          'Начать поиск';
-
-        info.innerText =
-          'Сейчас играют: ' +
-          this.online;
-
-        if(roomMM)
-          btn2.style.display = 'block';
-      } else {
-        App.server.send(
-          'mmauk',
-          { mmbpa: 12 }
-        );
-
-        btn.innerHTML =
-          'Отменить поиск';
-
-        info.innerText =
-          'В поиске..';
-
-        btn2.style.display = 'none';
-      }
-
-      isSearching = !isSearching;
+      this.render();
     };
-
-    this.on('message', d => {
-      if (!this.currentLoad(App.server.webSocket)) return;
-      if(
-        d[PacketDataKeys.TYPE] ==
-        'mmfun'
-      ){
-        info.innerText =
-          'Найдено игроков (' +
-          d.mmfun +
-          '/12)';
-      } else if(
-        d[PacketDataKeys.TYPE] ==
-        'mmuiabk'
-      ) {
-        this.online =
-          d.mmuiabk;
-
-        if(!isSearching)
-          info.innerText =
-            'Сейчас играют: ' +
-            this.online;
-      } else if(
-        d[PacketDataKeys.TYPE] ==
-        'mmag'
-      ){
-        isAccepting = true;
-        btn.innerHTML = 'Принять';
-        info.innerText = 'Приняли: 0';
-      } else if(
-        d[PacketDataKeys.TYPE] ==
-        'mmagu'
-      ){
-        info.innerText =
-          'Приняли: ' +
-          d.mmagua;
-      } else if(
-        d[PacketDataKeys.TYPE] ==
-        'mmsr'
-      ) {
-        this.selectRole(
-          d.mmlt,
-          d.mmcusr
-        );
-      } else if(
-        d[PacketDataKeys.TYPE] ==
-        'mmib'
-      ) {
-        const type = d.mmbt;
-        const timeout = d.mmbut;
-
-        const reason =
-          type == 1
-            ? `Вы не присоединились к предыдущей игре`
-            : `тип причины: ${type}`;
-
-        isSearching = false;
-        btn.innerHTML =
-          'Начать поиск';
-
-        info.innerText =
-          'Сейчас играют: ' +
-          this.online;
-
-        MessageBox(
-          `Поиск игр временно заблокирован.\n\n${reason}\n\nОставшееся время блокировки:\n${format(timeout, 'genitive')}`,
-          { height: 250 }
-        );
-      } else if(
-        d[PacketDataKeys.TYPE] ==
-        'mmrr'
-      ) {
-        const room = {
-          objectId:
-            d[PacketDataKeys.OBJECT_ID]
-        };
-
-        App.server.send('mmruk', {});
-
-        App.screen =
-          new Room(
-            room.objectId,
-            {
-              isMM: true,
-              sendRoomEnter: false,
-              dontWaitForAnswer: true
-            }
-          );
-      }
-    }).key('search');
   }
 
-  async selectRole(timer = 30, roles: Role[] = []) {
-    const self = this;
-    this.removeInterval('search');
-    this.removeInterval('selection');
-    this.removeByKey('search');
+  private idle(note=''){
+    this.stopClock();
+    this.removeTimeout('status');
+    this.phase='idle';
+    this.resumeSent=false;
+    this.notice=note;
+    this.accepted=this.found=undefined;
+    this.render();
+  }
+  private cancel(){
+    if(!App.server.send('mmruk',{})){this.disconnect();return;}
+    this.cancelled=true;
+    this.lastAction=performance.now();
+    this.idle('Вы вышли из поиска.');
+    App.server.send('mmguiabk',{mmbpa:12});
+  }
 
-    try {this.el.remove();
-    }catch{}
-    this.el = createElement('div', {
-      css: {
-        display: 'flex',
-        flexDirection: 'column',
-        padding: '20px'
-      },
-      appendTo: this.element
-    });
-    const info = createElement('div', {
-      text: '' + timer,
-      css: {
-        margin: '5px'
-      },
-      appendTo: this.el
-    })
-
-    const eroles: Record<string, {
-      element: HTMLDivElement,
-      right: HTMLSpanElement
-      many: number
-    }> = {}
-    function addRole(role: Role){
-      const e = createElement('div', {
-        css: {
-          display: 'flex',
-          alignItems: 'center',
-          width: '100%',
-          padding: '5px',
-          margin: '3px',
-          borderRadius: '5px',
-          background: 'linear-gradient(90deg, transparent, #81be81)',
-        },
-        appendTo: self.el
-      });
-      const img = createElement('img', {
-        width: 30,
-        appendTo: e
-      });
-      const inp = createElement('input', {
-        type: 'checkbox',
-        css: {
-          zoom: 2
-        },
-        checked: true,
-        appendTo: e
-      });
-      const span = createElement('span', {
-        text: RuRoles[role - 1],
-        css: {
-          marginLeft: '5px'
-        },
-        appendTo: e
-      });
-      const right = createElement('span', {
-        text: '12 / 12',
-        css: {
-          marginLeft: '5px',
-          marginRight: '0 auto'
-        },
-        appendTo: e
-      });
-      inp.onchange = () => {
-        if(inp.checked) {
-          App.server.send('mmsr', { r: role });
-        } else {
-          App.server.send('mmusr', { r: role });
-        }
+  private receive(d:any){
+    if(!this.live() || this.phase==='enter'||this.phase==='offline'||!d)return;
+    const initial=this.phase==='loading';
+    const offering=['offer','sent','accepted'].includes(this.phase);
+    if(d.ty==='mmuiabk'){
+      if(this.count(d.mmuiabk)!==undefined){
+        this.queue=d.mmuiabk;
+        this.ui('queue').textContent=String(this.queue);
       }
-      getRoleImg(role).then(e => img.src = e);
-      eroles[role + ''] = { element: e, right, many: 12 };
+      return;
     }
-    // for(let i of roles) addRole(i);
-    addRole(Role.TERRORIST);
-    addRole(Role.BARMAN);
-    addRole(Role.INFORMER);
-    addRole(Role.DOCTOR);
-    addRole(Role.LOVER);
-    addRole(Role.JOURNALIST);
-    addRole(Role.BODYGUARD);
-    addRole(Role.SPY);
-
-    this.setInterval('selection', () => {
-      try {
-        timer--;
-        info.innerHTML = '' + timer;
-      }catch{}
-    }, 1000);
-
-    this.on('message', d => {
-      if (!this.currentLoad(App.server.webSocket)) return;
-      if(d[PacketDataKeys.TYPE] == 'mmrc'){
-        for(let r in d.mmrc) {
-          const i = d.mmrc[r];
-          const e = eroles[r];
-          if(e) {
-            e.many = i;
-            if(e.many > 5) {
-              e.element.style.background = 'linear-gradient(90deg, transparent, #81be81)';
-            } else {
-              e.element.style.background = 'linear-gradient(90deg, transparent, #c05656)';
-            }
-
-            e.right.innerHTML = `${i} / 12`;
-          }
+    if(d.ty==='mmrr'){
+      if(!initial && !['return','roles','sent','accepted'].includes(this.phase)) return;
+      const id=d.rr?.o??d.o;
+      if(typeof id!=='string'||!id.trim()||(d.rr?.o && d.o && d.o!==d.rr.o))return;
+      this.phase='enter';
+      this.stopClock();
+      this.removeTimeout('status');
+      // Let awaitPacket finish before Screen.destroy aborts pending requests.
+      queueMicrotask(()=>{
+        if(!this.live() || this.phase!=='enter')return;
+        if(!initial)App.server.send('mmruk',{});
+        App.screen=new Room(id,{isMM:true,sendRoomEnter:false,dontWaitForAnswer:true,
+          selectedRoles:Array.isArray(d.rr?.sr)?d.rr.sr:undefined});
+      });
+      return;
+    }
+    if(initial && ['mmms','mmag','mmsr','mmis','mmib','mmss','mmunag','mmneue','nelfmm'].includes(d.ty)){
+      this.removeTimeout('status');
+      this.notice='';
+      void this.loadOwnCompetitiveScore(this.ui('score'));
+      void this.loadPedestal(this.ui('list'));
+    }
+    switch(d.ty){
+      case 'mmms':
+        if(!initial && this.phase!=='idle')return;
+        this.inRoom=!!d.mmms?.mmuir;
+        this.idle();return;
+      case 'mmis':
+        if(!initial && (this.phase!=='idle'||this.cancelled||this.inRoom))return;
+        this.inRoom=false;this.notice='';this.resumeSent=false;
+        this.phase='search';this.size=12;this.found=undefined;break;
+      case 'mmfun':
+        if(this.phase!=='search'||this.count(d.mmfun,this.size)===undefined)return;
+        this.found=d.mmfun;break;
+      case 'mmag':
+        if(!initial && this.phase!=='search'&&!offering)return;
+        if(!offering){
+          this.inRoom=false;
+          this.size=this.count(d.mmbpa,100)||12;
+          this.accepted=undefined;
+          this.phase=this.resumeSent?'sent':'offer';
+          this.resumeSent=false;
         }
-      } else if(d[PacketDataKeys.TYPE] == 'mmrr') {
-        const room = {
-          objectId: d[PacketDataKeys.OBJECT_ID]
+        if(d.mmcuag===true)this.phase='accepted';
+        if(this.count(d.mmagua,this.size)!==undefined && (!offering || this.accepted===undefined))
+          this.accepted=d.mmagua;
+        this.clock(d.mmlt,offering);break;
+      case 'mmagu':
+        if(!offering||this.count(d.mmagua,this.size)===undefined)return;
+        this.accepted=d.mmagua;break;
+      case 'mmcuag':
+        if(this.phase!=='sent' || (d.mmcuag!==undefined && d.mmcuag!==true))return;
+        this.phase='accepted';break;
+      case 'mmsr':{
+        if(!initial && !['roles','sent','accepted'].includes(this.phase))return;
+        const same=this.phase==='roles';
+        this.phase='roles';this.inRoom=false;
+        if(!same){
+          this.size=this.count(d.mmbpa,100)||this.size;
+          this.buildRoles();
         }
-
-        App.server.send('mmruk', {});
-        App.screen = new Room(room.objectId, {
-          isMM: true,
-          sendRoomEnter: false,
-          dontWaitForAnswer: true
-        });
+        this.updateRoles(d);
+        this.clock(d.mmlt,same);break;
       }
-    }).key("search");
+      case 'mmrc':case 'mmcusr':
+        if(this.phase==='roles')this.updateRoles(d);
+        return;
+      case 'mmss':case 'mmunag':case 'mmib':case 'mmneue':case 'nelfmm':
+        if(this.phase==='idle' && d.ty!=='mmib')return;
+        this.cancelled=true;
+        this.idle(({mmss:'Поиск остановлен.',mmunag:'Не все игроки приняли матч.',
+          mmib:'Поиск временно заблокирован.',mmneue:'Недостаточно энергии.',nelfmm:'Недостаточный уровень.'} as Record<string,string>)[d.ty]);
+        if(d.ty==='mmib')MessageBox('Поиск игр временно заблокирован.'+(d.mmbt===1?' Вы не присоединились к предыдущей игре.':''));
+        return;
+      default:return;
+    }
+    this.render();
+  }
+
+  private buildRoles(){
+    const box=this.ui('roles');
+    box.replaceChildren();
+    this.roleInputs.clear();this.roleNumbers.clear();
+    for(const r of [Role.TERRORIST,Role.BARMAN,Role.INFORMER,Role.DOCTOR,Role.LOVER,Role.JOURNALIST,Role.BODYGUARD,Role.SPY]){
+      const row=document.createElement('label');
+      const img=document.createElement('img');
+      getRoleImg(r).then(src=>img.src=src);
+      const input=document.createElement('input');
+      input.type='checkbox';input.checked=true;
+      const count=document.createElement('b');count.textContent='—';
+      row.append(input,img,RuRoles[r-1],count);box.append(row);
+      this.roleInputs.set(r,input);this.roleNumbers.set(r,count);
+      input.onchange=()=>{
+        if(this.phase!=='roles'||!this.live()||!this.left()||document.hidden||this.roleInputs.get(r)!==input||
+            !App.server.send(input.checked?'mmsr':'mmusr',{r}))input.checked=!input.checked;
+      };
+    }
+  }
+
+  private updateRoles(d:any){
+    for(const [r,input] of this.roleInputs){
+      if(Array.isArray(d.mmcusr)&&d.mmcusr.every(Number.isInteger))input.checked=d.mmcusr.includes(r);
+      const votes=this.count(d.mmrc?.[r],this.size);
+      if(votes!==undefined)this.roleNumbers.get(r)!.textContent=votes+' / '+this.size;
+    }
   }
 }
