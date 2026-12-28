@@ -153,7 +153,8 @@ export default class RoomCreation extends Screen {
       return;
     }
     App.screen = new Room('', {
-      sendRoomEnter: false
+      sendRoomEnter: false,
+      creationAccountId: App.user.objectId
     });
   }
 

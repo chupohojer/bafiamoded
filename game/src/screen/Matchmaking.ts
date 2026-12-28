@@ -115,6 +115,7 @@ export default class Matchmaking extends Screen {
     if(this.phase==='sent'||this.phase==='accepted') this.resumeSent=true;
     this.stopClock();
     this.removeTimeout('status');
+    this.removeTimeout('queue-refresh');
     this.phase='offline';
     this.render();
   }
@@ -150,7 +151,24 @@ export default class Matchmaking extends Screen {
     if(!App.server.send('mmgsk',{[PacketDataKeys.USER_OBJECT_ID]:App.user.objectId,[PacketDataKeys.TOKEN]:App.user.token})){
       this.disconnect();return;
     }
+    this.requestQueueCount();
+  }
+
+  // The aggregate queue count is independent of the current match's found
+  // and accepted counts. Renew only the existing read-only request.
+  private requestQueueCount(){
     App.server.send('mmguiabk',{mmbpa:12});
+    this.scheduleQueueRefresh();
+  }
+
+  private scheduleQueueRefresh(){
+    this.setTimeout('queue-refresh',()=>{
+      if(!this.live() || this.phase==='offline' || this.phase==='enter') return;
+      if(document.hidden || this.phase==='roles' || this.phase==='return'){
+        this.scheduleQueueRefresh();return;
+      }
+      this.requestQueueCount();
+    },5000);
   }
 
   private watchStatus(){
@@ -696,7 +714,7 @@ export default class Matchmaking extends Screen {
     this.cancelled=true;
     this.lastAction=performance.now();
     this.idle('Вы вышли из поиска.');
-    App.server.send('mmguiabk',{mmbpa:12});
+    this.requestQueueCount();
   }
 
   private receive(d:any){
@@ -707,6 +725,7 @@ export default class Matchmaking extends Screen {
       if(this.count(d.mmuiabk)!==undefined){
         this.queue=d.mmuiabk;
         this.ui('queue').textContent=String(this.queue);
+        this.scheduleQueueRefresh();
       }
       return;
     }

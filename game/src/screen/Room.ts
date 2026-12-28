@@ -12,6 +12,8 @@ import Screen from "./Screen";
 import { createElement, keepChatInputFocus, insertAtCaret, processEmojis } from '../../../core/src/utils/DOM'
 import Rooms from "./Rooms";
 import MessageBox from "../dialog/MessageBox";
+import Box from "../dialog/Box";
+import RoomCreation from "./RoomCreation";
 import { when } from "../../../core/src/utils/TypeScript";
 import ProfileInfo from "../dialog/ProfileInfo";
 import { bindChatAvatar, getAvatarImg, getBackgroundImg, getDefaultAvatar, getRoleImg, getTexture } from "../utils/Resources";
@@ -342,10 +344,15 @@ export default class Room extends Screen {
     | null = null;
 
   private endGameResultNotified = false;
+  private endGameWinnerFromPacket = false;
+  private endGameRewards: {experience?: number; silver?: number; rating?: number; item?: string; decoration?: string} = {};
+  private endGameCard?: {box: Box; content: HTMLElement; emblem: HTMLElement; title: HTMLElement; subtitle: HTMLElement; rewards: HTMLElement; actions: HTMLElement; create: HTMLButtonElement};
+  private static createdRooms = new Map<string,string>();
 
   constructor(public roomObjectId: string, public options: {
     password?: string
     sendRoomEnter?: boolean
+    creationAccountId?: string
     isHistory?: boolean
     isMM?: boolean
     dontWaitForAnswer?: boolean
@@ -888,7 +895,7 @@ export default class Room extends Screen {
         self.gameDayTime = rs[PacketDataKeys.GAME_STATUS][PacketDataKeys.DAYTIME];
         self.timer = rs[PacketDataKeys.GAME_STATUS][PacketDataKeys.TIMER];
       }
-      if(self.status == 3) {
+      if(self.status == 3 || self.status == 4) {
         if(rs[PacketDataKeys.PLAYERS]) {
           let i = 0;
           for(const pl of rs[PacketDataKeys.PLAYERS]){
@@ -1077,6 +1084,7 @@ export default class Room extends Screen {
 
         this.gameDayTime =
           roomData[PacketDataKeys.DAYTIME];
+        if(type === PacketDataKeys.ROOM_CREATED && this.options.creationAccountId === App.user.objectId) this.rememberCreatedRoom();
       }
     }
 
@@ -1313,7 +1321,7 @@ export default class Room extends Screen {
         this.status = data[PacketDataKeys.GAME_STATUS][PacketDataKeys.STATUS];
         const startPhase = data[PacketDataKeys.GAME_STATUS][PacketDataKeys.DAYTIME];
         if (this.status === 3 && priorStatus !== 3 && [0,1,2,3].includes(startPhase)) this.gameDayTime = startPhase;
-        if(this.status===3&&priorStatus!==3)resetFinishedHistory(this);
+        if(this.status===3&&priorStatus!==3){resetFinishedHistory(this);this.resetEndGameResult();}
         if(this.status!==3)this.knownMafiaRoles.clear();
         this.timer = data[PacketDataKeys.GAME_STATUS][PacketDataKeys.TIMER];
 
@@ -1350,7 +1358,7 @@ export default class Room extends Screen {
           if ((recoverySnapshot || (previousStatus !== 3 && state[PacketDataKeys.STATUS] === 3)) &&
               [0, 1, 2, 3].includes(phase)) this.gameDayTime = phase;
           this.status = data[PacketDataKeys.ROOM_STATISTICS][PacketDataKeys.GAME_STATUS][PacketDataKeys.STATUS];
-          if(this.status===3&&previousStatus!==3)resetFinishedHistory(this);
+          if(this.status===3&&previousStatus!==3){resetFinishedHistory(this);this.resetEndGameResult();}
         if(this.status!==3)this.knownMafiaRoles.clear();
           this.timer = data[PacketDataKeys.ROOM_STATISTICS][PacketDataKeys.GAME_STATUS][PacketDataKeys.TIMER];
           if(this.status == 2 || this.status != previousStatus) this.updateWaitingStatus();
@@ -1402,14 +1410,14 @@ export default class Room extends Screen {
           if(this.status == 3)
             this.updatePlayersGame();
         } else {
-          if (restoredChat) {
+          if (restoredChat || this.status === 4) {
             const history = data[PacketDataKeys.ROOM_STATISTICS][PacketDataKeys.MESSAGES] ?? [];
             for (const m of missingRoomSnapshotMessages(this.messages, history)) this.addMessage(m, false);
           }
           this.updatePlayersWaiting(data[PacketDataKeys.ROOM_STATISTICS][PacketDataKeys.PLAYERS])
         }
 
-        if(this.status===4)rememberFinishedHistory(this,App,fs);
+        if(this.status===4){rememberFinishedHistory(this,App,fs);this.showEndGameResultIfReady();}
         } finally {this.roomRecoveryApplying=false;}
       } else if(data[PacketDataKeys.TYPE] == PacketDataKeys.ROLES){
         for(const pl of data[PacketDataKeys.ROLES]){
@@ -1421,27 +1429,23 @@ export default class Room extends Screen {
             this.playersData[uo] = { role };
         }
         this.updatePlayersGame();
+        this.showEndGameResultIfReady();
       } else if(data[PacketDataKeys.TYPE] == PacketDataKeys.GAME_FINISHED) {
         /*
           End of game is status 4 (the class already documents this).
           Keeping status=3 left role-action/death overlays in the "live game"
           state and prevented the final revealed cards from looking correct.
         */
+        if (this.status !== 3 && this.status !== 4) return;
+        if (this.isEndGameParticipant()) this.captureEndGamePacket(data);
         this.status = 4;
         rememberFinishedHistory(this,App,fs);
         if(this.status!==3)this.knownMafiaRoles.clear();
         this.updatePlayersGame();
         this.showEndGameResultIfReady();
 
-        window.setTimeout(
-          () => this.showEndGameResultIfReady(),
-          250
-        );
-
-        window.setTimeout(
-          () => this.showEndGameResultIfReady(),
-          800
-        );
+        this.setTimeout('bafia-result-check', () => this.showEndGameResultIfReady(), 250);
+        this.setTimeout('bafia-result-recheck', () => this.showEndGameResultIfReady(), 800);
 
       } else if(data[PacketDataKeys.TYPE] == PacketDataKeys.PLAYER_ROLES){
         /*
@@ -2615,6 +2619,7 @@ export default class Room extends Screen {
     if(!this.isHistory)this.setInterval('bafia-room-liveness',()=>this.checkRoomRecovery(),1000);
 
     if(this.isGame) this.initGame();
+    this.showEndGameResultIfReady();
   }
   
   #changeHeightMessagesElem(){
@@ -3386,7 +3391,7 @@ export default class Room extends Screen {
     }
     if (type === 24) this.trackChatVote(m, index);
     if (type === 25) this.stopChatVote();
-    if (!user) {
+    if (!user && !this.endGameWinnerFromPacket) {
       if (type === 16) this.endGameResult = 'peaceful';
       else if (type === 17) this.endGameResult = 'mafia';
       else if (type === 22) this.endGameResult = 'draw';
@@ -4539,57 +4544,217 @@ export default class Room extends Screen {
     }
   }
 
-  private showEndGameResultIfReady(){
-    if(
-      this.isHistory ||
-      this.endGameResultNotified ||
-      !this.endGameResult
-    ) {
-      return;
+  // Only the official per-game reward packet supplies earned amounts. Never
+  // subtract account balances or infer rewards from a win/loss message.
+  private captureEndGamePacket(packet: any) {
+    const team = packet.t;
+    if (team === 0 || team === 1 || team === 2) {
+      this.endGameResult = team === 0 ? 'draw' : team === 1 ? 'peaceful' : 'mafia';
+      this.endGameWinnerFromPacket = true;
     }
+    const amount = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) ? value : undefined;
+    const rewards = this.endGameRewards;
+    rewards.experience ??= amount(packet.ex);
+    rewards.silver ??= amount(packet.scns);
+    rewards.rating ??= amount(packet.mmscr);
+    const item = packet.rwdi;
+    const decoration = packet.rwdd;
+    const validItem = (value: any) => value && typeof value.bio === 'string' && value.bio.trim() !== '';
+    const isMap = (value: unknown) => !!value && typeof value === 'object' && !Array.isArray(value);
+    if (validItem(item) && isMap(item.itmps) && (item.itmt === 0 || item.itmt === '0' || item.itmt === 'Vip')) rewards.item ??= 'VIP';
+    const decorationLabels = ['Анимация никнейма','Фон никнейма','Тень никнейма','Цвет никнейма','Анимация профиля','Цвет профиля','Фон профиля','Анимированная рамка','Рамка фотографии'];
+    const decorationNames = ['UsernameAnimation','UsernameBackground','UsernameShadow','UsernameText','ProfileAnimation','ProfileMainColor','ProfileBackground','PhotoBorderAnimation','PhotoBorder'];
+    if (validItem(decoration) && isMap(decoration.dp)) {
+      const index = typeof decoration.dt === 'number' ? decoration.dt : typeof decoration.dt === 'string' && /^[0-8]$/.test(decoration.dt) ? Number(decoration.dt) : decorationNames.indexOf(decoration.dt);
+      if (Number.isInteger(index) && index >= 0 && index < decorationLabels.length) rewards.decoration ??= decorationLabels[index];
+    }
+  }
 
-    if(this.endGameResult === 'draw') {
+  private resetEndGameResult() {
+    this.endGameCard?.box.destroy();
+    this.endGameCard = undefined;
+    this.endGameResult = null;
+    this.endGameResultNotified = false;
+    this.endGameWinnerFromPacket = false;
+    this.endGameRewards = {};
+    this.removeTimeout('bafia-result-check');
+    this.removeTimeout('bafia-result-recheck');
+  }
+
+  private rememberCreatedRoom() {
+    const account = App.user.objectId;
+    if (!account || this.options.creationAccountId !== account || !this.roomObjectId || this.modelType !== 0) return;
+    this.options.creationAccountId = undefined;
+    Room.createdRooms.set(String(this.roomObjectId), String(account));
+    if (Room.createdRooms.size > 32) Room.createdRooms.delete(Room.createdRooms.keys().next().value!);
+  }
+
+  private isEndGameParticipant() {
+    const id = this.viewerPlayerId();
+    return !this.isHistory && !!id && this.confirmedViewer === id;
+  }
+
+  private canCreateNextRoom() {
+    const account = App.user.objectId;
+    return this.status === 4 && !this.isHistory && !this.options.isMM && this.modelType === 0 &&
+      this.isEndGameParticipant() && !!account && !!this.roomObjectId &&
+      Room.createdRooms.get(String(this.roomObjectId)) === String(account);
+  }
+
+  private showEndGameResultIfReady() {
+    if (this.lifecycleClosed || App.screen !== this || !this.isInitialized || this.isHistory || this.status !== 4 || !this.endGameResult) return;
+
+    const participant = this.isEndGameParticipant();
+    const myRole = this.me()?.role;
+    const draw = this.endGameResult === 'draw';
+    if (!participant) {this.endGameCard?.create.remove();return;}
+    if (!draw && (typeof myRole !== 'number' || !Number.isInteger(myRole) || myRole < 1 || myRole > 11)) return;
+
+    const mafiaWon = this.endGameResult === 'mafia';
+    const outcome = draw ? 'draw' : isMafia(myRole!) === mafiaWon ? 'win' : 'loss';
+    if (!this.endGameCard && this.endGameResultNotified) return;
+    if (!this.endGameCard) {
+      this.input?.blur();
+      this.emojiPanel?.style.setProperty('display', 'none');
+      this.closeMessageStylePicker?.();
+      const box = new Box({title: 'Итоги партии', width: 340, height: 300});
+      box.element.classList.add('bafia-game-result');
+      box.element.id = 'bafia-match-result';
+      box.element.setAttribute('role','dialog');
+      box.element.setAttribute('aria-modal','true');
+      box.element.setAttribute('aria-label','Итоги партии');
+      box.element.style.width = 'min(340px, calc(100% - 20px))';
+      box.element.style.height = 'auto';
+      box.element.style.maxHeight = 'calc(100% - 18px)';
+      box.element.style.overflowY = 'auto';
+      box.element.style.borderRadius = '12px';
+      box.element.style.boxShadow = '0 8px 30px #28171c66';
+      box.content.style.height = 'auto';
+      box.content.style.background = '#e9e1da';
+      box.content.style.borderRadius = '9px';
+      const style = document.createElement('style');
+      style.textContent = `
+.bafia-game-result{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;box-sizing:border-box;scrollbar-width:thin}
+.bafia-game-result .bgr-content{--bgr-tone:#326c4b;--bgr-soft:#dce8d9;--bgr-line:#b6cbb3;display:grid;gap:10px;padding:14px 12px 12px;box-sizing:border-box;color:#382d2d;text-align:center}
+.bafia-game-result .bgr-content[data-outcome="loss"]{--bgr-tone:#943c46;--bgr-soft:#efdadb;--bgr-line:#d6acb0}
+.bafia-game-result .bgr-content[data-outcome="draw"]{--bgr-tone:#7b602f;--bgr-soft:#eee2ca;--bgr-line:#d8c39a}
+.bafia-game-result .bgr-head{display:grid;justify-items:center;gap:4px;padding:2px 0 4px}
+.bafia-game-result .bgr-emblem{display:grid;place-items:center;width:62px;height:62px;border-radius:18px;box-sizing:border-box;border:1px solid var(--bgr-line);color:var(--bgr-tone);background:var(--bgr-soft);box-shadow:inset 0 0 0 4px #ffffff44}
+.bafia-game-result .bgr-emblem svg{width:34px;height:34px;display:block}
+.bafia-game-result .bgr-title{font-size:25px;line-height:1.12;font-weight:780;color:var(--bgr-tone);margin:4px 0 0}
+.bafia-game-result .bgr-sub{font-size:14px;line-height:1.3;color:#665354;margin:0;overflow-wrap:anywhere}
+.bafia-game-result .bgr-rewards{display:grid;gap:7px}
+.bafia-game-result .bgr-caption{text-align:left;font-size:12px;letter-spacing:.025em;font-weight:750;color:#685253;margin:0}
+.bafia-game-result .bgr-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.bafia-game-result .bgr-metric{display:grid;gap:4px;align-content:center;min-height:59px;padding:7px 8px;box-sizing:border-box;border:1px solid #d4c4bb;border-radius:9px;background:#f3ede7;min-width:0}
+.bafia-game-result .bgr-metric[data-wide=true]{grid-column:1/-1;grid-template-columns:1fr 1fr;align-items:center;min-height:45px;text-align:left}
+.bafia-game-result .bgr-metric[data-wide=true] strong{text-align:right}
+.bafia-game-result .bgr-metric span{font-size:12px;line-height:1.1;color:#715d58;font-weight:650}
+.bafia-game-result .bgr-metric strong{font-size:21px;line-height:1.12;color:#392d2d;font-weight:760;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.bafia-game-result .bgr-metric[data-sign="1"] strong{color:#326c4b}
+.bafia-game-result .bgr-metric[data-sign="-1"] strong{color:#943c46}
+.bafia-game-result .bgr-metric[data-sign="missing"] strong{color:#897671}
+.bafia-game-result .bgr-item{display:flex;align-items:center;gap:9px;padding:8px 10px;background:#eee3d1;border:1px solid #d7c6a5;border-radius:9px;text-align:left;min-width:0}
+.bafia-game-result .bgr-item svg{width:23px;height:23px;color:#78602f;flex:none}
+.bafia-game-result .bgr-item strong,.bafia-game-result .bgr-item small{display:block;line-height:1.2;overflow-wrap:anywhere}
+.bafia-game-result .bgr-item strong{font-size:14px;color:#624a27}
+.bafia-game-result .bgr-item small{font-size:11px;color:#806d50;margin-top:2px}
+.bafia-game-result .bgr-note{font-size:11px;line-height:1.25;color:#76625e;text-align:left;margin:0}
+.bafia-game-result .bgr-actions{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:7px}
+#bafia-match-result .bgr-actions button{height:auto;min-height:45px;width:100%;min-width:0;margin:0;padding:8px 5px;box-sizing:border-box;border:1px solid #bfa9a0;border-radius:9px;background:#e4d9d2;color:#633842;font:700 14px/1.2 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;box-shadow:none;white-space:normal;touch-action:manipulation;cursor:pointer}
+#bafia-match-result .bgr-actions button:is(.bgr-create,:only-child){background:linear-gradient(135deg,#c04750,#a52b3a);border-color:#9e303c;color:#fff6ef;box-shadow:0 1px 3px #341b2333}
+#bafia-match-result .bgr-actions button:enabled:is(:hover,:active){background:#d7c4bc;transform:none}
+#bafia-match-result .bgr-actions button:is(.bgr-create,:only-child):enabled:is(:hover,:active){background:#962c38}
+#bafia-match-result .bgr-actions button:disabled{opacity:.55;cursor:default}
+#bafia-match-result .bgr-actions button:focus-visible{outline:2px solid #b54d57;outline-offset:2px}
+@media(max-width:340px){.bafia-game-result .bgr-content{padding:11px 9px 9px;gap:8px}.bafia-game-result .bgr-emblem{width:53px;height:53px}.bafia-game-result .bgr-title{font-size:23px}}
+`;
+      const content = document.createElement('div');
+      content.className = 'bgr-content';
+      const header = document.createElement('div');
+      header.className = 'bgr-head';
+      const emblem = document.createElement('div'); emblem.className = 'bgr-emblem'; emblem.setAttribute('aria-hidden','true');
+      const title = document.createElement('h2'); title.className = 'bgr-title';
+      const subtitle = document.createElement('p'); subtitle.className = 'bgr-sub';
+      header.append(emblem,title,subtitle);
+      const rewards = document.createElement('div'); rewards.className = 'bgr-rewards'; rewards.setAttribute('aria-live','polite');
+      const notice = document.createElement('p'); notice.className = 'bgr-note'; notice.setAttribute('role','status'); notice.hidden = true;
+      const actions = document.createElement('div'); actions.className = 'bgr-actions';
+      const close = document.createElement('button'); close.type = 'button'; close.textContent = 'Закрыть';
+      const create = document.createElement('button'); create.type = 'button'; create.className = 'bgr-create'; create.textContent = 'Создать новую';
+      actions.append(close);
+      content.append(header,rewards,notice,actions);
+      box.content.append(style,content);
+      let closing = false;
+      const markClosing = () => {closing = true; close.disabled = true; create.disabled = true;};
+      box.on('close',markClosing);
+      box.on('destroy',() => {markClosing(); if (this.endGameCard?.box === box) this.endGameCard = undefined;});
+      close.onclick = () => {if (!closing) {markClosing(); void box.close();}};
+      create.onclick = () => {
+        if (closing || this.lifecycleClosed || App.screen !== this || !this.canCreateNextRoom()) return;
+        if (!this.tableReady()) {
+          notice.textContent = 'Нет соединения. Повторите после восстановления связи.';
+          notice.hidden = false;
+          return;
+        }
+        markClosing();
+        box.destroy();
+        // The usual screen transition leaves this finished room once. The
+        // ordinary creation form preserves the user's own saved settings.
+        App.screen = new RoomCreation();
+      };
+      this.endGameCard = {box,content,emblem,title,subtitle,rewards,actions,create};
       this.endGameResultNotified = true;
-
-      MessageBox(
-        `🤝 НИЧЬЯ!\n\nИгра завершилась без победителя.`
-      );
-
-      return;
     }
 
-    const myRole =
-      this.me()?.role;
-
-    if (typeof myRole !== 'number' || !Number.isInteger(myRole) || myRole < 1 || myRole > 11 || this.confirmedViewer !== this.viewerPlayerId()) {
-      return;
+    const card = this.endGameCard!;
+    if (card.content.dataset.outcome !== outcome) {
+      card.content.dataset.outcome = outcome;
+      const paths = {
+        win:'<path d="M8 4h8v6a4 4 0 0 1-8 0V4Zm0 2H4v2a4 4 0 0 0 4 4m8-6h4v2a4 4 0 0 1-4 4m-4 2v4m-4 2h8"/>',
+        loss:'<path d="M12 3 4 6v5c0 5 4 8.5 8 10 4-1.5 8-5 8-10V6l-8-3Zm-3 6 6 6m0-6-6 6"/>',
+        draw:'<path d="M12 3v16m-7 2h14M5 6h14M5 6l-3 7h6L5 6Zm14 0-3 7h6l-3-7Z"/>'
+      };
+      card.emblem.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">' + paths[outcome] + '</svg>';
+      card.title.textContent = outcome === 'win' ? 'Победа' : outcome === 'loss' ? 'Поражение' : 'Ничья';
+      card.subtitle.textContent = draw ? 'Игра завершилась без победителя' : mafiaWon ? 'Мафия победила' : 'Мирные жители победили';
     }
+    if (this.canCreateNextRoom()) {
+      if (!card.create.isConnected) card.actions.appendChild(card.create);
+    } else card.create.remove();
 
-    const myTeamIsMafia =
-      isMafia(myRole);
-
-    const mafiaWon =
-      this.endGameResult === 'mafia';
-
-    const didWin =
-      mafiaWon
-        ? myTeamIsMafia
-        : !myTeamIsMafia;
-
-    this.endGameResultNotified = true;
-
-    if(didWin) {
-      MessageBox(
-        mafiaWon
-          ? `🏆 ПОБЕДА!\n\nМафия победила.`
-          : `🏆 ПОБЕДА!\n\nМирные жители победили.`
-      );
-    } else {
-      MessageBox(
-        mafiaWon
-          ? `💀 ПОРАЖЕНИЕ\n\nМафия победила.`
-          : `💀 ПОРАЖЕНИЕ\n\nМирные жители победили.`
-      );
+    card.rewards.replaceChildren();
+    if (participant) {
+      const reward = this.endGameRewards;
+      const caption = document.createElement('p'); caption.className = 'bgr-caption'; caption.textContent = 'Ваши награды за партию';
+      const metrics = document.createElement('div'); metrics.className = 'bgr-metrics';
+      const metric = (label: string, value: number | undefined, wide = false) => {
+        const tile = document.createElement('div'); tile.className = 'bgr-metric';
+        if(wide) tile.dataset.wide = 'true';
+        const key = document.createElement('span'); key.textContent = label;
+        const number = document.createElement('strong');
+        number.textContent = value === undefined ? '—' : (value > 0 ? '+' : value < 0 ? '−' : '') + Math.abs(value).toLocaleString('ru-RU');
+        tile.dataset.sign = value === undefined ? 'missing' : String(Math.sign(value));
+        tile.append(key,number); metrics.appendChild(tile);
+      };
+      metric('Опыт',reward.experience);
+      metric('Серебро',reward.silver);
+      const ranked = this.modelType === 1 || this.options.isMM === true;
+      if (ranked) metric('Рейтинг',reward.rating,true);
+      card.rewards.append(caption,metrics);
+      if (reward.experience === undefined || reward.silver === undefined || (ranked && reward.rating === undefined)) {
+        const note = document.createElement('p'); note.className = 'bgr-note';
+        note.textContent = '— нет подтверждённых данных от сервера';
+        card.rewards.appendChild(note);
+      }
+      if (ranked) for (const label of [reward.item,reward.decoration]) {
+        if (!label) continue;
+        const item = document.createElement('div'); item.className = 'bgr-item';
+        item.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h18v4H3zM5 12v9h14v-9M12 8v13M12 8C5 8 5 2 9 3c2 0 3 5 3 5Zm0 0c7 0 7-6 3-5-2 0-3 5-3 5Z"/></svg>';
+        const details = document.createElement('div'); const name = document.createElement('strong'); name.textContent = label;
+        const dest = document.createElement('small'); dest.textContent = 'Получено в рюкзак';
+        details.append(name,dest); item.appendChild(details); card.rewards.appendChild(item);
+      }
     }
   }
 
@@ -4942,6 +5107,7 @@ export default class Room extends Screen {
 
   destroy() {
     if (this.lifecycleClosed) return;
+    this.endGameCard?.box.destroy();
     this.chatWindow?.destroy();
     this.roomRecoveryStopped=true;this.roomWatchdog.reset();
     const preservePlayer =
