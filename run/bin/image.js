@@ -22129,6 +22129,22 @@ function keyboardDismissalGuard(field                  , enabled               )
   #bafia-room.brc-active .brc-info-panel>div:last-child{padding:4px!important;line-height:1.08}
   #bafia-room.brc-active .brc-info-panel>div:last-child>.black{margin-top:auto!important;padding-block:0!important}
 }
+
+/* Compact active-game summary only while the native keyboard actually uses space. */
+#bafia-room.brc-game-keyboard.brc-active .brc-info-panel{height:42px!important;max-height:none!important;box-sizing:border-box;align-items:center;gap:5px;padding:4px 6px;overflow:hidden!important}
+#bafia-room.brc-game-keyboard.brc-active .brc-messages{transition:none!important}
+#bafia-room.brc-game-keyboard .brc-own-role{flex:0 1 auto;min-width:0;height:32px;flex-direction:row!important;justify-content:flex-start!important;padding:0!important;gap:5px}
+#bafia-room.brc-game-keyboard .brc-role-label{font-size:12px!important;font-weight:600;line-height:1.15;text-align:left!important;padding:0!important;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#bafia-room.brc-game-keyboard .brc-role-label :is(.brc-role-prefix,br),#bafia-room.brc-game-keyboard .brc-own-nick{display:none!important}
+#bafia-room.brc-game-keyboard .brc-role-image{order:-1;flex:0 0 23px;width:23px!important;height:32px!important;object-fit:contain}
+#bafia-room.brc-game-keyboard .brc-role-dead{width:23px!important;height:32px!important;left:0!important;top:0!important;object-fit:contain;pointer-events:none}
+#bafia-room.brc-game-keyboard .brc-role-vote{font-size:9px!important;left:13px!important;right:auto!important;bottom:0!important;padding:1px 2px!important}
+#bafia-room.brc-game-keyboard .brc-role-effects{flex:0 1 auto;min-width:0;width:auto!important;max-width:54px;height:32px!important;margin:0!important;overflow:auto;scrollbar-width:none}
+#bafia-room.brc-game-keyboard .brc-role-effects:empty{display:none!important}
+#bafia-room.brc-game-keyboard .brc-role-effects img{width:11px!important;height:15px!important;margin:0 1px!important;object-fit:contain}
+#bafia-room.brc-game-keyboard .brc-game-summary{flex:1 0 auto;min-width:0;width:auto!important;padding:0!important;justify-content:center!important}
+#bafia-room.brc-game-keyboard .brc-game-summary>:not(.brc-game-timer){display:none!important}
+#bafia-room.brc-game-keyboard .brc-game-timer{font-size:22px!important;line-height:1!important;margin:0!important;padding:0 2px!important;font-variant-numeric:tabular-nums}
 #bafia-room.brc-active .brc-row{gap:6px;margin:5px 0 4px}
 #bafia-room.brc-active .brc-avatar{width:38px;height:38px;flex:0 0 38px}
 #bafia-room.brc-active .brc-composer input.brc-input{height:46px;min-height:46px;font-size:16px}
@@ -22509,6 +22525,7 @@ prepareOrientationLayout() {
         get isGame() {
           return this.status == 3;
         }
+  get isWaitingRoom() { return [0, 1, 2].includes(this.status); }
         knownMafiaRoles = new Map();
   gameDayTime = 0;
         timer = 0;
@@ -22765,13 +22782,15 @@ prepareOrientationLayout() {
                   if (!self2.playersData[uo]) self2.playersData[uo] = {};
                   self2.playersData[uo].index = i;
                   self2.playersData[uo].username = username;
+                  self2.playersData[uo].playerObjectId = uo;
                   i++;
                 }
               }
               if (rs[PacketDataKeys_default.PLAYERS_DATA]) {
                 let i = 0;
                 for (const pl of rs[PacketDataKeys_default.PLAYERS_DATA]) {
-                  const uo = pl[PacketDataKeys_default.PLAYER_OBJECT_ID];
+                  const uo = self2.rolePlayerId(pl);
+                  if(!uo) continue;
                   const index2 = self2.playersData[uo] ? self2.playersData[uo].index : i;
                   const username = self2.playersData[uo] ? self2.playersData[uo].username : "no nickname";
                   self2.playersData[uo] = {
@@ -22890,6 +22909,99 @@ prepareOrientationLayout() {
           }
           return stats;
         }
+  pendingRoleRows = [];
+  // Match role updates to the current roster, never to a name or a new phantom card.
+  rolePlayerId(row) {
+    if (!row || typeof row !== 'object') return '';
+    const keys = [row[PacketDataKeys_default.PLAYER_OBJECT_ID], row[PacketDataKeys_default.USER_OBJECT_ID]]
+      .filter(id => typeof id === 'string' && id);
+    const matches = new Set();
+    for (const id of keys) {
+      if (Object.prototype.hasOwnProperty.call(this.playersData, id)) matches.add(id);
+      for (const entry of this.players) {
+        const user = entry?.[PacketDataKeys_default.PLAYER_USER];
+        const pid = user?.[PacketDataKeys_default.PLAYER_OBJECT_ID];
+        if (typeof pid !== 'string' || !Object.prototype.hasOwnProperty.call(this.playersData, pid)) continue;
+        if ([pid, entry?.[PacketDataKeys_default.OBJECT_ID], entry?.[PacketDataKeys_default.USER_OBJECT_ID],
+          user?.[PacketDataKeys_default.OBJECT_ID], user?.[PacketDataKeys_default.USER_OBJECT_ID]].includes(id)) matches.add(pid);
+      }
+    }
+    return matches.size === 1 ? [...matches][0] : '';
+  }
+
+  queueEarlyRoles(rows) {
+    if (!Array.isArray(rows) || ![2, 3].includes(this.status)) return;
+    for (const row of rows) {
+      const role = row?.[PacketDataKeys_default.ROLE];
+      if (!Number.isInteger(role) || role < 1 || role > 11) continue;
+      const pid = row?.[PacketDataKeys_default.PLAYER_OBJECT_ID], uid = row?.[PacketDataKeys_default.USER_OBJECT_ID];
+      if (![pid, uid].some(id => typeof id === 'string' && id)) continue;
+      this.pendingRoleRows.push({[PacketDataKeys_default.PLAYER_OBJECT_ID]:pid,
+        [PacketDataKeys_default.USER_OBJECT_ID]:uid, [PacketDataKeys_default.ROLE]:role});
+    }
+    // Bounded, room-local and consumed once the first active snapshot arrives.
+    if (this.pendingRoleRows.length > 128) this.pendingRoleRows.splice(0, this.pendingRoleRows.length - 128);
+  }
+
+  restoreEarlyRoles() {
+    const rows = this.pendingRoleRows.splice(0);
+    if (!this.isGame || this.isHistory || this.confirmedViewer !== this.viewerPlayerId() || !this.me()) return;
+    const known = new Map();
+    for (const row of rows) {
+      const pid = this.rolePlayerId(row);
+      if (pid) known.set(pid, row[PacketDataKeys_default.ROLE]);
+    }
+    const self = this.viewerPlayerId();
+    const me = this.me();
+    if (!(me.role > 0) && known.has(self)) me.role = known.get(self);
+    // Only preserve explicitly delivered allied identities; hidden roles are never inferred.
+    if (!isMafia(me.role ?? 0)) return;
+    for (const [pid, role] of known) {
+      const player = this.playersData[pid];
+      if (isMafia(role) && !(player.role > 0)) this.knownMafiaRoles.set(pid, role);
+    }
+  }
+
+  applyRoomRoleRows(rows, updateState) {
+    if (!Array.isArray(rows)) return false;
+    let changed = false;
+    for (const row of rows) {
+      const pid = this.rolePlayerId(row);
+      if (!pid) continue;
+      const player = this.playersData[pid];
+      if (updateState) {
+        const effects = row[PacketDataKeys_default.AFFECTED_BY_ROLES];
+        if (Array.isArray(effects) && effects.every(Number.isInteger)) player.affectedByRoles = effects;
+        for (const [key, field] of [
+          [PacketDataKeys_default.ALIVE, 'alive'], [PacketDataKeys_default.IS_DAY_ACTION_USED, 'isDayActionUsed'],
+          [PacketDataKeys_default.IS_NIGHT_ACTION_ALTERNATIVE, 'isNightActionAlternative'],
+          [PacketDataKeys_default.IS_NIGHT_ACTION_USED, 'isNightActionUsed']
+        ]) if (typeof row[key] === 'boolean') player[field] = row[key];
+        if (typeof row[PacketDataKeys_default.VOTE] === 'number') player.vote = row[PacketDataKeys_default.VOTE];
+      }
+      const role = row[PacketDataKeys_default.ROLE];
+      if (Number.isInteger(role) && role >= -1 && role <= 11) player.role = role;
+      changed = true;
+    }
+    return changed;
+  }
+
+  handleRoomRoleRows(rows, updateState) {
+    if (updateState && this.status === 4) return;
+    if (!this.isGame && this.status !== 4) {
+      this.queueEarlyRoles(rows);
+      return;
+    }
+    if (this.isGame && !this.element.classList.contains('brc-active')) {
+      this.queueEarlyRoles(rows);
+      return;
+    }
+    if (this.applyRoomRoleRows(rows, updateState)) {
+      this.updatePlayersGame();
+      this.showEndGameResultIfReady();
+    }
+  }
+
         getPlayerDataFromPUO(puo) {
           for (const uo in this.playersData) {
             const pl = this.playersData[uo];
@@ -23024,7 +23136,7 @@ prepareOrientationLayout() {
               const startPhase = data2[PacketDataKeys_default.GAME_STATUS][PacketDataKeys_default.DAYTIME];
               if (this.status === 3 && priorStatus !== 3 && [0, 1, 2, 3].includes(startPhase)) this.gameDayTime = startPhase;
               if(this.status===3&&priorStatus!==3){resetFinishedHistory(this);this.resetEndGameResult();}
-        if(this.status!==3)this.knownMafiaRoles.clear();
+        if(this.status!==3){this.knownMafiaRoles.clear();if(this.status!==2)this.pendingRoleRows.length=0;}
               this.timer = data2[PacketDataKeys_default.GAME_STATUS][PacketDataKeys_default.TIMER];
               this.updateWaitingStatus();
         this.syncInviteFriendsButton();
@@ -23052,7 +23164,7 @@ prepareOrientationLayout() {
                   if ((recoverySnapshot || previousStatus !== 3 && state[PacketDataKeys_default.STATUS] === 3) && [0, 1, 2, 3].includes(phase)) this.gameDayTime = phase;
           this.status = data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.GAME_STATUS][PacketDataKeys_default.STATUS];
           if(this.status===3&&previousStatus!==3){resetFinishedHistory(this);this.resetEndGameResult();}
-        if(this.status!==3)this.knownMafiaRoles.clear();
+        if(this.status!==3){this.knownMafiaRoles.clear();if(this.status!==2)this.pendingRoleRows.length=0;}
                 this.timer = data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.GAME_STATUS][PacketDataKeys_default.TIMER];
           if(this.status == 2 || this.status != previousStatus) this.updateWaitingStatus();
               }
@@ -23060,7 +23172,8 @@ prepareOrientationLayout() {
                 this.playerRoles = data2[PacketDataKeys_default.ROOM_STATISTICS].rls;
               }
               if (this.status == 3 || this.status == 4) {
-                if (data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.PLAYERS]) {
+                if (Array.isArray(data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.PLAYERS])) {
+                  this.players = data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.PLAYERS];
                   let i = 0;
                   for (const pl of data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.PLAYERS]) {
                     const u = pl[PacketDataKeys_default.PLAYER_USER];
@@ -23074,22 +23187,9 @@ prepareOrientationLayout() {
                     i++;
                   }
                 }
-                if (data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.PLAYERS_DATA]) {
-                  for (const pl of data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.PLAYERS_DATA]) {
-                    const puo = pl[PacketDataKeys_default.PLAYER_OBJECT_ID];
-                    const pu = this.getPlayerDataFromPUO(puo);
-                    if (pu) {
-                      pu.affectedByRoles = pl[PacketDataKeys_default.AFFECTED_BY_ROLES];
-                      if (typeof pl[PacketDataKeys_default.ALIVE] == "boolean") pu.alive = pl[PacketDataKeys_default.ALIVE];
-                      pu.isDayActionUsed = pl[PacketDataKeys_default.IS_DAY_ACTION_USED];
-                      pu.isNightActionAlternative = pl[PacketDataKeys_default.IS_NIGHT_ACTION_ALTERNATIVE];
-                      pu.isNightActionUsed = pl[PacketDataKeys_default.IS_NIGHT_ACTION_USED];
-                      if (typeof pl[PacketDataKeys_default.ROLE] == "number") pu.role = pl[PacketDataKeys_default.ROLE];
-                      if (typeof pl[PacketDataKeys_default.VOTE] == "number") pu.vote = pl[PacketDataKeys_default.VOTE];
-                    }
-                  }
-                  this.updatePlayersGame();
-                }
+                this.applyRoomRoleRows(data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.PLAYERS_DATA], true);
+                this.restoreEarlyRoles();
+                this.updatePlayersGame();
               }
               if (this.isGame) {
                 if (this.clearMessages&&!recoverySnapshot) {
@@ -23110,22 +23210,15 @@ prepareOrientationLayout() {
               if(this.status===4){rememberFinishedHistory(this,App_default,fs_default);this.showEndGameResultIfReady();}
              } finally {this.roomRecoveryApplying=false;}
  } else if (data2[PacketDataKeys_default.TYPE] == PacketDataKeys_default.ROLES) {
-              for (const pl of data2[PacketDataKeys_default.ROLES]) {
-                const uo = pl[PacketDataKeys_default.USER_OBJECT_ID];
-                const role = pl[PacketDataKeys_default.ROLE];
-                if (this.playersData[uo])
-                  this.playersData[uo].role = role;
-                else
-                  this.playersData[uo] = { role };
-              }
-              this.updatePlayersGame();
-              this.showEndGameResultIfReady();
+              this.handleRoomRoleRows(data2[PacketDataKeys_default.ROLES], false);
+            } else if (data2[PacketDataKeys_default.TYPE] == PacketDataKeys_default.USER_DATA) {
+              this.handleRoomRoleRows(data2[PacketDataKeys_default.PLAYERS_DATA], true);
             } else if (data2[PacketDataKeys_default.TYPE] == PacketDataKeys_default.GAME_FINISHED) {
               if (this.status !== 3 && this.status !== 4) return;
               if (this.isEndGameParticipant()) this.captureEndGamePacket(data2);
               this.status = 4;
               rememberFinishedHistory(this,App_default,fs_default);
-        if(this.status!==3)this.knownMafiaRoles.clear();
+        if(this.status!==3){this.knownMafiaRoles.clear();if(this.status!==2)this.pendingRoleRows.length=0;}
               this.updatePlayersGame();
               this.showEndGameResultIfReady();
               this.setTimeout("bafia-result-check", () => this.showEndGameResultIfReady(), 250);
@@ -23669,7 +23762,7 @@ prepareOrientationLayout() {
           const iosAccessoryGapLogical = () => {
             if (!isIOS())
               return 0;
-      if(isStandaloneMode && !this.isHistory && (this.status===0 || this.status===2))return 0;
+      if(isStandaloneMode && !this.isHistory && this.isWaitingRoom)return 0;
             const visualGapPx = isStandaloneMode ? 20 : 30;
             const zoom = Number(App_default.zoom);
             const safeZoom = Number.isFinite(zoom) && zoom > 0.05 ? zoom : 1;
@@ -23690,7 +23783,7 @@ prepareOrientationLayout() {
           };
                     let closedVisibleBottom = readVisibleBottom();
           let closedViewportWidth = window.innerWidth;
-          const dismissalGuard=keyboardDismissalGuard(this.input,()=>isStandaloneMode && isIOS() && isMobile() && !this.isHistory && (this.status===0 || this.status===2));
+          const dismissalGuard=keyboardDismissalGuard(this.input,()=>isStandaloneMode && isIOS() && isMobile() && !this.isHistory && this.isWaitingRoom);
 
           const refreshClosedBaseline = () => {
             if(keyboardFocused || document.activeElement===this.input)return;
@@ -24032,12 +24125,19 @@ const startKeyboardOpenTransition = () => {
           this.showEndGameResultIfReady();
         }
         #changeHeightMessagesElem() {
+    const compactGame = this.isGame && !this.isHistory && isMobile() &&
+      document.activeElement === this.input && (this.element.hasAttribute('data-chat-window') || this.keyboardInsetLogical > 24);
+    const wasCompact = this.element.classList.contains('brc-game-keyboard');
+    this.element.classList.toggle('brc-game-keyboard', compactGame);
+    if(wasCompact && !compactGame && this.deadImgElem && this.yourRoleElem)
+      this.deadImgElem.style.top = (this.yourRoleElem.clientHeight + 1) + 'px';
+
           if (this.element.hasAttribute('data-chat-window')) {
             const room = this.element;
             // On short viewports keep the composer reachable without removing game controls.
             room.toggleAttribute('data-chat-short', room.clientHeight < 350);
             const footer = room.querySelector('.brc-footer');
-            room.classList.toggle('brc-registration-keyboard', this.status === 0 || this.status === 2);
+            room.classList.toggle('brc-registration-keyboard', this.isWaitingRoom);
             if (this.isGame) {
               const height = Math.max(48, room.clientHeight - 116) + 'px';
               this.playersListElem.style.height = height;
@@ -24056,11 +24156,15 @@ const startKeyboardOpenTransition = () => {
             }
           }
           const keyboardInset = this.keyboardInsetLogical;
-          const hideRoster=isMobile() && !this.isHistory && (this.status===0 || this.status===2) &&
+          const hideRoster=isMobile() && !this.isHistory && this.isWaitingRoom &&
             keyboardInset>24 && document.activeElement===this.input;
           this.element.classList.toggle('brc-registration-keyboard',hideRoster);
           if (this.isGame) {
-            this.messagesElem.style.height = Math.max(
+            const footer = this.element.querySelector('.brc-footer');
+      if(compactGame && footer && this.messagesElem.offsetParent===this.element) {
+        const margin = parseFloat(getComputedStyle(this.messagesElem).marginBottom) || 0;
+        this.messagesElem.style.height = Math.max(0, Math.floor(App_default.height-keyboardInset-this.messagesElem.offsetTop-footer.offsetHeight-margin-2))+'px';
+      } else this.messagesElem.style.height = Math.max(
               120,
               App_default.height - (isMobile() ? 251 : 232) - keyboardInset
             ) + "px";
@@ -24077,7 +24181,7 @@ const startKeyboardOpenTransition = () => {
       // into the measured available space instead of forcing a 120px chat.
       const roster=this.gamePlayersListElem;
       const footer=this.element.querySelector('.brc-footer');
-      if(isMobile() && (this.status===0 || this.status===2) && App_default.width>App_default.height &&
+      if(isMobile() && this.isWaitingRoom && App_default.width>App_default.height &&
         keyboardInset===0 && roster && footer && this.messagesElem.offsetParent===this.element) {
         const base=166;
         roster.dataset.brcLandscape='1';
@@ -24091,7 +24195,7 @@ const startKeyboardOpenTransition = () => {
       }
       if(roster?.dataset.brcLandscape==='1') {
         delete roster.dataset.brcLandscape;
-        if(this.status===0||this.status===2)roster.style.height='166px';
+        if(this.isWaitingRoom)roster.style.height='166px';
       }
 
       // Only mobile registration/preparation loses the roster while typing.
@@ -24178,7 +24282,7 @@ const startKeyboardOpenTransition = () => {
               this.rolesElem.appendChild(img);
             }
           }
-          const yourRoleMsg = this.isHistory&&!this.me()?'История<br/>Роль неизвестна':`Вы<br/>${RuRoles[this.me()?.role - 1]??'Роль неизвестна'}`;
+          const yourRoleMsg = this.isHistory&&!this.me()?'История<br/>Роль неизвестна':`<span class="brc-role-prefix">Вы</span><br/>${RuRoles[this.me()?.role - 1]??'Роль неизвестна'}`;
           let mafia, mir, giveUpButton;
           {
             this.gameInfoElem.innerHTML = "";
@@ -24256,7 +24360,15 @@ const startKeyboardOpenTransition = () => {
                   padding: "1px"
                 }
               });
-              this.meElem.appendChild(this.yourRoleElem);
+              this.meElem.classList.add('brc-own-role');
+        this.yourRoleElem.classList.add('brc-role-label');
+        myRoleImg.classList.add('brc-role-image');
+        myRoleImg.alt = RuRoles[(this.me()?.role ?? 0) - 1] ?? 'Роль неизвестна';
+        this.deadImgElem.classList.add('brc-role-dead');
+        this.myVoteElem.classList.add('brc-role-vote');
+        this.affectedByRolesElem.classList.add('brc-role-effects');
+        nick.classList.add('brc-own-nick');
+        this.meElem.appendChild(this.yourRoleElem);
               this.meElem.appendChild(myRoleImg);
               this.meElem.appendChild(this.deadImgElem);
               this.meElem.appendChild(this.myVoteElem);
@@ -24318,14 +24430,17 @@ const startKeyboardOpenTransition = () => {
               giveUpButton.onclick = () => {
                 if (this.canAct() && this.gameInfoElem.contains(giveUpButton)) App_default.server.send(PacketDataKeys_default.GIVE_UP, { [PacketDataKeys_default.ROOM_OBJECT_ID]: this.roomObjectId });
               };
-              div2.appendChild(mafia);
+              div2.classList.add('brc-game-summary');
+        this.timerEl.classList.add('brc-game-timer');
+        div2.appendChild(mafia);
               div2.appendChild(mir);
               div2.appendChild(this.timerEl);
               div2.appendChild(giveUpButton);
               this.gameInfoElem.appendChild(div2);
             }
           }
-          if (this.me()&&!this.me()?.alive) {
+          if(this.element.classList.contains('brc-game-keyboard')) this.#changeHeightMessagesElem();
+    if (this.me()&&!this.me()?.alive) {
             this.deadImgElem.style.top = this.yourRoleElem.clientHeight + 1 + "px";
             this.deadImgElem.style.display = "flex";
           }
@@ -24355,22 +24470,6 @@ const startKeyboardOpenTransition = () => {
                   this.timerEl.style.marginTop = "0";
                 }
               });
-            } else if (data2[PacketDataKeys_default.TYPE] == PacketDataKeys_default.USER_DATA) {
-              const rows = data2[PacketDataKeys_default.PLAYERS_DATA];
-              if (!Array.isArray(rows)) return;
-              for (const pl of rows) {
-                const uo = pl?.[PacketDataKeys_default.PLAYER_OBJECT_ID];
-                if (typeof uo !== "string" || !uo || !Object.prototype.hasOwnProperty.call(this.playersData, uo)) continue;
-                const effects = pl[PacketDataKeys_default.AFFECTED_BY_ROLES];
-                if (Array.isArray(effects) && effects.every(Number.isInteger)) this.playersData[uo].affectedByRoles = effects;
-                if (typeof pl[PacketDataKeys_default.ALIVE] == "boolean") this.playersData[uo].alive = pl[PacketDataKeys_default.ALIVE];
-                if (typeof pl[PacketDataKeys_default.IS_DAY_ACTION_USED] == "boolean") this.playersData[uo].isDayActionUsed = pl[PacketDataKeys_default.IS_DAY_ACTION_USED];
-                if (typeof pl[PacketDataKeys_default.IS_NIGHT_ACTION_ALTERNATIVE] == "boolean") this.playersData[uo].isNightActionAlternative = pl[PacketDataKeys_default.IS_NIGHT_ACTION_ALTERNATIVE];
-                if (typeof pl[PacketDataKeys_default.IS_NIGHT_ACTION_USED] == "boolean") this.playersData[uo].isNightActionUsed = pl[PacketDataKeys_default.IS_NIGHT_ACTION_USED];
-                if (typeof pl[PacketDataKeys_default.ROLE] == "number") this.playersData[uo].role = pl[PacketDataKeys_default.ROLE];
-                if (typeof pl[PacketDataKeys_default.VOTE] == "number") this.playersData[uo].vote = pl[PacketDataKeys_default.VOTE];
-              }
-              this.updatePlayersGame();
             }
           }).key("bafia-room-active-game");
           this.updatePlayersGame();
@@ -24418,7 +24517,7 @@ const startKeyboardOpenTransition = () => {
 
   roleForCard(key,player){
     const role=player.role??0;
-    if(role>0 || !this.isGame || this.isHistory)return role;
+    if(role>0 || !this.isGame || this.isHistory || !isMafia(this.me()?.role??0) || this.confirmedViewer!==this.viewerPlayerId())return role;
     return this.knownMafiaRoles.get(String(player.playerObjectId??key))??role;
   }
 
@@ -24565,7 +24664,7 @@ const startKeyboardOpenTransition = () => {
               if (this.playersData[uo].affectedByRoles?.includes(3)) action = "";
             })()).case(4 /* MAFIA */, () => this.gameDayTime == 1 && (() => {
               action = "kill";
-              if (isMafia(this.playersData[uo].role ?? 1)) action = "";
+              if (isMafia(displayRole)) action = "";
             })()).case(5 /* LOVER */, () => this.gameDayTime == 0 && (() => {
               action = "_5";
             })()).case(6 /* TERRORIST */, () => this.gameDayTime == 3 && (() => {
