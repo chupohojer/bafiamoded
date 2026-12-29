@@ -1,3 +1,4 @@
+import { chatViewport } from "../utils/ChatViewport";
 import { paintChatIdentity } from '../utils/ChatCosmetics';
 import { keyboardFocusAnchor, keyboardDismissalGuard } from "../utils/KeyboardFocusAnchor";
 import { ChatWindow, ChatAuthors } from "../utils/ChatWindow";
@@ -96,7 +97,19 @@ export default class PrivateChat extends Screen {
     const anchor=keyboardFocusAnchor(field,()=>true);
     this.settleTouchFocus=anchor.settle;
     let tap: {id:number,x:number,y:number,time:number} | null = null;
-    const onEarlyFocus=()=>{ if(tap && performance.now()-tap.time<=450)anchor.prepare(); };
+    const onEarlyFocus = (event: FocusEvent) => {
+      if (tap) {
+        if (performance.now() - tap.time <= 450) anchor.prepare();
+        return;
+      }
+      // A focus can arrive without an input tap (e.g. after a retargeted click).
+      // Protect the actual focus only. Never create focus or cancel the gesture.
+      const vv = window.visualViewport;
+      if (event.isTrusted && document.activeElement === field &&
+          field.selectionStart === field.selectionEnd && vv &&
+          Math.abs(vv.offsetTop) <= 1 && vv.height >= window.innerHeight - 48)
+        anchor.prepare();
+    };
     field.addEventListener('focus',onEarlyFocus,true);
     const onTouchStart = (event: TouchEvent) => {
       tap = null;
@@ -1302,7 +1315,25 @@ export default class PrivateChat extends Screen {
         true
       );
 
+    const fitted = isStandaloneMode && isIOS() && isMobile() && App.win.isMaximum && !App.win.hasTitleBar
+      ? chatViewport(this.element, this.input, App.element) : undefined;
     let keyboardFocused = false;
+    // Preserve the reader's position during keyboard retries and viewport noise.
+    // A CSS transition can still be changing clientHeight when our scroll arrives.
+    let keyboardEndTop: number | null = null;
+    const rememberChatEnd = () => {
+      const list = this.messagesElem;
+      keyboardEndTop = list.scrollHeight - list.clientHeight - list.scrollTop <= 2
+        ? list.scrollTop : null;
+    };
+    const pinMessagesToBottom = () => {
+      const list = this.messagesElem;
+      if (!keyboardFocused || !list.isConnected || list.scrollTop !== keyboardEndTop) return;
+      const end = list.scrollHeight - list.clientHeight;
+      if (end - list.scrollTop <= 2) return;
+      list.scrollTop = end;
+      keyboardEndTop = list.scrollTop;
+    };
     let viewportRaf = 0;
     let baselineRefreshTimer = 0;
     let keyboardOpenTransitionTimer = 0;
@@ -1465,10 +1496,10 @@ export default class PrivateChat extends Screen {
       // A delayed keyboard-close callback must not undo a new focus.
       if((keyboardFocused && viewport) || !this.element.isConnected)return;
       this.element.style.height =
-        App.height + 'px';
+        (fitted ? App.element.clientHeight : App.height) + 'px';
 
       this.element.style.maxHeight =
-        App.height + 'px';
+        (fitted ? App.element.clientHeight : App.height) + 'px';
 
       /*
         Safari may keep a visual viewport pan after keyboard dismissal.
@@ -1500,10 +1531,10 @@ export default class PrivateChat extends Screen {
 
     const applyStableKeyboardInset = () => {
       this.element.style.height =
-        App.height + 'px';
+        (fitted ? App.element.clientHeight : App.height) + 'px';
 
       this.element.style.maxHeight =
-        App.height + 'px';
+        (fitted ? App.element.clientHeight : App.height) + 'px';
 
       this.element.style.transform =
         'translate3d(0, 0, 0)';
@@ -1575,7 +1606,16 @@ export default class PrivateChat extends Screen {
         normalLayout();
         return;
       }
-
+      if (fitted?.apply(closedVisibleBottom)) {
+        this.clearChatFrame(viewportRaf);
+        restoreKeyboardScrollOrigin();
+        viewportRaf = this.chatFrame(() => {
+          if (!keyboardFocused) return;
+          this.settleTouchFocus?.();
+          pinMessagesToBottom();
+        });
+        return;
+      }
       /*
         Safari's typing/caret pan is NOT keyboard geometry.
         Never measure while either the document or the visual viewport is
@@ -1686,14 +1726,12 @@ export default class PrivateChat extends Screen {
 
           applyStableKeyboardInset();
 
-          this.chatFrame(() => {
-            this.messagesElem.scrollTop =
-              this.messagesElem.scrollHeight;
-          });
+          this.chatFrame(pinMessagesToBottom);
         });
     };
 
     const onViewportChange = () => {
+      if (fitted && keyboardFocused) { keyboardLayout(); return; }
       if(!keyboardFocused){refreshClosedBaseline();return;}
 
       /*
@@ -1712,10 +1750,12 @@ export default class PrivateChat extends Screen {
       keyboardLayout();
     };
 
-    const onKeyboardWindowScroll = () => {
+    const onKeyboardWindowScroll = (event: Event) => {
       if(!keyboardFocused)
         return;
 
+      if (event.target === this.messagesElem && this.messagesElem.scrollTop !== keyboardEndTop)
+        rememberChatEnd();
       restoreKeyboardScrollOrigin();
     };
 
@@ -1748,6 +1788,7 @@ export default class PrivateChat extends Screen {
         refreshClosedBaseline();
 
         keyboardFocused = true;
+        rememberChatEnd();
         dismissalGuard.reset();
         stableKeyboardInset = 0;
 
@@ -1786,6 +1827,7 @@ export default class PrivateChat extends Screen {
           scroll origin several times while that animation settles. This
           prevents the chat from getting stuck halfway up the screen.
         */
+        fitted?.reset();
         keyboardFocused = false;
         stableKeyboardInset = 0;
         dismissalGuard.reset();
@@ -1853,6 +1895,7 @@ export default class PrivateChat extends Screen {
     });
 
     const onVisibilityChange = () => {
+      if (fitted && keyboardFocused && document.visibilityState === 'visible') keyboardLayout();
       if(
         document.visibilityState === 'visible' &&
         !keyboardFocused
@@ -1877,6 +1920,7 @@ export default class PrivateChat extends Screen {
     );
 
     this.keyboardCleanup = () => {
+      fitted?.reset();
       dismissalGuard.reset();
       this.initialTouchFocusCleanup?.();
       this.clearChatFrame(

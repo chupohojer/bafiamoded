@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#af303b">
+<title>Крокодил · Bafia</title>
+<style>
+:root{color-scheme:light;--red:#ab2f3d;--reddeep:#81252e;--fg:#302b2b;--muted:#796c68;--canvas:#fffdf8;--line:#d8c9bf;--card:#f1e9df;--surface:#e6dcd1;font-family:Arial,Helvetica,sans-serif}
+*{box-sizing:border-box}body{margin:0;color:var(--fg);background:#252322}button,input{font:inherit}button{cursor:pointer;touch-action:manipulation;color:inherit}button:focus-visible,input:focus-visible{outline:2px solid #b84d58;outline-offset:2px}button:disabled{opacity:.45;cursor:default}.hidden,[hidden]{display:none!important}
+.game{max-width:550px;min-height:100dvh;margin:auto;display:flex;flex-direction:column;background:linear-gradient(148deg,#d7e9e6 0%,#eee5da 54%,#ded9c8 100%);box-shadow:0 0 60px #0c0c0c77}
+header{background:linear-gradient(100deg,#b53640,#9e2835);padding:calc(9px + env(safe-area-inset-top)) 13px 9px;display:flex;align-items:center;gap:12px;color:white;min-height:56px}
+.iconbtn{display:grid;place-items:center;flex:none;width:39px;height:39px;border-radius:10px;border:1px solid #ffffff35;background:#ffffff0d;color:inherit;font-size:22px}header h1{font-size:18px;margin:0 auto 2px 0;font-weight:750;letter-spacing:-.3px}header small{font-size:12px;opacity:.75}.header-copy{flex:1}.demo{font-size:11px;font-weight:bold;border:1px solid #ffffff42;padding:5px 8px;border-radius:6px;text-transform:uppercase;letter-spacing:.6px}
+main{display:flex;flex:1;flex-direction:column;padding:12px;gap:10px;padding-bottom:max(12px,env(safe-area-inset-bottom))}
+.card{border:1px solid #c9bbae;border-radius:12px;background:#f2ebe2;box-shadow:0 2px 5px #33291f0b}
+.score{padding:9px 11px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:7px}.player{display:flex;gap:9px;align-items:center;min-width:0}.player:last-child{justify-content:flex-end;text-align:right}.avatar{width:39px;height:39px;border-radius:50%;background:#80616e;color:#fff;display:grid;place-items:center;font-weight:bold;border:2px solid #faefe4;box-shadow:0 0 0 1px #b9a8a0;flex:none}.avatar.other{background:#50716a}.nickname{font-size:14px;font-weight:bold;white-space:nowrap}.role{font-size:12px;color:var(--muted);margin-top:3px}.points{font-size:23px;font-weight:bold;font-variant-numeric:tabular-nums;white-space:nowrap;text-align:center}.points span{color:#ad9a8a;font-size:15px;margin:0 5px}.round{text-align:center;font-size:11px;color:var(--muted);margin-top:2px}
+.roundbar{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;padding:10px 12px}.tag{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:#88404a}.tag::before{content:"";width:7px;height:7px;border-radius:50%;background:#b63c47}.word{font-size:22px;font-weight:800;letter-spacing:.2px;margin-top:3px}.word.mask{letter-spacing:4px;font-size:20px;overflow-wrap:anywhere}.subtext{font-size:12px;color:var(--muted);margin-top:4px}.timer{display:flex;align-items:center;gap:5px;font-variant-numeric:tabular-nums;font-size:22px;font-weight:750}.timer svg{width:18px;stroke:var(--muted)}.timer.urgent{color:var(--red)}.timebar{grid-column:1/-1;height:4px;background:#d7cabf;border-radius:7px;overflow:hidden}.timebar>i{display:block;background:var(--red);height:100%;width:100%;border-radius:7px;transition:width .25s linear}
+.board{position:relative;overflow:hidden;border-radius:12px;border:1px solid #baa99b;background:var(--canvas);box-shadow:0 3px 7px #34261b12}.canvaswrap{width:100%;aspect-ratio:1;position:relative}.canvaswrap canvas{display:block;width:100%;height:100%;touch-action:none;background:var(--canvas);cursor:crosshair}.board.guess canvas{cursor:default;touch-action:pan-y}.board-label{position:absolute;top:10px;left:10px;border-radius:6px;padding:4px 6px;background:#e7dfd5c4;color:#71645b;font-size:10px;font-weight:bold;pointer-events:none;letter-spacing:.5px;text-transform:uppercase}.choice,.result-layer{position:absolute;inset:0;display:grid;align-content:center;padding:18px;background:#fffaf1ec;text-align:center;z-index:2}.choice h2,.result-layer h2{font-size:21px;margin:0 0 6px}.choice p,.result-layer p{margin:0 0 14px;font-size:13px;color:var(--muted);line-height:1.4}.words{display:grid;gap:7px;max-width:280px;width:100%;margin:auto}.wordbtn{border:1px solid #c9b5ab;background:#f2e7de;border-radius:8px;padding:11px;font-weight:bold;font-size:16px}.wordbtn:hover{border-color:var(--red);background:#f3dfe0}.wordbtn small{font-size:11px;color:var(--muted);font-weight:400;margin-left:5px}
+.toolbar{padding:9px 10px;display:grid;gap:9px}.palette{display:flex;gap:6px;align-items:center;justify-content:space-between}.swatch{width:31px;height:31px;flex:0 1 31px;min-width:22px;border-radius:50%;border:2px solid #fff3e9;background:var(--color);box-shadow:0 0 0 1px #a99c91;position:relative;padding:0}.swatch.selected{box-shadow:0 0 0 2px #9b3140,0 0 0 4px #f6e3df}.swatch.selected:after{content:"✓";font-size:14px;font-weight:bold;color:white;text-shadow:0 1px 3px #000;position:absolute;inset:0;display:grid;place-items:center}.tools{display:flex;align-items:center;gap:5px}.tool{min-width:39px;min-height:41px;border:1px solid #d1c2b5;border-radius:8px;background:#e9ded2;display:grid;place-items:center;flex:none;padding:7px}.tool.active{border-color:#b43d49;background:#eacbd0;color:#922c3a}.tool svg{width:21px;height:21px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.sizes{display:flex;gap:3px;align-items:center;flex:1;min-width:0}.size{flex:1;min-width:26px;min-height:41px;background:transparent;border:1px solid transparent;border-radius:7px;display:grid;place-items:center;padding:0}.size.active{background:#e6d5c9;border-color:#bda99b}.size i{border-radius:50%;background:var(--fg);width:var(--diameter);height:var(--diameter)}.divider{width:1px;height:27px;background:#cebcad;margin:0 1px}
+.chat{padding:8px 10px;display:flex;flex-direction:column;gap:8px;flex:1;min-height:108px}.chathead{display:flex;align-items:center;justify-content:space-between;font-size:12px;font-weight:700;color:#79635b}.chathead span:last-child{font-weight:normal;font-size:11px}.messages{overflow:auto;overscroll-behavior:contain;max-height:136px;min-height:45px;display:flex;flex-direction:column;gap:6px}.msg{font-size:14px;line-height:1.3;max-width:92%;overflow-wrap:anywhere}.msg b{font-size:12px;color:var(--reddeep);margin-right:5px}.msg.system{font-size:12px;color:#7b6e67}.msg.ok{color:#3e7151;font-weight:bold}.msg.self{align-self:flex-end;background:#e5d3c7;padding:6px 9px;border-radius:9px}.guessform{display:flex;gap:7px}.guessform input{flex:1;min-width:0;border:1px solid #c9b8aa;background:var(--canvas);padding:11px 12px;border-radius:9px;font-size:16px}.primary{background:linear-gradient(110deg,#b63b47,#9e2d3a);border:1px solid #a2343c;border-radius:9px;padding:11px 14px;color:white;font-weight:700;font-size:14px;min-height:44px}.secondary{border:1px solid #c1ada0;border-radius:9px;background:#e7dcd0;min-height:42px;padding:9px 12px;font-size:13px;font-weight:700}.row{display:flex;gap:8px}.row>*{flex:1}.hint{font-size:12px;color:#827267;text-align:center;line-height:1.35;margin:1px 0 0}.testpanel{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:#7b6e66;padding:3px 1px}.testpanel .secondary{min-height:34px;font-size:12px;padding:6px 9px}.result-layer .big{font-size:35px;font-weight:800;color:#397250;margin:3px}.result-layer .primary{max-width:280px;width:100%;margin:auto}.start{margin:auto;max-width:430px;padding:24px;text-align:center;display:grid;gap:12px}.start h2{font-size:25px;margin:0}.start p{font-size:15px;color:var(--muted);line-height:1.5;margin:0}.start .draw-icon{font-size:46px}.notice{font-size:12px;color:var(--muted)}.kbd{display:none}
+@media(max-width:365px){main{padding:8px;gap:8px}.tool{min-width:34px;padding:5px}.score{padding:8px;gap:4px}.avatar{width:33px;height:33px}.nickname{font-size:13px}.points{font-size:20px}.player{gap:6px}.swatch{width:28px;height:28px}.word{font-size:20px}}
+@media(min-width:600px){.game{max-width:550px}main{padding:12px 16px}.messages{max-height:160px}}
+@media(max-width:599px){header{padding-top:calc(6px + env(safe-area-inset-top));padding-bottom:6px;min-height:50px}.iconbtn{width:35px;height:35px}main{padding:8px;gap:7px;padding-bottom:max(8px,env(safe-area-inset-bottom))}.score{padding:7px 8px}.roundbar{padding:7px 10px;gap:6px}.word{font-size:20px}.toolbar{padding:7px 8px;gap:7px}.chat{min-height:92px;padding:7px 8px;gap:6px}.messages{min-height:28px;max-height:84px}.testpanel{padding:0 2px}.hint{font-size:11px}}
+.close-toast{position:absolute;z-index:1;bottom:12px;left:50%;transform:translateX(-50%);background:#e9d9a9;color:#725319;border:1px solid #cfb36b;padding:9px 16px;border-radius:9px;box-shadow:0 2px 9px #593b2f20;font-size:15px;font-weight:700;pointer-events:none}.msg.close{font-weight:700;color:#936211}.score{gap:5px}.points{font-size:21px}.roundbar{padding:7px 10px;gap:5px}.tag{font-size:11px}.word{margin-top:2px;font-size:20px}.timer{font-size:20px}.palette{gap:5px}.toolbar{gap:5px;padding:7px 8px}.swatch{width:29px;height:29px}.tool{min-width:36px;min-height:35px;padding:5px}.tool svg{width:19px;height:19px}.size{min-height:35px}.secondary{min-height:35px;padding:6px 8px}.chat{min-height:0;flex:1;gap:5px}.messages{min-height:20px;max-height:84px;flex:1}.row{gap:5px}.row .secondary{font-size:12px}.choice h2{font-size:20px}.choice p{font-size:13px}.choice .wordbtn{padding:10px}.game{max-width:510px}header{min-height:44px;padding-top:calc(5px + env(safe-area-inset-top));padding-bottom:5px}header h1{margin:0}.iconbtn{width:34px;height:34px}.score{min-height:49px;padding:5px 8px}.avatar{width:35px;height:35px}.role{margin-top:1px}
+@media(max-width:599px){main{padding:6px;gap:6px;padding-bottom:max(6px,env(safe-area-inset-bottom))}.game{min-height:100dvh}.canvaswrap{aspect-ratio:1;}.score{padding:5px 7px;gap:4px}.nickname{font-size:13px}.points{font-size:20px}.score .round{font-size:10px}.avatar{width:33px;height:33px}.role{font-size:11px}.roundbar{padding:6px 9px;gap:4px}.toolbar{padding:6px 7px;gap:5px}.swatch{width:27px;height:27px;flex-basis:27px}.tools{gap:4px}.tool{min-width:35px;min-height:35px}.size{min-height:35px}.chat{padding:6px 7px;gap:5px;min-height:0}.messages{min-height:20px;max-height:64px}.guessform input{padding:8px 9px}.guessform .primary{min-height:39px;padding:8px 11px}.row .secondary{min-height:35px}.chathead{font-size:11px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+.game{min-height:100dvh}.nickname{overflow:hidden;text-overflow:ellipsis;max-width:100%;min-width:0}.player>div:last-child,.player:last-child>div:first-child{min-width:0}
+#play{min-height:0}.network{font-size:12px;color:#9a4736;padding:4px 6px;background:#f0dfcc;border-radius:6px;overflow-wrap:anywhere}.confirm{position:fixed;inset:0;background:#251b19a8;z-index:9;display:grid;place-items:center;padding:16px}.confirm section{padding:15px;max-width:300px;width:100%}.confirm h2{font-size:19px;margin:0 0 8px}.confirm p{font-size:14px;line-height:1.4;margin:0 0 12px}.messages{flex:0 1 auto}.choice .wordbtn:disabled{opacity:.5}.canvaswrap canvas{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+@media(max-height:520px){.game{min-height:100dvh}.canvaswrap{aspect-ratio:1;max-width:min(100%,340px);margin:auto}.board{background:var(--canvas)}.chat{flex:0 0 auto}}
+
+/* Keep drawing tools and the answer history within the embedded game. */
+html,body{height:100%;overflow:hidden}
+.game{height:100dvh;min-height:0;overflow:hidden}
+header{flex:none}
+#play{min-height:0;flex:1;overflow:hidden}
+.score,.roundbar,.board,.toolbar{flex:none}
+.canvaswrap{width:min(100%, max(150px, calc(100dvh - 345px)));margin:auto}
+.game.guessing .canvaswrap{width:min(100%, max(130px,calc(100dvh - 278px)))}
+.game:not(.drawing):not(.guessing) .canvaswrap{width:min(100%, max(150px,calc(100dvh - 245px)))}
+.chat{flex:1;min-height:0;overflow:hidden}
+.chathead,.guessform,#drawActions,.network{flex:none}
+.messages{flex:1;min-height:0;max-height:none;overflow-y:auto}
+@media(max-height:385px){#play{overflow-y:auto}.chat{flex:0 0 auto;min-height:70px}.canvaswrap{width:min(100%,220px)}}
+
+/* One visible rectangle owns the complete layout, including during keyboard resize. */
+html.native-guess .guessform{visibility:hidden}
+.game{height:100%;min-height:0}
+.chat{min-height:55px}
+.game.guessing .chat{min-height:96px}
+.canvaswrap{width:min(100%,max(120px,calc(100dvh - 370px)))}
+.game.guessing .canvaswrap{width:min(100%,max(74px,calc(100dvh - 250px)))}
+.game:not(.drawing):not(.guessing) .canvaswrap{width:min(100%,max(120px,calc(100dvh - 220px)))}
+.board{flex-shrink:1;min-height:0}.choice,.result-layer{overflow:auto;align-content:safe center}
+.messages{min-height:24px}
+@media(max-height:550px) and (max-width:599px){
+ header{min-height:38px;padding:3px 8px;gap:8px}
+ .iconbtn{height:30px;width:30px}
+ header h1{font-size:16px}
+ #play{overflow:hidden;padding:4px;gap:4px}
+ .score{min-height:39px;padding:3px 7px}
+ .score .avatar{width:26px;height:26px}
+ .score .points{font-size:17px}
+ .roundbar{padding:4px 8px;gap:2px}
+ .roundbar .word{font-size:16px;margin:0}
+ .roundbar .timer{font-size:17px}
+ .game.guessing .canvaswrap{width:min(100%,max(70px,calc(100dvh - 238px)))}
+ .game.guessing .chat{flex:1;min-height:83px;padding:4px 6px;gap:3px}
+ .game.guessing .messages{min-height:22px}
+ .game.guessing .guessform input,.game.guessing .guessform .primary{min-height:35px;padding:6px 8px}
+ .game:not(.guessing) #play{overflow:auto}
+}
+@media(min-width:600px) and (max-height:550px){
+ .game{max-width:900px}
+ header{min-height:38px;padding:3px 8px}
+ .iconbtn{width:30px;height:30px}
+ #play{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto auto auto minmax(64px,1fr);gap:5px;padding:5px;overflow:hidden}
+ #play .score{grid-column:2;grid-row:1;padding:4px}
+ #play .roundbar{grid-column:2;grid-row:2;padding:4px 8px}
+ #play .toolbar{grid-column:2;grid-row:3;padding:5px;min-width:0}
+ #play .tool{min-width:30px;min-height:32px;padding:4px}
+ #play .size{min-width:20px;min-height:32px}
+ #play .swatch{min-width:19px;width:24px;height:24px;flex-basis:24px}
+ #play .tools{gap:3px}
+ #play .chat{grid-column:2;grid-row:4;min-height:0;padding:5px}
+ #play .board{grid-column:1;grid-row:1/-1;display:grid;place-items:center;min-width:0}
+ #play .canvaswrap{width:min(100%,max(50px,calc(100dvh - 53px)));max-width:none}
+ .choice,.result-layer{overflow:auto;padding:10px;align-content:safe center}
+ .game.guessing .chat{grid-row:3/-1}
+ .game:not(.drawing):not(.guessing) .chat{grid-row:3/-1}
+}
+@media(max-height:300px){
+ .game.guessing .score{display:none}
+ .game.guessing .roundbar{min-height:0}
+ .game.guessing .chat{min-height:64px}
+ .game.guessing .chathead{display:none}
+ .game.guessing .canvaswrap{width:min(100%,max(48px,calc(100dvh - 145px)))}
+}
+@media(min-width:600px) and (max-height:230px){
+ .game.guessing header{min-height:30px;padding:1px 8px}
+ .game.guessing #play{grid-template-rows:0 auto minmax(46px,1fr);gap:3px;padding:3px}
+ .game.guessing #play .chat{grid-row:3/-1;min-height:0}
+ .game.guessing #play .board{grid-row:1/-1}
+ .game.guessing #play .canvaswrap{width:min(100%,max(40px,calc(100dvh - 42px)))}
+ .game.guessing .chat .network{display:none}
+}
+</style>
+</head>
+<body>
+<div class="game">
+<header><button id="exit" type="button" class="iconbtn" aria-label="Закрыть игру">×</button><div class="header-copy"><h1>Крокодил</h1></div><button id="minimize" type="button" class="iconbtn" aria-label="Свернуть">−</button></header>
+<main id="play">
+<section class="card score" aria-label="Счёт">
+<div class="player"><div class="avatar" id="selfAvatar">Т</div><div><div class="nickname" id="selfName">Ты</div><div id="myRole" class="role">Рисуешь</div></div></div>
+<div><div class="points"><b id="me">0</b><span>:</span><b id="them">0</b></div><div class="round">Раунд <b id="round">1</b> / 6</div></div>
+<div class="player"><div><div class="nickname" id="peerName">Соперник</div><div id="otherRole" class="role">Угадывает</div></div><div class="avatar other" id="peerAvatar">С</div></div>
+</section>
+<section class="card roundbar">
+<div><div id="phase" class="tag">Твой ход</div><div id="word" class="word">Выбери слово</div></div>
+<div class="timer" id="timer"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span id="seconds">1:00</span></div>
+<div class="timebar"><i id="progress"></i></div>
+</section>
+<section class="board" id="board">
+<div class="canvaswrap"><canvas id="canvas" aria-label="Холст для рисования"></canvas><div class="close-toast" id="closeToast" role="status" hidden>Близко!</div></div>
+<div class="choice" id="choice"><h2 id="choiceTitle">Подключаемся…</h2><p id="choiceText"></p><div id="choices" class="words"></div></div>
+<div class="result-layer" id="result" hidden><h2 id="resultTitle"></h2><div id="resultPoints" class="big"></div><p id="resultText"></p><button id="next" class="primary">Следующий раунд</button></div>
+</section>
+<section class="card toolbar" hidden id="toolbar" aria-label="Инструменты рисования">
+<div id="palette" class="palette"></div>
+<div class="tools">
+<button class="tool active" id="pen" aria-label="Кисть" title="Кисть"><svg viewBox="0 0 24 24"><path d="m4 17 12-12 3 3L7 20l-4 1zM14 7l3 3"/></svg></button>
+<button class="tool" id="erase" aria-label="Ластик" title="Ластик"><svg viewBox="0 0 24 24"><path d="m3 14 10-10 7 7-10 10H9zM9 8l7 7M10 21h10"/></svg></button>
+<div class="divider"></div><div id="sizes" class="sizes" aria-label="Толщина кисти"></div><div class="divider"></div>
+<button class="tool" id="undo" aria-label="Отменить штрих" title="Отменить"><svg viewBox="0 0 24 24"><path d="M10 8 4 13l6 5M4 13h10a5 5 0 0 0 0-10"/></svg></button>
+<button class="tool" id="redo" aria-label="Вернуть штрих" title="Вернуть"><svg viewBox="0 0 24 24"><path d="m14 8 6 5-6 5m6-5H10a5 5 0 0 1 0-10"/></svg></button>
+<button class="tool" id="clear" aria-label="Очистить холст" title="Очистить"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 10v7m4-7v7"/></svg></button>
+</div>
+</section>
+<section class="card chat"><div class="chathead"><span>Ответы игроков</span><span id="chatStatus">Раунд ещё не начался</span></div><div class="messages" id="messages" aria-live="polite"></div>
+<form class="guessform" id="guessForm" hidden><input id="guess" maxlength="80" placeholder="Напиши своё предположение" aria-label="Твой ответ" autocomplete="off" enterkeyhint="send"><button class="primary">Ответить</button></form>
+<div class="row" id="drawActions" hidden><button class="secondary" id="skip">Пропустить</button></div><div id="network" role="status" class="network" hidden></div></section>
+</main>
+<div id="confirm" class="confirm" hidden><section class="card"><h2>Выйти из игры?</h2><p>Текущий матч завершится для обоих игроков.</p><div class="row"><button id="cancelExit" class="secondary">Отмена</button><button id="confirmExit" class="primary">Выйти</button></div></section></div></div>
+<script src="words.js?v=1"></script>
+<script src="online.js?v=3"></script>
+</body></html>

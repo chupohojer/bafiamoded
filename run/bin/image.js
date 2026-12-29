@@ -21809,6 +21809,83 @@ function missingRoomSnapshotMessages(existing, snapshot) {
 // UIKit may reveal the caret as keyboard frames change, separately from the
 // initial focus({preventScroll:true}). Keep the real input in a safe area
 // during that handoff; a non-interactive mirror occupies its normal flex slot.
+// Only the active full-screen iOS standalone chat temporarily owns these bounds.
+// Keep the launcher's stored maximized geometry intact for dismissal and rotation.
+function chatViewport(root, field, app) {
+  const vv = window.visualViewport;
+  const content = app.parentElement;
+  const frame = content?.parentElement;
+  const host = frame?.parentElement;
+  if (!vv || !content?.matches('.win > .content') || !frame || !host ||
+      host.parentElement !== document.body || getComputedStyle(frame).position !== 'absolute') return;
+  let sheet;
+  let lastHeight = '';
+  const reset = () => {
+    if (!sheet) return;
+    sheet.remove();
+    sheet = undefined;
+    root.removeAttribute('data-chat-window');
+    root.removeAttribute('data-chat-short');
+    frame.removeAttribute('data-chat-frame');
+    host.removeAttribute('data-chat-host');
+    lastHeight = '';
+  };
+  const apply = (closed) => {
+    if (document.activeElement !== field || !root.isConnected || !root.contains(field) ||
+        Math.abs(vv.scale - 1) > .02 || !Number.isFinite(vv.height) ||
+        vv.height < 1 || closed - vv.height < 24) {
+      reset();
+      return false;
+    }
+    // CSS zoom on body is independent of the nested game's own zoom.
+    const scale = parseFloat(getComputedStyle(document.body).zoom) || 1;
+    const h = (vv.height / scale) + 'px';
+    if (!sheet) {
+      host.setAttribute('data-chat-host', '');
+      frame.setAttribute('data-chat-frame', '');
+      root.setAttribute('data-chat-window', '');
+      sheet = document.createElement('style');
+      document.head.append(sheet);
+    }
+    if (h !== lastHeight) {
+      lastHeight = h;
+      sheet.textContent = `
+        body, [data-chat-host], [data-chat-frame] { height:${h} !important }
+        [data-chat-host] { position:relative; overflow:clip }
+        [data-chat-frame] { top:0 !important; transition:none !important }
+        [data-chat-frame] > .content { min-height:0; overflow:hidden !important }
+        [data-chat-window] { height:100% !important; max-height:100% !important;
+          transform:none !important; padding-bottom:0 !important }
+        [data-chat-short] > .brc-info-panel,
+        [data-chat-short]:not(.brc-active) > .brc-roster-panel {
+          max-height:max(0px, calc(100% - 180px)); overflow-y:auto !important
+        }
+      `;
+      // The fitted frame ends at the keyboard. The native accessory can
+      // composite against the page canvas instead of the covered chat.
+      // Paint that canvas from the chat backdrop without changing bounds.
+      try {
+        const backdrop = getComputedStyle(root);
+        const footer = root.querySelector('.brc-footer,.bpc-footer,.bgc-footer');
+        const color = backdrop.backgroundColor;
+        const fallback = footer ? getComputedStyle(footer).backgroundColor : '';
+        const css = sheet.sheet;
+        if (css) {
+          const rule = css.cssRules[css.insertRule('body {}', css.cssRules.length)];
+          const opaque = color && color !== 'transparent' && color !== 'rgba(0, 0, 0, 0)';
+          rule.style.setProperty('background-color', opaque ? color : (fallback || '#eae2da'), 'important');
+          for (const key of ['background-image','background-size','background-position','background-repeat']) {
+            const value = backdrop.getPropertyValue(key);
+            if (value) rule.style.setProperty(key, value, 'important');
+          }
+        }
+      } catch {} // A purely visual enhancement must not affect the keyboard.
+    }
+    return true;
+  };
+  return { apply, reset };
+}
+
 function keyboardFocusAnchor(field                  , eligible               ) {
   const viewport = window.visualViewport;
   let mirror                              ;
@@ -22263,10 +22340,22 @@ prepareOrientationLayout() {
     if(!isIOS() || !field.isConnected ||
       !(window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true))return;
 
-    const anchor=keyboardFocusAnchor(field,()=>!this.isHistory && (this.status===0 || this.status===2));
+    const anchor=keyboardFocusAnchor(field,()=>!this.isHistory);
     this.settleTouchFocus=anchor.settle;
     let tap = null;
-    const onEarlyFocus=()=>{ if(tap && performance.now()-tap.time<=450)anchor.prepare(); };
+    const onEarlyFocus = (event) => {
+      if (tap) {
+        if (performance.now() - tap.time <= 450) anchor.prepare();
+        return;
+      }
+      // A focus can arrive without an input tap (e.g. after a retargeted click).
+      // Protect the actual focus only. Never create focus or cancel the gesture.
+      const vv = window.visualViewport;
+      if (event.isTrusted && document.activeElement === field &&
+          field.selectionStart === field.selectionEnd && vv &&
+          Math.abs(vv.offsetTop) <= 1 && vv.height >= window.innerHeight - 48)
+        anchor.prepare();
+    };
     field.addEventListener('focus',onEarlyFocus,true);
     const onTouchStart = (event) => {
       tap = null;
@@ -23538,6 +23627,8 @@ prepareOrientationLayout() {
           const isStandaloneMode = window.matchMedia(
             "(display-mode: standalone)"
           ).matches || navigator.standalone === true;
+          const fitted = isStandaloneMode && isIOS() && isMobile() && App_default.win.isMaximum && !App_default.win.hasTitleBar && !this.isHistory
+            ? chatViewport(this.element, this.input, App_default.element) : undefined;
           let keyboardFocused = false;
           let viewportRaf = 0;
           let baselineRefreshTimer = 0;
@@ -23558,13 +23649,23 @@ prepareOrientationLayout() {
     };
     const launcherScroller=App_default.element.parentElement?.classList.contains('content') ? App_default.element.parentElement : null;
 
-          const pinMessagesToBottom = () => {
-            const maxScroll = Math.max(
-              0,
-              this.messagesElem.scrollHeight - this.messagesElem.clientHeight
-            );
-            this.messagesElem.scrollTop = maxScroll;
+          // Preserve the reader's position during keyboard retries and viewport noise.
+          // A CSS transition can still be changing clientHeight when our scroll arrives.
+          let keyboardEndTop = null;
+          const rememberChatEnd = () => {
+            const list = this.messagesElem;
+            keyboardEndTop = list.scrollHeight - list.clientHeight - list.scrollTop <= 2
+              ? list.scrollTop : null;
           };
+          const pinMessagesToBottom = () => {
+            const list = this.messagesElem;
+            if (!keyboardFocused || !list.isConnected || list.scrollTop !== keyboardEndTop) return;
+            const end = list.scrollHeight - list.clientHeight;
+            if (end - list.scrollTop <= 2) return;
+            list.scrollTop = end;
+            keyboardEndTop = list.scrollTop;
+          };
+
           const iosAccessoryGapLogical = () => {
             if (!isIOS())
               return 0;
@@ -23647,8 +23748,8 @@ const startKeyboardOpenTransition = () => {
           };
           const normalLayout = () => {
       if((keyboardFocused&&viewport)||!this.element.isConnected)return;
-            this.element.style.height = App_default.height + "px";
-            this.element.style.maxHeight = App_default.height + "px";
+            this.element.style.height = (fitted ? App_default.element.clientHeight : App_default.height) + "px";
+            this.element.style.maxHeight = (fitted ? App_default.element.clientHeight : App_default.height) + "px";
             this.element.style.transform = "translate3d(0, 0, 0)";
             this.element.style.willChange = "";
             this.keyboardInsetLogical = 0;
@@ -23657,8 +23758,8 @@ const startKeyboardOpenTransition = () => {
       this.normalizePrivateViewportHost();
           };
           const applyStableKeyboardInset = () => {
-            this.element.style.height = App_default.height + "px";
-            this.element.style.maxHeight = App_default.height + "px";
+            this.element.style.height = (fitted ? App_default.element.clientHeight : App_default.height) + "px";
+            this.element.style.maxHeight = (fitted ? App_default.element.clientHeight : App_default.height) + "px";
             this.element.style.transform = "translate3d(0, 0, 0)";
             this.element.style.willChange = "";
             this.keyboardInsetLogical = Math.ceil(stableKeyboardInset);
@@ -23693,6 +23794,18 @@ const startKeyboardOpenTransition = () => {
       dismissalGuard.observe(closedVisibleBottom);
             if (!keyboardFocused || !viewport) {
               normalLayout();
+              return;
+            }
+            if (fitted?.apply(closedVisibleBottom)) {
+              cancelAnimationFrame(viewportRaf);
+              restoreKeyboardScrollOrigin();
+              this.keyboardInsetLogical = 0;
+              this.#changeHeightMessagesElem();
+              viewportRaf = requestAnimationFrame(() => {
+                if (!keyboardFocused) return;
+                this.settleTouchFocus?.();
+                pinMessagesToBottom();
+              });
               return;
             }
             const offsetTop = Math.max(
@@ -23748,6 +23861,7 @@ const startKeyboardOpenTransition = () => {
             });
           };
           const onViewportChange = () => {
+            if (fitted && keyboardFocused) { keyboardLayout(); return; }
             if(!keyboardFocused){refreshClosedBaseline();return;}
             if ((window.scrollY || 0) > 1 || (Number(viewport?.offsetTop) || 0) > 1) {
               restoreKeyboardScrollOrigin();
@@ -23756,9 +23870,11 @@ const startKeyboardOpenTransition = () => {
             }
             keyboardLayout();
           };
-          const onKeyboardWindowScroll = () => {
+          const onKeyboardWindowScroll = (event) => {
             if (!keyboardFocused)
               return;
+            if (event.target === this.messagesElem && this.messagesElem.scrollTop !== keyboardEndTop)
+              rememberChatEnd();
             restoreKeyboardScrollOrigin();
           };
           window.addEventListener(
@@ -23785,6 +23901,7 @@ const startKeyboardOpenTransition = () => {
               cancelAnimationFrame(viewportRaf);
               refreshClosedBaseline();
               keyboardFocused = true;
+              rememberChatEnd();
         dismissalGuard.reset();
               stableKeyboardInset = 0;
               startKeyboardOpenTransition();
@@ -23799,6 +23916,7 @@ const startKeyboardOpenTransition = () => {
             () => {
               clearKeyboardSettle();
               cancelAnimationFrame(viewportRaf);
+              fitted?.reset();
               keyboardFocused = false;
               stableKeyboardInset = 0;
         dismissalGuard.reset();
@@ -23846,6 +23964,7 @@ const startKeyboardOpenTransition = () => {
             onKeyboardResize
           ).key("room-chat-keyboard");
           const onVisibilityChange = () => {
+            if (fitted && keyboardFocused && document.visibilityState === 'visible') keyboardLayout();
             if (document.visibilityState === "visible" && !keyboardFocused) {
               normalLayout();
               window.clearTimeout(
@@ -23862,6 +23981,7 @@ const startKeyboardOpenTransition = () => {
             onVisibilityChange
           );
           this.keyboardCleanup = () => {
+            fitted?.reset();
       dismissalGuard.reset();
               clearKeyboardSettle();
       this.initialTouchFocusCleanup?.();
@@ -23912,6 +24032,29 @@ const startKeyboardOpenTransition = () => {
           this.showEndGameResultIfReady();
         }
         #changeHeightMessagesElem() {
+          if (this.element.hasAttribute('data-chat-window')) {
+            const room = this.element;
+            // On short viewports keep the composer reachable without removing game controls.
+            room.toggleAttribute('data-chat-short', room.clientHeight < 350);
+            const footer = room.querySelector('.brc-footer');
+            room.classList.toggle('brc-registration-keyboard', this.status === 0 || this.status === 2);
+            if (this.isGame) {
+              const height = Math.max(48, room.clientHeight - 116) + 'px';
+              this.playersListElem.style.height = height;
+              this.resizablePLElem.style.height = height;
+            }
+            // The roster floats beside the active game. Use physical bounds across both zoom levels.
+            const bounds = room.getBoundingClientRect();
+            const scale = bounds.height / room.clientHeight;
+            if (footer && scale > 0) {
+              // Leave the same 2 CSS px clearance that keyboardFocusAnchor.settle requires.
+              const remaining = bounds.bottom - 2 - this.messagesElem.getBoundingClientRect().top -
+                footer.getBoundingClientRect().height;
+              const margin = parseFloat(getComputedStyle(this.messagesElem).marginBottom) || 0;
+              this.messagesElem.style.height = Math.max(0, Math.floor(remaining / scale - margin)) + 'px';
+              return;
+            }
+          }
           const keyboardInset = this.keyboardInsetLogical;
           const hideRoster=isMobile() && !this.isHistory && (this.status===0 || this.status===2) &&
             keyboardInset>24 && document.activeElement===this.input;
@@ -29499,7 +29642,19 @@ prepareOrientationLayout() {
     const anchor=keyboardFocusAnchor(field,()=>true);
     this.settleTouchFocus=anchor.settle;
     let tap = null;
-    const onEarlyFocus=()=>{ if(tap && performance.now()-tap.time<=450)anchor.prepare(); };
+    const onEarlyFocus = (event) => {
+      if (tap) {
+        if (performance.now() - tap.time <= 450) anchor.prepare();
+        return;
+      }
+      // A focus can arrive without an input tap (e.g. after a retargeted click).
+      // Protect the actual focus only. Never create focus or cancel the gesture.
+      const vv = window.visualViewport;
+      if (event.isTrusted && document.activeElement === field &&
+          field.selectionStart === field.selectionEnd && vv &&
+          Math.abs(vv.offsetTop) <= 1 && vv.height >= window.innerHeight - 48)
+        anchor.prepare();
+    };
     field.addEventListener('focus',onEarlyFocus,true);
     const onTouchStart = (event) => {
       tap = null;
@@ -30180,7 +30335,25 @@ notificationReadBefore = 0;
           const isStandaloneMode = window.matchMedia(
             "(display-mode: standalone)"
           ).matches || navigator.standalone === true;
+          const fitted = isStandaloneMode && isIOS() && isMobile() && App_default.win.isMaximum && !App_default.win.hasTitleBar
+            ? chatViewport(this.element, this.input, App_default.element) : undefined;
           let keyboardFocused = false;
+          // Preserve the reader's position during keyboard retries and viewport noise.
+          // A CSS transition can still be changing clientHeight when our scroll arrives.
+          let keyboardEndTop = null;
+          const rememberChatEnd = () => {
+            const list = this.messagesElem;
+            keyboardEndTop = list.scrollHeight - list.clientHeight - list.scrollTop <= 2
+              ? list.scrollTop : null;
+          };
+          const pinMessagesToBottom = () => {
+            const list = this.messagesElem;
+            if (!keyboardFocused || !list.isConnected || list.scrollTop !== keyboardEndTop) return;
+            const end = list.scrollHeight - list.clientHeight;
+            if (end - list.scrollTop <= 2) return;
+            list.scrollTop = end;
+            keyboardEndTop = list.scrollTop;
+          };
           let viewportRaf = 0;
           let baselineRefreshTimer = 0;
           let keyboardOpenTransitionTimer = 0;
@@ -30255,8 +30428,8 @@ const startKeyboardOpenTransition = () => {
           const normalLayout = () => {
       // A delayed keyboard-close callback must not undo a new focus.
       if((keyboardFocused && viewport) || !this.element.isConnected)return;
-      this.element.style.height = App_default.height + "px";
-            this.element.style.maxHeight = App_default.height + "px";
+      this.element.style.height = (fitted ? App_default.element.clientHeight : App_default.height) + "px";
+            this.element.style.maxHeight = (fitted ? App_default.element.clientHeight : App_default.height) + "px";
             this.element.style.transform = "translate3d(0, 0, 0)";
             this.element.style.willChange = "";
             this.element.style.paddingBottom = "0px";
@@ -30271,8 +30444,8 @@ const startKeyboardOpenTransition = () => {
       this.normalizePrivateViewportHost();
           };
           const applyStableKeyboardInset = () => {
-            this.element.style.height = App_default.height + "px";
-            this.element.style.maxHeight = App_default.height + "px";
+            this.element.style.height = (fitted ? App_default.element.clientHeight : App_default.height) + "px";
+            this.element.style.maxHeight = (fitted ? App_default.element.clientHeight : App_default.height) + "px";
             this.element.style.transform = "translate3d(0, 0, 0)";
             this.element.style.willChange = "";
             this.element.style.paddingBottom = `${Math.ceil(
@@ -30309,6 +30482,16 @@ const startKeyboardOpenTransition = () => {
       dismissalGuard.observe(closedVisibleBottom);
             if (!keyboardFocused || !viewport) {
               normalLayout();
+              return;
+            }
+            if (fitted?.apply(closedVisibleBottom)) {
+              this.clearChatFrame(viewportRaf);
+              restoreKeyboardScrollOrigin();
+              viewportRaf = this.chatFrame(() => {
+                if (!keyboardFocused) return;
+                this.settleTouchFocus?.();
+                pinMessagesToBottom();
+              });
               return;
             }
             const offsetTop = Math.max(
@@ -30367,12 +30550,11 @@ const startKeyboardOpenTransition = () => {
                 )
               );
               applyStableKeyboardInset();
-              this.chatFrame(() => {
-                this.messagesElem.scrollTop = this.messagesElem.scrollHeight;
-              });
+              this.chatFrame(pinMessagesToBottom);
             });
           };
           const onViewportChange = () => {
+            if (fitted && keyboardFocused) { keyboardLayout(); return; }
             if(!keyboardFocused){refreshClosedBaseline();return;}
             if ((window.scrollY || 0) > 1 || (Number(viewport?.offsetTop) || 0) > 1) {
               restoreKeyboardScrollOrigin();
@@ -30381,9 +30563,11 @@ const startKeyboardOpenTransition = () => {
             }
             keyboardLayout();
           };
-          const onKeyboardWindowScroll = () => {
+          const onKeyboardWindowScroll = (event) => {
             if (!keyboardFocused)
               return;
+            if (event.target === this.messagesElem && this.messagesElem.scrollTop !== keyboardEndTop)
+              rememberChatEnd();
             restoreKeyboardScrollOrigin();
           };
           window.addEventListener(
@@ -30407,6 +30591,7 @@ const startKeyboardOpenTransition = () => {
             () => {
               refreshClosedBaseline();
               keyboardFocused = true;
+              rememberChatEnd();
         dismissalGuard.reset();
               stableKeyboardInset = 0;
               startKeyboardOpenTransition();
@@ -30428,6 +30613,7 @@ const startKeyboardOpenTransition = () => {
           this.input.addEventListener(
             "blur",
             () => {
+              fitted?.reset();
               keyboardFocused = false;
               stableKeyboardInset = 0;
         dismissalGuard.reset();
@@ -30474,6 +30660,7 @@ const startKeyboardOpenTransition = () => {
             }
           });
           const onVisibilityChange = () => {
+            if (fitted && keyboardFocused && document.visibilityState === 'visible') keyboardLayout();
             if (document.visibilityState === "visible" && !keyboardFocused) {
               normalLayout();
               this.clearChatDelay(
@@ -30490,6 +30677,7 @@ const startKeyboardOpenTransition = () => {
             onVisibilityChange
           );
           this.keyboardCleanup = () => {
+            fitted?.reset();
       dismissalGuard.reset();
             this.initialTouchFocusCleanup?.();
             this.clearChatFrame(
@@ -31041,6 +31229,474 @@ return {WIDTH,HEAD,LENGTH,HAND_MAX,STEP,rack,world,step,result,simulate,frameDon
 
 // game/src/minigame/GuessEngine.ts
 // A private choice is represented by a salted commitment, not a player ID.
+const BafiaCrocodileWords = [
+  "Кот",
+  "Собака",
+  "Лошадь",
+  "Хомяк",
+  "Кролик",
+  "Ёж",
+  "Белка",
+  "Волк",
+  "Лиса",
+  "Медведь",
+  "Лев",
+  "Тигр",
+  "Жираф",
+  "Слон",
+  "Зебра",
+  "Носорог",
+  "Бегемот",
+  "Верблюд",
+  "Кенгуру",
+  "Обезьяна",
+  "Панда",
+  "Коала",
+  "Олень",
+  "Лось",
+  "Крокодил",
+  "Черепаха",
+  "Ящерица",
+  "Змея",
+  "Лягушка",
+  "Пингвин",
+  "Сова",
+  "Орёл",
+  "Ворона",
+  "Голубь",
+  "Утка",
+  "Гусь",
+  "Петух",
+  "Курица",
+  "Индюк",
+  "Попугай",
+  "Фламинго",
+  "Страус",
+  "Павлин",
+  "Дельфин",
+  "Акула",
+  "Кит",
+  "Осьминог",
+  "Краб",
+  "Креветка",
+  "Медуза",
+  "Улитка",
+  "Бабочка",
+  "Пчела",
+  "Муравей",
+  "Стрекоза",
+  "Паук",
+  "Скорпион",
+  "Кузнечик",
+  "Божья коровка",
+  "Гусеница",
+  "Яблоко",
+  "Груша",
+  "Банан",
+  "Апельсин",
+  "Лимон",
+  "Арбуз",
+  "Дыня",
+  "Ананас",
+  "Виноград",
+  "Клубника",
+  "Вишня",
+  "Малина",
+  "Черника",
+  "Киви",
+  "Кокос",
+  "Персик",
+  "Морковь",
+  "Помидор",
+  "Огурец",
+  "Картошка",
+  "Лук",
+  "Чеснок",
+  "Тыква",
+  "Капуста",
+  "Брокколи",
+  "Баклажан",
+  "Кукуруза",
+  "Перец",
+  "Гриб",
+  "Хлеб",
+  "Булочка",
+  "Пицца",
+  "Бургер",
+  "Хот-дог",
+  "Бутерброд",
+  "Блины",
+  "Пончик",
+  "Торт",
+  "Пирожное",
+  "Мороженое",
+  "Шоколад",
+  "Конфета",
+  "Печенье",
+  "Яйцо",
+  "Сыр",
+  "Сосиска",
+  "Спагетти",
+  "Суши",
+  "Суп",
+  "Шашлык",
+  "Попкорн",
+  "Машина",
+  "Автобус",
+  "Грузовик",
+  "Такси",
+  "Троллейбус",
+  "Трамвай",
+  "Поезд",
+  "Метро",
+  "Велосипед",
+  "Мотоцикл",
+  "Самокат",
+  "Трактор",
+  "Экскаватор",
+  "Бульдозер",
+  "Пожарная машина",
+  "Скорая помощь",
+  "Полицейская машина",
+  "Самолёт",
+  "Вертолёт",
+  "Ракета",
+  "Воздушный шар",
+  "Корабль",
+  "Лодка",
+  "Парусник",
+  "Подводная лодка",
+  "Катер",
+  "Плот",
+  "Санки",
+  "Лыжи",
+  "Скейтборд",
+  "Ролики",
+  "Коляска",
+  "Дом",
+  "Окно",
+  "Дверь",
+  "Замок",
+  "Мост",
+  "Башня",
+  "Маяк",
+  "Палатка",
+  "Иглу",
+  "Пирамида",
+  "Пещера",
+  "Сарай",
+  "Колодец",
+  "Фонтан",
+  "Ветряная мельница",
+  "Школа",
+  "Больница",
+  "Магазин",
+  "Стадион",
+  "Цирк",
+  "Парк",
+  "Зоопарк",
+  "Аквариум",
+  "Завод",
+  "Церковь",
+  "Светофор",
+  "Дорожный знак",
+  "Забор",
+  "Стол",
+  "Стул",
+  "Диван",
+  "Кровать",
+  "Кресло",
+  "Шкаф",
+  "Зеркало",
+  "Лампа",
+  "Свеча",
+  "Часы",
+  "Будильник",
+  "Телефон",
+  "Телевизор",
+  "Компьютер",
+  "Ноутбук",
+  "Наушники",
+  "Микрофон",
+  "Фотоаппарат",
+  "Вентилятор",
+  "Холодильник",
+  "Чайник",
+  "Чашка",
+  "Тарелка",
+  "Ложка",
+  "Вилка",
+  "Нож",
+  "Кастрюля",
+  "Сковорода",
+  "Дуршлаг",
+  "Тостер",
+  "Пылесос",
+  "Утюг",
+  "Стиральная машина",
+  "Зубная щётка",
+  "Расчёска",
+  "Ножницы",
+  "Ключ",
+  "Молоток",
+  "Отвёртка",
+  "Пила",
+  "Топор",
+  "Лопата",
+  "Метла",
+  "Ведро",
+  "Лестница",
+  "Рулетка",
+  "Гаечный ключ",
+  "Кошелёк",
+  "Рюкзак",
+  "Чемодан",
+  "Пакет",
+  "Подарок",
+  "Конверт",
+  "Книга",
+  "Газета",
+  "Карандаш",
+  "Ручка",
+  "Линейка",
+  "Циркуль",
+  "Бинокль",
+  "Телескоп",
+  "Глобус",
+  "Компас",
+  "Магнит",
+  "Фонарик",
+  "Шапка",
+  "Кепка",
+  "Корона",
+  "Шляпа",
+  "Шарф",
+  "Перчатки",
+  "Варежки",
+  "Носки",
+  "Ботинки",
+  "Кроссовки",
+  "Сапоги",
+  "Тапочки",
+  "Футболка",
+  "Платье",
+  "Юбка",
+  "Куртка",
+  "Пальто",
+  "Галстук",
+  "Ремень",
+  "Очки",
+  "Зонт",
+  "Маска",
+  "Браслет",
+  "Кольцо",
+  "Серьги",
+  "Часы наручные",
+  "Пояс",
+  "Солнце",
+  "Луна",
+  "Звезда",
+  "Облако",
+  "Радуга",
+  "Молния",
+  "Снежинка",
+  "Снеговик",
+  "Сосулька",
+  "Капля",
+  "Вулкан",
+  "Гора",
+  "Остров",
+  "Водопад",
+  "Море",
+  "Волна",
+  "Река",
+  "Озеро",
+  "Пляж",
+  "Пустыня",
+  "Лес",
+  "Дерево",
+  "Пальма",
+  "Ёлка",
+  "Берёза",
+  "Дуб",
+  "Кактус",
+  "Цветок",
+  "Роза",
+  "Тюльпан",
+  "Ромашка",
+  "Подсолнух",
+  "Клевер",
+  "Листок",
+  "Жёлудь",
+  "Шишка",
+  "Одуванчик",
+  "Бамбук",
+  "Гитара",
+  "Скрипка",
+  "Флейта",
+  "Труба",
+  "Барабан",
+  "Пианино",
+  "Арфа",
+  "Маракасы",
+  "Мяч",
+  "Футбольные ворота",
+  "Теннисная ракетка",
+  "Шахматы",
+  "Домино",
+  "Игральная карта",
+  "Игровой кубик",
+  "Гантель",
+  "Боксёрская перчатка",
+  "Коньки",
+  "Сноуборд",
+  "Кегля",
+  "Бильярдный кий",
+  "Мишень",
+  "Дротик",
+  "Медаль",
+  "Кубок",
+  "Воздушный змей",
+  "Игрушечный мишка",
+  "Кукла",
+  "Юла",
+  "Кубик Рубика",
+  "Пазл",
+  "Робот",
+  "Монстр",
+  "Повар",
+  "Врач",
+  "Полицейский",
+  "Пожарный",
+  "Космонавт",
+  "Пират",
+  "Рыцарь",
+  "Король",
+  "Принцесса",
+  "Волшебник",
+  "Ведьма",
+  "Клоун",
+  "Балерина",
+  "Дирижёр",
+  "Художник",
+  "Фотограф",
+  "Учитель",
+  "Рыбак",
+  "Садовник",
+  "Почтальон",
+  "Шахтёр",
+  "Строитель",
+  "Пилот",
+  "Капитан",
+  "Футболист",
+  "Фигурист",
+  "Гимнаст",
+  "Ниндзя",
+  "Детектив",
+  "Привидение",
+  "Дракон",
+  "Единорог",
+  "Русалка",
+  "Вампир",
+  "Скелет",
+  "Мумия",
+  "Зомби",
+  "Якорь",
+  "Подкова",
+  "Корзина",
+  "Качели",
+  "Горка",
+  "Песочные часы",
+  "Перо",
+  "Кисть",
+  "Палитра",
+  "Мольберт",
+  "Воздушные шарики",
+  "Конфетти",
+  "Фейерверк",
+  "Ёлочная игрушка",
+  "Гирлянда",
+  "Колокольчик",
+  "Маскарадная маска",
+  "Сердце",
+  "Губы",
+  "Глаз",
+  "Ухо",
+  "Зуб",
+  "Рука",
+  "Отпечаток пальца",
+  "След ноги",
+  "Замочная скважина",
+  "Паутина",
+  "Лабиринт",
+  "Камин",
+  "Подушка",
+  "Одеяло",
+  "Шторы",
+  "Ковёр",
+  "Скворечник",
+  "Кормушка",
+  "Гнездо",
+  "Сачок",
+  "Удочка",
+  "Рыболовный крючок",
+  "Спасательный круг",
+  "Поплавок",
+  "Весло",
+  "Шлем"
+];
+
+
+
+// Authoritative client-side state transition, executed inside the existing
+// Firebase pair CAS. Only a salted commitment is shared while drawing.
+const BafiaCrocodileEngine = (()=>{
+ const alphabet='0123456789abcdefghijklmnopqrstuvwxyz',hex=/^[a-f0-9]{64}$/,saltRx=/^[a-f0-9]{32}$/,
+  slot=x=>x===0||x===1,integer=x=>Number.isSafeInteger(x),fail=m=>{throw new Error(m)};
+ const norm=s=>String(s??'').toLowerCase().trim().replace(/ё/g,'е').replace(/[^а-яa-z0-9]/gi,'');
+ const known=new Set(BafiaCrocodileWords.map(norm));
+ function distance(a,b){const d=Array.from({length:a.length+1},()=>Array(b.length+1).fill(0));for(let i=0;i<=a.length;i++)d[i][0]=i;for(let j=0;j<=b.length;j++)d[0][j]=j;for(let i=1;i<=a.length;i++)for(let j=1;j<=b.length;j++){d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1));if(i>1&&j>1&&a[i-1]===b[j-2]&&a[i-2]===b[j-1])d[i][j]=Math.min(d[i][j],d[i-2][j-2]+1)}return d[a.length][b.length]}
+ function feedback(guess,word){const a=norm(guess),b=norm(word);if(a===b)return 'correct';return a.length>=3&&b.length>=3&&distance(a,b)<=(b.length>=8?2:1)?'close':'wrong'}
+ async function commitment(mid,round,who,word,salt){if(typeof mid!=='string'||!integer(round)||round<1||round>6||!slot(who)||typeof word!=='string'||word.length>45||!known.has(norm(word))||!saltRx.test(salt))fail('Некорректное слово.');const data=new TextEncoder().encode('bafia-crocodile-v1|'+mid+'|'+round+'|'+who+'|'+norm(word)+'|'+salt);return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),x=>x.toString(16).padStart(2,'0')).join('')}
+ function validStrokes(xs){if(!Array.isArray(xs)||xs.length>150)return false;let len=0;for(const x of xs){if(!x||!integer(x.c)||x.c<0||x.c>8||![3,7,13,6,14,26].includes(x.w)||typeof x.e!=='boolean'||typeof x.p!=='string'||x.p.length<4||x.p.length%4!==0||!(/^[0-9a-z]+$/).test(x.p))return false;len+=x.p.length;if(len>18000)return false;for(let i=0;i<x.p.length;i+=2)if(parseInt(x.p.slice(i,i+2),36)>1000)return false}return true}
+ const validText=x=>typeof x==='string'&&x.trim().length>0&&x.length<=80;
+ const validGuess=x=>x&&slot(x.from)&&typeof x.id==='string'&&/^[a-f0-9-]{36}$/.test(x.id)&&validText(x.text)&&Number.isFinite(x.at);
+ const validResult=x=>x&&['correct','timeout','skip'].includes(x.reason)&&(x.word===null||typeof x.word==='string'&&known.has(norm(x.word)))&&integer(x.reward)&&x.reward>=0&&x.reward<=400&&integer(x.remaining)&&x.remaining>=0&&x.remaining<=60&&(x.recipient===null||slot(x.recipient));
+ function validOnline(s){return !!s&&integer(s.round)&&s.round>=1&&s.round<=6&&slot(s.opening)&&slot(s.drawer)&&s.drawer===(s.opening+(s.round-1))%2&&['choose','draw','result','finished'].includes(s.phase)&&Array.isArray(s.scores)&&s.scores.length===2&&s.scores.every(x=>integer(x)&&x>=0&&x<=2400)&&Array.isArray(s.used)&&s.used.length<=6&&s.used.every(w=>typeof w==='string'&&known.has(norm(w)))&&integer(s.seq)&&s.seq>=0&&validStrokes(s.strokes)&&Number.isFinite(s.deadline)&&integer(s.length)&&s.length>=0&&s.length<=45&&(s.commit===null||typeof s.commit==='string'&&hex.test(s.commit))&&(s.pending===null||validGuess(s.pending))&&Array.isArray(s.log)&&s.log.length<=24&&s.log.every(x=>validGuess(x)&&['correct','close','wrong'].includes(x.feedback))&&(s.result===null||validResult(s.result))&&Array.isArray(s.ready)&&s.ready.length===2&&s.ready.every(x=>typeof x==='boolean')&&(s.winner===null||slot(s.winner)||s.winner===-1)}
+ function roundState(round,opening,scores,used){return {round,opening,drawer:(opening+round-1)%2,phase:'choose',scores,used,commit:null,length:0,deadline:0,strokes:[],seq:0,pending:null,log:[],result:null,ready:[false,false],winner:null}}
+ function makeOnlineMatch(invite,id){return {id,game:'crocodile',rev:0,status:'active',busyUntil:0,closedBy:null,state:roundState(1,invite.from,[0,0],[])}}
+ function finish(s,reason,word=null,at=0){const remaining=Math.max(0,Math.min(60,Math.ceil((s.deadline-at)/1000))),reward=reason==='correct'?100+remaining*5:0,recipient=reason==='correct'?1-s.drawer:null;if(recipient!==null)s.scores[recipient]+=reward;if(word&&!s.used.includes(word))s.used.push(word);s.result={reason,word,reward,recipient,remaining};s.pending=null;s.phase='result';s.ready=[false,false]}
+ function apply(m,who,action,t,verified=null){
+  if(!m||m.game!=='crocodile'||m.status!=='active'||!slot(who)||!validOnline(m.state)||!action||action.round!==m.state.round||!Number.isFinite(t))fail('Состояние раунда изменилось.');
+  let s=JSON.parse(JSON.stringify(m.state));const drawer=who===s.drawer;
+  if(action.kind==='choose'){
+   if(!drawer||s.phase!=='choose'||!hex.test(action.hash)||!integer(action.length)||action.length<1||action.length>45)fail('Выбор слова недоступен.');
+   s.commit=action.hash;s.length=action.length;s.deadline=t+60000;s.phase='draw';
+  }else if(action.kind==='draw'){
+   if(!drawer||s.phase!=='draw'||t>=s.deadline||!integer(action.seq)||action.seq<=s.seq||!validStrokes(action.strokes))fail('Рисунок не принят.');
+   s.strokes=action.strokes;s.seq=action.seq;
+  }else if(action.kind==='guess'){
+   if(drawer||s.phase!=='draw'||t>=s.deadline||s.pending||!validText(action.text)||typeof action.id!=='string'||!/^[a-f0-9-]{36}$/.test(action.id)||s.log.some(x=>x.id===action.id))fail('Ответ пока недоступен.');
+   s.pending={id:action.id,from:who,text:action.text.trim(),at:t};
+  }else if(action.kind==='feedback'){
+   if(!drawer||s.phase!=='draw'||!s.pending||s.pending.id!==action.id||verified!==s.commit||typeof action.word!=='string'||!known.has(norm(action.word)))fail('Ответ устарел или слово не подтверждено.');
+   const g=s.pending,verdict=feedback(g.text,action.word);s.log.push({...g,feedback:verdict});s.log=s.log.slice(-24);s.pending=null;
+   if(verdict==='correct')finish(s,'correct',action.word,g.at);
+  }else if(action.kind==='timeout'||action.kind==='skip'){
+   if(s.phase!=='draw'||action.kind==='skip'&&(!drawer||s.pending||t>=s.deadline)||action.kind==='timeout'&&(t<s.deadline||(s.pending&&t<s.deadline+5000)))fail('Раунд ещё продолжается.');
+   // Revealing is optional if the drawer is offline; points are never awarded.
+   const word=drawer&&verified===s.commit&&typeof action.word==='string'&&known.has(norm(action.word))?action.word:null;
+   finish(s,action.kind,word,t);
+  }else if(action.kind==='next'){
+   if(s.phase!=='result'||s.ready[who])fail('Ожидаем второго игрока.');s.ready[who]=true;
+   if(s.ready.every(Boolean)){if(s.round<6)s=roundState(s.round+1,s.opening,s.scores,s.used);else{s.phase='finished';s.winner=s.scores[0]===s.scores[1]?-1:s.scores[0]>s.scores[1]?0:1}}
+  }else fail('Неизвестное действие.');
+  if(!validOnline(s)||JSON.stringify(s).length>36000)fail('Достигнут предел данных раунда.');
+  return {...m,rev:m.rev+1,state:s,status:s.phase==='finished'?'finished':'active'};
+ }
+ return {commitment,makeOnlineMatch,validOnline,apply,validStrokes,feedback};
+})();
+
 const BafiaGuessEngine = (()=>{
  const hex=/^[0-9a-f]{64}$/;const saltRx=/^[0-9a-f]{32}$/; const slot=s=>s===0||s===1;
  const person=x=>Number.isInteger(x)&&x>=0&&x<24;
@@ -31101,9 +31757,10 @@ const hashRx=/^[a-f0-9]{64}$/;
 const clone=x=>x==null?null:JSON.parse(JSON.stringify(x));
 const idOf=app=>String(app?.user?.playerObjectId??'').trim();
 async function hashId(s){const a=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(String(s)));return [...new Uint8Array(a)].map(n=>n.toString(16).padStart(2,'0')).join('');}
-const gameOf=v=>v==='guess'?'guess':v==='bowling'?'bowling':v==='match3'?'match3':v==='darts'?'darts':'pool';
+const gameOf=v=>v==='crocodile'?'crocodile':v==='guess'?'guess':v==='bowling'?'bowling':v==='match3'?'match3':v==='darts'?'darts':'pool';
 const fail=m=>{throw new Error(m);};
 function makeMatch(invite){
+ if(invite.game==='crocodile')return BafiaCrocodileEngine.makeOnlineMatch(invite,crypto.randomUUID());
  if(invite.game==='guess')return BafiaGuessEngine.makeOnlineMatch(invite,crypto.randomUUID());
  if(invite.game==='bowling')return BafiaBowlingEngine.makeOnlineMatch(invite,crypto.randomUUID());
  if(invite.game==='match3')return BafiaMatch3Engine.makeOnlineMatch(invite,crypto.randomUUID());
@@ -31120,7 +31777,7 @@ function parseEnvelope(value){
  if(p===null)return null;
  if(!hashRx.test(p.a)||!hashRx.test(p.b)||p.a===p.b||typeof p.linked!=='boolean')fail('Некорректная связь игроков.');
  if(p.invite&&(!['pending','accepted','declined','cancelled'].includes(p.invite.status)||![0,1].includes(p.invite.from)||!Number.isFinite(p.invite.expiresAt)||typeof p.invite.id!=='string'))fail('Некорректное приглашение.');
- if(p.match&&(!Number.isSafeInteger(p.match.rev)||!['active','finished','closed'].includes(p.match.status)||(p.match.game==='guess'?!BafiaGuessEngine.validOnline(p.match.state):p.match.game==='bowling'?!BafiaBowlingEngine.validOnline(p.match.state):p.match.game==='match3'?!BafiaMatch3Engine.validOnline(p.match.state):(![0,1].includes(p.match.state?.turn)||!Array.isArray(p.match.state?.scores)))||!Number.isFinite(p.match.busyUntil)))fail('Некорректная партия.');
+ if(p.match&&(!Number.isSafeInteger(p.match.rev)||!['active','finished','closed'].includes(p.match.status)||(p.match.game==='crocodile'?!BafiaCrocodileEngine.validOnline(p.match.state):p.match.game==='guess'?!BafiaGuessEngine.validOnline(p.match.state):p.match.game==='bowling'?!BafiaBowlingEngine.validOnline(p.match.state):p.match.game==='match3'?!BafiaMatch3Engine.validOnline(p.match.state):(![0,1].includes(p.match.state?.turn)||!Array.isArray(p.match.state?.scores)))||!Number.isFinite(p.match.busyUntil)))fail('Некорректная партия.');
  return p;
 }
 
@@ -31165,7 +31822,10 @@ function makeSession(app,id){
  function syncPresence(){
   if(!current()||!approved||!connected)return;
   const active=enabled&&document.visibilityState!=='hidden';
-  return (active?set(presenceRef(),{seenAt:serverTimestamp()}):remove(presenceRef())).catch(()=>{});
+  if(!active)return remove(presenceRef()).catch(()=>{});
+  return set(presenceRef(),{seenAt:serverTimestamp(),crocodile:true}).catch(()=>{
+   if(current()&&connected&&enabled&&document.visibilityState!=='hidden')return set(presenceRef(),{seenAt:serverTimestamp()}).catch(()=>{});
+  });
  }
  function startPresence(){
   document.addEventListener('visibilitychange',syncPresence);
@@ -31176,12 +31836,13 @@ function makeSession(app,id){
  function freshPresence(records){
   return current()&&approved&&connected&&Object.values(records||{}).some(row=>Number.isFinite(row?.seenAt)&&row.seenAt<=now()+5000&&row.seenAt>now()-45000);
  }
- async function requireAvailable(target){
+ async function requireAvailable(target,kind='pool'){
   if(target===hash)fail('Нельзя пригласить себя.');
   if(!current()||!approved||!connected)fail('Нет соединения с Firebase.');
   const snap=await get(presenceQuery(target));
   check();
   if(!freshPresence(snap.val()))fail('Игрок сейчас недоступен для мини-игр.');
+  if(kind==='crocodile'&&!Object.values(snap.val()||{}).some(row=>row?.crocodile===true&&Number.isFinite(row.seenAt)&&row.seenAt<=now()+5000&&row.seenAt>now()-45000))fail('Для Крокодила обоим игрокам нужна новая версия Бафии.');
  }
  function watchPlayerAvailable(playerId,callback){
   let stopped=false,unsub=null,tick=null,last=false,records=null;
@@ -31268,16 +31929,23 @@ function makeSession(app,id){
  app.closeSignal?.addEventListener('abort',dispose,{once:true});
  const ready=init();
  const getError=()=>error||(!approved&&initialized?'Не удалось подключиться к Firebase.':approved&&!connected?'Связь с Firebase восстанавливается…':'');
- async function change(fn,overrides=null){
+ async function change(fn,overrides=null,guardRetry=pair?.invite?.status==='pending'||pair?.invite?.game==='crocodile'){
   await ready;check();if(!approved||!connected)fail('Нет соединения с Firebase.');if(!pairId)fail('Связь не найдена.');
   const pid=pairId,requestTime=now(),target=ref(db,'auto/pairs/'+pid);
   try{
-   const result=await runTransaction(target,raw=>{
+   let aborted;
+   const update=raw=>{
     check();if(!raw)fail('Приглашение или связь больше недоступны.');
     const p=parseEnvelope(raw),next=fn(clone(p),requestTime);
     if(next===null)return null;
     return {...raw,...(overrides||{}),version:raw.version+1,updatedBy:uid,updatedAt:serverTimestamp(),payload:JSON.stringify(next)};
-   },{applyLocally:false});
+   };
+   // A retry runs outside the original promise executor. Abort it through
+   // Firebase's supported return value, then propagate the validation error.
+   const result=await runTransaction(target,guardRetry?(raw=>{
+    try{return update(raw);}catch(e){aborted=e;return undefined;}
+   }):update,{applyLocally:false});
+   if(aborted)throw aborted;
    if(!result.committed)fail('Действие не подтверждено.');
    check();
    if(pairId===pid){
@@ -31311,7 +31979,7 @@ function makeSession(app,id){
   try{
   await ready;check();if(!approved||!connected)fail('Нет соединения с Firebase.');
   const target=await hashId(playerId),inviteId=crypto.randomUUID(),pid=crypto.randomUUID();
-  await requireAvailable(target);
+  await requireAvailable(target,kind);
   if(view?.match?.status==='active'||pending(view?.invite))fail('Сначала завершите текущую игру или приглашение.');
   if(pairId)await dropPair();
   const t=now(),inv=newInvite(0,kind,inviteId,t),p={a:hash,b:target,linked:false,invite:inv,match:null};
@@ -31373,7 +32041,7 @@ function makeSession(app,id){
  }
  async function invite(playerId,kind='pool'){
   const target=await hashId(playerId),iid=crypto.randomUUID();
-  await ready;await requireAvailable(target);
+  await ready;await requireAvailable(target,kind);
   return change((p,t)=>{const s=checkPair(p);if((s===0?p.b:p.a)!==target)fail('Сейчас связан другой игрок.');if(pending(p.invite)||p.match?.status==='active')fail('Сначала завершите текущую игру или приглашение.');p.invite=newInvite(s,kind,iid,t);return p;});
  }
  function reply(iid,accept){return change(p=>{const s=checkInvite(p,iid);if(!p.linked||s===p.invite.from)fail('Ответить может только приглашённый игрок.');if(accept&&p.match?.status==='active')fail('Сначала завершите текущую игру.');p.invite.status=accept?'accepted':'declined';if(accept)p.match=makeMatch(p.invite);return p;});}
@@ -31402,6 +32070,13 @@ function makeSession(app,id){
   if(who!==0&&who!==1)fail('Нет активного игрока.');
   const verified=action?.kind==='reveal'?await BafiaGuessEngine.commitment(mid,who,action.id,action.salt):null;
   return change(p=>{const s=checkPair(p);if(p.match?.id!==mid||s!==who)fail('Партия изменилась.');p.match=BafiaGuessEngine.apply(p.match,s,rev,action,verified);return p;});
+ }
+ async function crocodileAction(mid,action){
+  const who=view?.slot;
+  if(who!==0&&who!==1||!action)fail('Нет активного игрока.');
+  const verified=typeof action.word==='string'&&typeof action.salt==='string'&&['feedback','timeout','skip'].includes(action.kind)
+    ?await BafiaCrocodileEngine.commitment(mid,action.round,who,action.word,action.salt):null;
+  return change((p,t)=>{const s=checkPair(p);if(p.match?.id!==mid||s!==who)fail('Партия изменилась.');p.match=BafiaCrocodileEngine.apply(p.match,s,action,t,verified);return p;},null,true);
  }
  function leave(mid){return change(p=>{const s=checkPair(p);if(!p.match||p.match.id!==mid)fail('Партия не найдена.');if(p.match.status==='active')p.match={...p.match,status:'closed',closedBy:s,busyUntil:0};return p;});}
  async function unpair(){
@@ -31432,7 +32107,7 @@ function makeSession(app,id){
   getIncomingInvitesEnabled:()=>enabled,setIncomingInvitesEnabled(v){enabled=!!v;touched=true;persistPref();void syncPresence();recompute();return enabled;},
   getIncomingDirectInvites:()=>clone(inbox),dismissDirectInvite(iid){dismissed.add(iid);recompute();return true;},
   hashPlayerId:hashId,matchesPeer:async x=>view?.peerHash===await hashId(x),matchesAutoPeer:async(x,h)=>h===await hashId(x),matchesDirectPeer:async(x,h)=>h===await hashId(x),
-  watchPlayerAvailable,pollNow:async()=>{await ready;return clone(view);},createDirectInvite,acceptDirectInvite,declineDirectInvite,invite,reply,cancel,shoot,throwDart,readyGem,moveGem,throwBowling,guessAction,leave,unpair
+  watchPlayerAvailable,pollNow:async()=>{await ready;return clone(view);},createDirectInvite,acceptDirectInvite,declineDirectInvite,invite,reply,cancel,shoot,throwDart,readyGem,moveGem,throwBowling,guessAction,crocodileAction,leave,unpair
  };
 }
 return getBafiaPoolOnline;
@@ -33279,6 +33954,7 @@ function openBafiaDarts(app, online = null) {
 }
 
 // game/src/minigame/Match3.ts
+
 const BafiaMatch3Sessions = new WeakMap();
 function getBafiaMatch3Game(app, mode) {
   return BafiaMatch3Sessions.get(app?.element)?.[mode] ?? null;
@@ -33311,16 +33987,19 @@ function openBafiaMatch3(app, online = null) {
   Object.assign(ui.style,{position:iosPortal?'fixed':'absolute',left:'0px',top:'0px',pointerEvents:'none',zIndex:'20001',boxSizing:'border-box',...(iosPortal?{zoom:'1'}:{})});
   const css=document.createElement('style');css.textContent=`
 .bafia-match3-session .bfm3-overlay{position:absolute;inset:0;background:#201716ba;display:grid;place-items:center;pointer-events:auto;box-sizing:border-box;padding:4px}
-.bafia-match3-session .bfm3-overlay[hidden],.bafia-match3-session .bfm3-pill[hidden],.bafia-match3-session .bfm3-native-min[hidden]{display:none!important}
+.bafia-match3-session .bfm3-overlay[hidden],.bafia-match3-session .bfm3-pill[hidden],.bafia-match3-session .bfm3-native-min[hidden],.bafia-match3-session .bfm3-native-result-close[hidden]{display:none!important}
 .bafia-match3-session iframe{width:min(100%,900px);height:100%;border:1px solid #8c5a49;border-radius:11px;box-sizing:border-box;background:#2c2322;box-shadow:0 7px 28px #140d0dbb}
 .bafia-match3-session .bfm3-pill{position:absolute;right:10px;bottom:76px;background:#89363e!important;color:#f1dfc4!important;border:1px solid #d58f76!important;border-radius:24px!important;box-shadow:0 3px 9px #140d0d88;font-size:13px!important;font-weight:700!important;min-height:40px;padding:6px 13px!important;pointer-events:auto;cursor:pointer}
 .bafia-match3-session .bfm3-native-min{position:absolute;top:16px;right:58px;width:36px;height:36px;box-sizing:border-box;display:grid;place-items:center;z-index:2;pointer-events:auto;touch-action:manipulation;cursor:pointer;border:1px solid #9a7771!important;background:linear-gradient(#6a3d43,#493136)!important;border-radius:10px!important;color:#f2e6d8!important;font:22px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif!important;min-width:0!important;min-height:0!important;padding:0!important;margin:0!important;box-shadow:none!important;-webkit-tap-highlight-color:transparent}
 .bafia-match3-session .bfm3-native-min:active{background:#9a4754!important}
+/* Keep the result's primary action in the real, unzoomed iOS document. */
+.bafia-match3-session .bfm3-native-result-close{position:absolute;z-index:3;pointer-events:auto;touch-action:manipulation;box-sizing:border-box;color:#f5e8db!important;background:linear-gradient(#b84650,#963847)!important;border:1px solid #a56865!important;border-radius:9px!important;font:800 16px/1.2 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif!important;min-height:0!important;min-width:0!important;padding:0!important;margin:0!important;box-shadow:none!important;cursor:pointer}
+.bafia-match3-session .bfm3-native-result-close:active{background:#9f3542!important}
 .bafia-match3-session .bfm3-pill:focus-visible{outline:2px solid #e7bc8c;outline-offset:2px}
 `;
   const overlay=document.createElement('div');overlay.className='bfm3-overlay';overlay.hidden=true;
   const iframe=document.createElement('iframe');iframe.title='Три в ряд · Bafia';iframe.setAttribute('allow','fullscreen');
-  const url=new URL('./match3/index.html',document.baseURI);url.searchParams.set('embed','1');url.searchParams.set('mode',mode);url.searchParams.set('v','56');if(iosPortal)url.searchParams.set('nativeMin','1');
+  const url=new URL('./match3/index.html',document.baseURI);url.searchParams.set('embed','1');url.searchParams.set('mode',mode);url.searchParams.set('v','57');if(iosPortal)url.searchParams.set('nativeMin','1');
   const origin=url.origin;
   if(origin!==location.origin)return;
   iframe.src=url.href;
@@ -33330,21 +34009,53 @@ function openBafiaMatch3(app, online = null) {
     else snapshot();
   });
   const nativeMin=document.createElement('button');nativeMin.type='button';nativeMin.className='bfm3-native-min';nativeMin.textContent='−';nativeMin.setAttribute('aria-label','Свернуть');nativeMin.hidden=true;
-  overlay.appendChild(iframe);if(iosPortal)overlay.appendChild(nativeMin);ui.append(css,overlay,pill);
-  // Keep the minimize tap in the unzoomed parent document, not inside the embedded game.
-  function positionNativeMin(){
-    if(!iosPortal||disposed||!shown||!ready||overlay.hidden){nativeMin.hidden=true;return;}
-    nativeMin.hidden=false;
-    try{
-      const target=iframe.contentDocument?.getElementById('minimize'),frame=iframe.getBoundingClientRect(),outer=overlay.getBoundingClientRect();
-      if(!target||!iframe.clientWidth||!iframe.clientHeight||!outer.width||!outer.height)return;
-      const rect=target.getBoundingClientRect(),rx=(frame.width-2*iframe.clientLeft)/iframe.clientWidth,ry=(frame.height-2*iframe.clientTop)/iframe.clientHeight;
-      const sx=outer.width/overlay.clientWidth,sy=outer.height/overlay.clientHeight;
-      if(rect.width<=0||rect.height<=0||rx<=0||ry<=0||sx<=0||sy<=0)return;
-      const next={left:((frame.left+iframe.clientLeft+rect.left*rx-outer.left)/sx)+'px',top:((frame.top+iframe.clientTop+rect.top*ry-outer.top)/sy)+'px',width:(rect.width*rx/sx)+'px',height:(rect.height*ry/sy)+'px',right:'auto'};
-      for(const [key,value] of Object.entries(next))if(nativeMin.style[key]!==value)nativeMin.style[key]=value;
-    }catch{}
+  const resultClose=document.createElement('button');resultClose.type='button';resultClose.className='bfm3-native-result-close';resultClose.textContent='Закрыть игру';resultClose.hidden=true;
+  overlay.appendChild(iframe);if(iosPortal)overlay.append(nativeMin,resultClose);ui.append(css,overlay,pill);
+  let dialogObserver                      =null,observedDocument              =null,hiddenResult                 =null;
+  function hideResultControl(){
+    resultClose.hidden=true;
+    if(hiddenResult){hiddenResult.style.removeProperty('visibility');hiddenResult.removeAttribute('aria-hidden');hiddenResult.removeAttribute('tabindex');hiddenResult=null;}
   }
+  function placeNative(target            ,button            ){
+    const frame=iframe.getBoundingClientRect(),outer=overlay.getBoundingClientRect();
+    if(!iframe.clientWidth||!iframe.clientHeight||!outer.width||!outer.height)return false;
+    const rect=target.getBoundingClientRect(),rx=(frame.width-2*iframe.clientLeft)/iframe.clientWidth,ry=(frame.height-2*iframe.clientTop)/iframe.clientHeight;
+    const sx=outer.width/overlay.clientWidth,sy=outer.height/overlay.clientHeight;
+    if(rect.width<=0||rect.height<=0||rx<=0||ry<=0||sx<=0||sy<=0)return false;
+    const next={left:((frame.left+iframe.clientLeft+rect.left*rx-outer.left)/sx)+'px',top:((frame.top+iframe.clientTop+rect.top*ry-outer.top)/sy)+'px',width:(rect.width*rx/sx)+'px',height:(rect.height*ry/sy)+'px',right:'auto'};
+    for(const [key,value] of Object.entries(next))if(button.style[key]!==value)button.style[key]=value;
+    return true;
+  }
+  function positionNativeMin(){
+    if(!iosPortal||disposed||!shown||!ready||overlay.hidden){nativeMin.hidden=true;hideResultControl();return;}
+    try{
+      const doc=iframe.contentDocument;
+      if(!doc)return;
+      if(observedDocument!==doc){
+        dialogObserver?.disconnect();observedDocument=doc;
+        dialogObserver=new MutationObserver(positionNativeMin);
+        for(const id of ['end-dialog','rule-dialog','close-dialog']){
+          const dialog=doc.getElementById(id);if(dialog)dialogObserver.observe(dialog,{attributes:true,attributeFilter:['open']});
+        }
+      }
+      const result=doc.getElementById('end-dialog')                          ,rematch=doc.getElementById('rematch');
+      const modal=!!doc.querySelector('dialog[open]');
+      const minimizeTarget=doc.getElementById('minimize');
+      nativeMin.hidden=modal||!minimizeTarget||!placeNative(minimizeTarget,nativeMin);
+      const m=current();
+      if(online&&m&&m.status!=='active'&&result?.open&&rematch&&placeNative(rematch,resultClose)){
+        if(hiddenResult!==rematch){hideResultControl();hiddenResult=rematch;rematch.style.visibility='hidden';rematch.setAttribute('aria-hidden','true');rematch.tabIndex=-1;}
+        resultClose.hidden=false;
+      }else hideResultControl();
+    }catch{nativeMin.hidden=true;hideResultControl();}
+  }
+  function nativeResultDismiss(event      ){
+    event.preventDefault();event.stopPropagation();
+    const m=current();if(disposed||!shown||resultClose.hidden||!online||!m||m.status==='active')return;
+    void close();
+  }
+  resultClose.addEventListener('touchend',nativeResultDismiss,{passive:false});
+  resultClose.addEventListener('click',nativeResultDismiss);
   function nativeMinimize(ev){
     ev.preventDefault();ev.stopPropagation();
     if(shown&&!disposed)minimize(true);
@@ -33401,7 +34112,7 @@ function openBafiaMatch3(app, online = null) {
     snapshot();
   }
   function minimize(restore=false){
-    if(disposed||!shown)return;shown=false;nativeMin.hidden=true;
+    if(disposed||!shown)return;shown=false;nativeMin.hidden=true;hideResultControl();
     if(iosPortal){iframe.style.visibility='hidden';iframe.style.pointerEvents='none';}
     overlay.hidden=true;pill.hidden=blocked||suppressed;
     snapshot();if(restore&&!iosPortal)focus(pill.hidden?returnFocus:pill);
@@ -33411,7 +34122,7 @@ function openBafiaMatch3(app, online = null) {
     suppressed=!!value;if(value&&shown)minimize(false);pill.hidden=blocked||suppressed||shown;
   }
   function dispose(restore=false){
-    if(disposed)return;disposed=true;shown=false;
+    if(disposed)return;disposed=true;shown=false;hideResultControl();dialogObserver?.disconnect();dialogObserver=null;observedDocument=null;
     leaveWait.clear();
     observer?.disconnect();window.removeEventListener('resize',anchor);window.visualViewport?.removeEventListener('resize',anchor);window.visualViewport?.removeEventListener('scroll',anchor);window.removeEventListener('message',onMessage);
     app.closeSignal?.removeEventListener('abort',onAppClose);screenHandle?.remove();clearInterval(timer);ui.remove();
@@ -33432,9 +34143,9 @@ function openBafiaMatch3(app, online = null) {
   }
   async function close(){
     if(disposed||!shown)return;
-    if(leaving){if(leaveWait.delayed()) minimize(true);return;}
     if(online&&current()?.status==='finished'){dismissBafiaResult(app,matchId,view.slot);dispose(true);return;}
     if(!online||current()?.status==='closed'){dispose(true);return;}
+    if(leaving){if(leaveWait.delayed()) minimize(true);return;}
     leaving=true;leaveWait.start();snapshot();
     try{await online.transport.leave(matchId);dispose(shown);}
     catch(error){if(!disposed){leaveWait.clear();leaving=false;post('error',{message:String(error?.message||'Не удалось завершить матч.')});snapshot();}}
@@ -33848,6 +34559,373 @@ function openBafiaGuess(app, online = null) {
 
 // game/src/minigame/BilliardsOnlineUI.ts
 const BafiaPoolOnlineControllers = new WeakMap             ();
+const BafiaCrocodileSessions = new WeakMap();
+
+function getBafiaCrocodileGame(app, mode) {
+  return BafiaCrocodileSessions.get(app?.element)?.[mode] ?? null;
+}
+function openBafiaCrocodile(app, online = null) {
+  const host=app?.element;
+  if (!(host instanceof HTMLElement)||!host.isConnected||app.isAlive===false||isBafiaPoolBlocked(app.screen))return;
+  const mode=online?'online':'local',incoming=online?.view?.match;
+  if(!online||!incoming||incoming.game!=='crocodile'||incoming.status==='closed')return;
+  if(online&&incoming?.status==='finished'&&isBafiaResultDismissed(app,incoming.id,online.view.slot))return;
+  let games=BafiaCrocodileSessions.get(host);
+  if(!games){games={};BafiaCrocodileSessions.set(host,games);}
+  if(!online&&games.online?.isActive()){games.online.open();return games.online;}
+  if(!online&&games.online)games.online.dispose(false);
+  if(online&&games.online&&games.online.matchId!==incoming.id)games.online.dispose(false);
+  if(games[mode]){
+    const existing=games[mode];
+    if(online){existing.setPeerName(online.peerName);existing.sync(online.view);}
+    existing.open();return existing;
+  }
+  const matchId=incoming?.id??null;
+  let view=online?.view??null,peerName=String(online?.peerName??'').trim().slice(0,100),serverSample=Number.isFinite(view?.serverNow)?view.serverNow:Date.now(),sampledAt=performance.now();
+  const serverTime=()=>serverSample+Math.max(0,performance.now()-sampledAt);
+  let ready=false,disposed=false,shown=false,blocked=false,suppressed=false,sending=false,leaving=false,connected=true,returnFocus=null;
+  // iOS WebKit can paint a nested iframe at the product of the app's CSS
+  // zooms a second time. Keep the iframe outside both zoomed ancestors.
+  const iosPortal=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+  const mount=iosPortal?document.documentElement:host;
+  const ui=document.createElement('div');ui.className='bafia-crocodile-session';ui.id=online?'bafia-crocodile-online':'bafia-crocodile-local';
+  Object.assign(ui.style,{position:iosPortal?'fixed':'absolute',left:'0px',top:'0px',pointerEvents:'none',zIndex:'20001',boxSizing:'border-box',...(iosPortal?{zoom:'1'}:{})});
+  const css=document.createElement('style');css.textContent=`
+.bafia-crocodile-session .bfcr-overlay{position:absolute;inset:0;background:#201716ba;display:grid;place-items:center;pointer-events:auto;box-sizing:border-box;padding:4px}
+.bafia-crocodile-session .bfcr-overlay[hidden],.bafia-crocodile-session .bfcr-pill[hidden],.bafia-crocodile-session .bfcr-native-min[hidden]{display:none!important}
+.bafia-crocodile-session iframe{width:min(100%,900px);height:100%;border:1px solid #8c5a49;border-radius:11px;box-sizing:border-box;background:#2c2322;box-shadow:0 7px 28px #140d0dbb}
+.bafia-crocodile-session .bfcr-pill{position:absolute;right:10px;bottom:76px;width:max-content;white-space:nowrap;background:#89363e!important;color:#f1dfc4!important;border:1px solid #d58f76!important;border-radius:24px!important;box-shadow:0 3px 9px #140d0d88;font-size:13px!important;font-weight:700!important;min-height:40px;padding:6px 13px!important;pointer-events:auto;cursor:pointer}
+.bafia-crocodile-session .bfcr-native-min{position:absolute;top:16px;right:58px;width:36px;height:36px;box-sizing:border-box;display:grid;place-items:center;z-index:2;pointer-events:auto;touch-action:manipulation;cursor:pointer;border:1px solid #9a7771!important;background:linear-gradient(#6a3d43,#493136)!important;border-radius:10px!important;color:#f2e6d8!important;font:22px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif!important;min-width:0!important;min-height:0!important;padding:0!important;margin:0!important;box-shadow:none!important;-webkit-tap-highlight-color:transparent}
+.bafia-crocodile-session .bfcr-native-min:active{background:#9a4754!important}
+/* Native composer lives outside the iframe so iOS cannot reveal-scroll it. */
+.bafia-crocodile-session .bfcr-native-form{position:absolute;z-index:3;display:flex;gap:7px;align-items:stretch;pointer-events:auto;box-sizing:border-box;margin:0;padding:0}
+.bafia-crocodile-session .bfcr-native-form[hidden]{display:none!important}
+.bafia-crocodile-session .bfcr-native-form input{flex:1;min-width:0;width:0;box-sizing:border-box;background:#fffdf8!important;border:1px solid #c9b8aa!important;color:#302b2b!important;padding:8px 9px!important;border-radius:9px!important;font:16px Arial,sans-serif!important;box-shadow:none!important;margin:0!important}
+.bafia-crocodile-session .bfcr-native-form button{flex:none;box-sizing:border-box;background:linear-gradient(110deg,#b63b47,#9e2d3a)!important;border:1px solid #a2343c!important;color:white!important;font:bold 14px Arial,sans-serif!important;border-radius:9px!important;padding:6px 11px!important;margin:0!important;min-height:0!important;min-width:0!important}
+.bafia-crocodile-session .bfcr-native-form button:disabled{opacity:.45}
+.bafia-crocodile-session .bfcr-pill:focus-visible{outline:2px solid #e7bc8c;outline-offset:2px}
+`;
+  const overlay=document.createElement('div');overlay.className='bfcr-overlay';overlay.hidden=true;
+  const iframe=document.createElement('iframe');iframe.title='Крокодил · Bafia';iframe.setAttribute('allow','fullscreen');
+  const url=new URL('./crocodile/index.html',document.baseURI);url.searchParams.set('embed','1');url.searchParams.set('mode',mode);url.searchParams.set('v','3');if(iosPortal){url.searchParams.set('nativeMin','1');url.searchParams.set('nativeGuess','1');}
+  const origin=url.origin;
+  if(origin!==location.origin)return;
+  iframe.src=url.href;
+  const pill=document.createElement('button');pill.type='button';pill.className='bfcr-pill';pill.textContent=online?'◆ Крокодил · Онлайн':'◆ Крокодил';pill.hidden=true;
+  const leaveWait = watchBafiaLeave(pill, () => {
+    if(shown) minimize(true);
+    else snapshot();
+  });
+  const nativeMin=document.createElement('button');nativeMin.type='button';nativeMin.className='bfcr-native-min';nativeMin.textContent='−';nativeMin.setAttribute('aria-label','Свернуть');nativeMin.hidden=true;
+  const nativeForm=document.createElement('form');nativeForm.className='bfcr-native-form';nativeForm.hidden=true;
+  const nativeGuess=document.createElement('input');nativeGuess.type='text';nativeGuess.maxLength=80;nativeGuess.placeholder='Напиши своё предположение';nativeGuess.setAttribute('aria-label','Твой ответ');nativeGuess.autocomplete='off';nativeGuess.setAttribute('enterkeyhint','send');
+  const nativeSend=document.createElement('button');nativeSend.type='submit';nativeSend.textContent='Ответить';nativeForm.append(nativeGuess,nativeSend);
+  let nativeRound='',closedHeight=0,lastWidth=0,fitSheet                      =null,focusTap                                   =null;
+  const vv=window.visualViewport;
+  const focusAnchor=keyboardFocusAnchor(nativeGuess,()=>iosPortal&&shown&&!nativeForm.hidden);
+  const dismissGuard=keyboardDismissalGuard(nativeGuess,()=>iosPortal&&shown);
+  let releaseTimers         =[];
+  function stopFit(){fitSheet?.remove();fitSheet=null;}
+  function clearReleaseTimers(){for(const id of releaseTimers)window.clearTimeout(id);releaseTimers=[];}
+  function activeEditable(){
+    const active=document.activeElement                    ;
+    return !!active&&(active.matches('input,textarea,[contenteditable]:not([contenteditable=false])')||active.isContentEditable);
+  }
+  function restoreOrigin(){
+    // Never move the document while a Mafia chat or another input owns it.
+    if(disposed||activeEditable())return;
+    if(window.scrollX||window.scrollY||document.documentElement.scrollTop||document.body.scrollTop){
+      document.documentElement.scrollTop=0;document.documentElement.scrollLeft=0;
+      document.body.scrollTop=0;document.body.scrollLeft=0;
+      window.scrollTo(0,0);
+    }
+  }
+  function observeClosed(){
+    if(!vv||Math.abs(vv.scale-1)>.02||!Number.isFinite(vv.height)||vv.height<1)return;
+    // A keyboard left open by another screen is not a closed baseline. A
+    // same-width reopen retains the full layout height, not the old inset.
+    const layout=Math.max(window.innerHeight||0,document.documentElement.clientHeight||0);
+    if(!closedHeight||layout>closedHeight)closedHeight=Math.max(layout,vv.height);
+    if(!activeEditable()&&Math.abs(vv.offsetTop)<=1&&vv.height>=layout-48)
+      closedHeight=Math.max(closedHeight,vv.height);
+  }
+  function fitPage(){
+    // Ownership is exclusive: the temporary page sizing only exists while
+    // the visible Crocodile composer actually has DOM focus.
+    if(!iosPortal||!shown||nativeForm.hidden||!vv||document.activeElement!==nativeGuess||
+       Math.abs(vv.scale-1)>.02||!Number.isFinite(vv.height)||vv.height<1){
+      if(fitSheet)stopFit();return;
+    }
+    if(closedHeight-vv.height<24){if(fitSheet)stopFit();return;}
+    if(!fitSheet){fitSheet=document.createElement('style');fitSheet.setAttribute('data-bfcr-keyboard','');document.head.append(fitSheet);}
+    const scale=parseFloat(getComputedStyle(document.body).zoom)||1;
+    // Do not alter html overflow or the launcher's stored geometry.
+    const rules=`body{height:${vv.height/scale}px!important;overflow:hidden!important;background:#e6dcd1!important}`;
+    if(fitSheet.textContent!==rules)fitSheet.textContent=rules;
+  }
+  function releaseKeyboard(restore=false){
+    clearReleaseTimers();
+    focusTap=null;stopFit();dismissGuard.reset();focusAnchor.reset();
+    if(document.activeElement===nativeGuess)nativeGuess.blur();
+    // The iframe's game keeps running, but no editable element is allowed
+    // to retain focus after the mini-game relinquishes the viewport.
+    try{const active=iframe.contentDocument?.activeElement                    ;if(active?.matches('input,textarea,[contenteditable]'))active.blur();}catch{}
+    nativeForm.hidden=true;
+    if(restore&&iosPortal){
+      restoreOrigin();
+      for(const delay of [50,180,360,700])releaseTimers.push(window.setTimeout(()=>{
+        if(!shown&&!disposed){restoreOrigin();observeClosed();}
+      },delay));
+    }
+  }
+  overlay.appendChild(iframe);if(iosPortal)overlay.append(nativeMin,nativeForm);ui.append(css,overlay,pill);
+  // All coordinates are measured in the unzoomed viewport, including the
+  // placeholder form. Never focus an input inside the nested game document.
+  function placeNative(target            ,element            ){
+    const frame=iframe.getBoundingClientRect(),outer=overlay.getBoundingClientRect();
+    if(!iframe.clientWidth||!iframe.clientHeight||!outer.width||!outer.height)return false;
+    const rect=target.getBoundingClientRect(),rx=(frame.width-2*iframe.clientLeft)/iframe.clientWidth,ry=(frame.height-2*iframe.clientTop)/iframe.clientHeight;
+    const sx=outer.width/overlay.clientWidth,sy=outer.height/overlay.clientHeight;
+    if(rect.width<=0||rect.height<=0||rx<=0||ry<=0||sx<=0||sy<=0)return false;
+    const next={left:((frame.left+iframe.clientLeft+rect.left*rx-outer.left)/sx)+'px',top:((frame.top+iframe.clientTop+rect.top*ry-outer.top)/sy)+'px',width:(rect.width*rx/sx)+'px',height:(rect.height*ry/sy)+'px',right:'auto'};
+    for(const [key,value] of Object.entries(next))if(element.style[key]!==value)element.style[key]=value;
+    return true;
+  }
+  function hideNativeGuess(){nativeForm.hidden=true;focusTap=null;stopFit();dismissGuard.reset();focusAnchor.reset();if(document.activeElement===nativeGuess)nativeGuess.blur();}
+  function positionNativeMin(){
+    if(!iosPortal||disposed||!shown||!ready||overlay.hidden){nativeMin.hidden=true;return;}
+    try{
+      const doc=iframe.contentDocument,target=doc?.getElementById('minimize'),form=doc?.getElementById('guessForm'),input=doc?.getElementById('guess')                         ;
+      if(doc?.getElementById('confirm')?.hidden===false){nativeMin.hidden=true;hideNativeGuess();return;}
+      nativeMin.hidden=!target||!placeNative(target,nativeMin);
+      const m=current(),round=m?m.id+':'+m.state.round:'';
+      if(round!==nativeRound){nativeRound=round;nativeGuess.value='';}
+      if(!form||form.hidden||!input){hideNativeGuess();return;}
+      // A transient zero-sized iframe during relayout must not blur a real
+      // focused composer; wait for the next measured layout.
+      if(!placeNative(form,nativeForm))return;
+      nativeForm.hidden=false;nativeSend.disabled=input.disabled;
+      focusAnchor.settle();
+    }catch{hideNativeGuess();}
+  }
+  nativeForm.onsubmit=event=>{
+    event.preventDefault();
+    if(nativeSend.disabled||!nativeGuess.value.trim())return;
+    try{
+      const doc=iframe.contentDocument,input=doc?.getElementById('guess')                         ,form=doc?.getElementById('guessForm')                        ;
+      if(!input||!form||input.disabled||form.hidden||doc?.getElementById('confirm')?.hidden===false)return;
+      input.value=nativeGuess.value;form.requestSubmit();
+      if(!input.value)nativeGuess.value='';
+      positionNativeMin();
+    }catch{}
+  };
+  nativeGuess.addEventListener('touchstart',e=>{const t=e.touches[0];focusTap=e.touches.length===1&&document.activeElement!==nativeGuess?{x:t.clientX,y:t.clientY,id:t.identifier}:null;},{passive:true});
+  nativeGuess.addEventListener('touchmove',e=>{const t=e.touches[0];if(focusTap&&(!t||Math.hypot(t.clientX-focusTap.x,t.clientY-focusTap.y)>10))focusTap=null;},{passive:true});
+  nativeGuess.addEventListener('touchcancel',()=>{focusTap=null;},{passive:true});
+  nativeGuess.addEventListener('touchend',e=>{const t=e.changedTouches[0],tap=focusTap;focusTap=null;if(!tap||!t||t.identifier!==tap.id||e.touches.length||!e.cancelable)return;focusAnchor.prepare();try{nativeGuess.focus({preventScroll:true});if(document.activeElement===nativeGuess)e.preventDefault();}catch{}},{passive:false});
+  // A retargeted tap may focus the composer without its own touchend.
+  nativeGuess.addEventListener('focus',event=>{
+    if(event.isTrusted&&document.activeElement===nativeGuess&&vv&&
+       nativeGuess.selectionStart===nativeGuess.selectionEnd&&Math.abs(vv.offsetTop)<=1&&
+       vv.height>=window.innerHeight-48)focusAnchor.prepare();
+  },true);
+  nativeGuess.addEventListener('focus',()=>{if(!shown||nativeForm.hidden){nativeGuess.blur();return;}observeClosed();anchor();});
+  nativeGuess.addEventListener('blur',()=>{focusAnchor.reset();stopFit();dismissGuard.reset();if(shown)anchor();});
+  // A tap in the game document must dismiss the native composer as well.
+  // Keep scrolling, selecting text, long presses and taps in the form native.
+  let tapDocument              =null,tapCleanup                =null;
+  function bindOutsideTap(){
+    let doc              =null;try{doc=iframe.contentDocument;}catch{}
+    if(!doc||doc===tapDocument)return;
+    tapCleanup?.();tapDocument=doc;
+    let tap                                               =null,lastTouch=-Infinity;
+    const outside=(target                 )=>{
+      const node=target                ;
+      return !node?.closest?.('input,textarea,form,[contenteditable],select');
+    };
+    const dismiss=()=>{
+      if(disposed||!shown||overlay.hidden||doc?.getElementById('guessForm')?.hidden!==false)return;
+      if(iosPortal)nativeGuess.blur();
+      else (doc?.getElementById('guess')                         )?.blur();
+    };
+    const onStart=(event           )=>{
+      lastTouch=performance.now();const t=event.touches[0];
+      tap=event.touches.length===1&&outside(event.target)?{id:t.identifier,x:t.clientX,y:t.clientY,time:lastTouch}:null;
+    };
+    const onMove=(event           )=>{
+      const t=event.touches[0];
+      if(!tap||event.touches.length!==1||!t||t.identifier!==tap.id||Math.hypot(t.clientX-tap.x,t.clientY-tap.y)>10)tap=null;
+    };
+    const onEnd=(event           )=>{
+      lastTouch=performance.now();const t=event.changedTouches[0],start=tap;tap=null;
+      if(start&&t&&t.identifier===start.id&&!event.touches.length&&lastTouch-start.time<550&&
+        Math.hypot(t.clientX-start.x,t.clientY-start.y)<=10&&outside(event.target))dismiss();
+    };
+    const onCancel=()=>{tap=null;lastTouch=performance.now();};
+    const onClick=(event           )=>{if(performance.now()-lastTouch>700&&event.detail>0&&outside(event.target))dismiss();};
+    const options={capture:true,passive:true};
+    doc.addEventListener('touchstart',onStart,options);doc.addEventListener('touchmove',onMove,options);
+    doc.addEventListener('touchend',onEnd,options);doc.addEventListener('touchcancel',onCancel,options);
+    doc.addEventListener('click',onClick,true);
+    tapCleanup=()=>{doc?.removeEventListener('touchstart',onStart,true);doc?.removeEventListener('touchmove',onMove,true);
+      doc?.removeEventListener('touchend',onEnd,true);doc?.removeEventListener('touchcancel',onCancel,true);
+      doc?.removeEventListener('click',onClick,true);tap=null;tapDocument=null;};
+  }
+  overlay.addEventListener('click',event=>{if(event.target===overlay&&shown&&iosPortal)nativeGuess.blur();});
+  function nativeMinimize(ev){
+    ev.preventDefault();ev.stopPropagation();
+    if(shown&&!disposed)minimize(true);
+  }
+  nativeMin.addEventListener('touchend',nativeMinimize,{passive:false});
+  nativeMin.addEventListener('click',nativeMinimize);
+  function anchor(){
+    if(disposed||!host.isConnected)return;
+    const t=host.getBoundingClientRect();
+    if(iosPortal){
+      // Coordinates are already physical CSS pixels; never multiply them by
+      // app.zoom or body.zoom again. Fixed root portal has effective zoom 1.
+      const width=window.innerWidth;
+      const rotated=lastWidth&&Math.abs(lastWidth-width)>24;lastWidth=width;
+      if(rotated){closedHeight=0;stopFit();dismissGuard.reset();focusAnchor.reset();if(document.activeElement===nativeGuess)nativeGuess.blur();}
+      observeClosed();
+      const boundsWidth=vv?.width??document.documentElement.clientWidth,boundsHeight=vv?.height??document.documentElement.clientHeight;
+      const x=vv?.offsetLeft??0,y=vv?.offsetTop??0;
+      if(!shown){
+        // A collapsed game must not keep a viewport-sized fixed root moving
+        // with another chat's keyboard, nor run its focus/fit code.
+        if(fitSheet)stopFit();
+        if(activeEditable())return;
+        const w=Math.min(t.width,boundsWidth),h=Math.min(t.height,boundsHeight);
+        if(w<1||h<1)return;
+        const left=x+Math.max(0,Math.min(t.left-x,boundsWidth-w)),top=y+Math.max(0,Math.min(t.top-y,boundsHeight-h));
+        const next={left:(left+w)+'px',top:(top+h)+'px',width:'0px',height:'0px'};
+        for(const [key,value] of Object.entries(next))if(ui.style[key]!==value)ui.style[key]=value;
+        return;
+      }
+      fitPage();
+      const keyboard=document.activeElement===nativeGuess;
+      const w=Math.min(t.width,boundsWidth),h=keyboard?boundsHeight:Math.min(t.height,boundsHeight);
+      if(w<1||h<1)return;
+      const left=x+Math.max(0,Math.min(t.left-x,boundsWidth-w)),top=keyboard?y:y+Math.max(0,Math.min(t.top-y,boundsHeight-h));
+      const next={left:left+'px',top:top+'px',width:w+'px',height:h+'px'};
+      for(const [key,value] of Object.entries(next))if(ui.style[key]!==value)ui.style[key]=value;
+      positionNativeMin();if(closedHeight)dismissGuard.observe(closedHeight);return;
+    }
+    const w=host.clientWidth,h=host.clientHeight;if(w<1||h<1)return;
+    Object.assign(ui.style,{left:'0px',top:'0px',width:w+'px',height:h+'px'});
+    const r=ui.getBoundingClientRect(),sx=r.width/w,sy=r.height/h;
+    if(sx>0&&sy>0){ui.style.left=((t.left-r.left)/sx)+'px';ui.style.top=((t.top-r.top)/sy)+'px';}
+  }
+  function current(){return view?.match?.id===matchId&&view.match.game==='crocodile'?view.match:null;}
+  function post(type,data={}){
+    if(ready&&!disposed&&iframe.contentWindow)iframe.contentWindow.postMessage({channel:'bafia-crocodile-v1',type,...data},origin);
+  }
+  function snapshot(){
+    if(!online){post('config',{mode:'local',visible:shown});return;}
+    const m=current();
+    if(m)post('config',{mode:'online',visible:shown,connected,slot:view.slot,match:m,peerName,selfName:String(app.user?.username??'Ты').slice(0,100),serverNow:serverTime(),sending:sending||leaving});
+  }
+  function sync(next){
+    if(disposed||!online)return;
+    if(!next){connected=false;snapshot();return;}
+    if(next.match?.id!==matchId||next.match.game!=='crocodile'){dispose(false);return;}
+    if(current()&&next.match.rev<current().rev)return;
+    view=next;connected=online.transport.canInvite!==false;
+    if(leaving && next.match.status==='closed'){dispose(shown);return;}
+    // Name-cache and UI refreshes can repeat the exact same server sample.
+    // Never rewind the clock or resurrect a completed throw.
+    if(Number.isFinite(next.serverNow)&&next.serverNow>serverSample){serverSample=next.serverNow;sampledAt=performance.now();}
+    snapshot();
+  }
+  function setPeerName(name){
+    name=String(name??'').trim().slice(0,100);if(name&&name!==peerName){peerName=name;snapshot();}
+  }
+  function focus(el){try{el?.focus({preventScroll:true});}catch{}}
+  function open(){
+    if(disposed||suppressed||isBafiaPoolBlocked(app.screen))return;
+    if(!shown){lastStrokeRound=0;returnFocus=document.activeElement;clearReleaseTimers();stopFit();dismissGuard.reset();focusAnchor.reset();focusTap=null;if(iosPortal&&activeEditable())(document.activeElement               )?.blur();if(iosPortal)restoreOrigin();observeClosed();shown=true;blocked=false;games.local!==session&&games.local?.suppress(true);getBafiaPoolGame(app,'local')?.suppress(true);if(ui.parentNode!==mount)mount.appendChild(ui);overlay.hidden=false;iframe.style.visibility='visible';iframe.style.pointerEvents='auto';pill.hidden=true;anchor();}
+    if(online){const next=online.transport.getView();if(next)sync(next);}
+    snapshot();
+  }
+  function minimize(restore=false){
+    if(disposed||!shown)return;
+    const m=current();
+    lastStrokeRound=m?.status==='active'&&m.state.phase==='draw'&&m.state.drawer===view.slot&&!blocked&&!suppressed?m.state.round:0;
+    shown=false;nativeMin.hidden=true;releaseKeyboard(true);
+    if(iosPortal){iframe.style.visibility='hidden';iframe.style.pointerEvents='none';}
+    overlay.hidden=true;pill.hidden=blocked||suppressed;if(iosPortal)anchor();
+    snapshot();if(restore&&!iosPortal)focus(pill.hidden?returnFocus:pill);
+    if(!online||current()?.status!=='active')getBafiaPoolGame(app,'local')?.suppress(false);
+  }
+  function suppress(value){
+    suppressed=!!value;if(value&&shown)minimize(false);pill.hidden=blocked||suppressed||shown;
+  }
+  function dispose(restore=false){
+    if(disposed)return;shown=false;releaseKeyboard();if(iosPortal)restoreOrigin();disposed=true;tapCleanup?.();tapCleanup=null;focusAnchor.dispose();stopFit();
+    leaveWait.clear();
+    observer?.disconnect();window.removeEventListener('resize',anchor);window.visualViewport?.removeEventListener('resize',anchor);window.visualViewport?.removeEventListener('scroll',anchor);window.removeEventListener('message',onMessage);
+    app.closeSignal?.removeEventListener('abort',onAppClose);screenHandle?.remove();clearInterval(timer);ui.remove();
+    if(games[mode]===session)delete games[mode];
+    if(online)games.local?.suppress(false);
+    getBafiaPoolGame(app,'local')?.suppress(false);
+    if(restore&&!iosPortal&&returnFocus?.isConnected)focus(returnFocus);
+  }
+  let lastStrokeRound=0;
+  async function crocodileAction(data){
+    const m=current();
+    const automatic=['feedback','timeout'].includes(data.action?.kind);
+    // Only the last local canvas from the just-minimized round may finish syncing.
+    const finalStroke=!shown&&!blocked&&!suppressed&&lastStrokeRound>0&&
+      data.action?.kind==='draw'&&data.action.round===lastStrokeRound;
+    const rejectAction=message=>{
+      const a=data.action,latest=current();
+      const failed=a?.kind==='guess'&&typeof a.text==='string'&&a.text.length<=80&&
+        latest?.status==='active'&&latest.state.phase==='draw'&&latest.state.round===a.round&&
+        latest.state.drawer!==view.slot&&!latest.state.log.some(x=>x.id===a.id)&&latest.state.pending?.id!==a.id;
+      if(failed&&iosPortal&&!nativeGuess.value&&nativeRound===matchId+':'+a.round)nativeGuess.value=a.text;
+      post('error',{message,...(failed?{failedGuess:a.id}:{})});
+    };
+    if(!online||!connected||sending||leaving||(!automatic&&((!shown&&!finalStroke)||isBafiaPoolBlocked(app.screen)))||m?.status!=='active'||!data.action||data.action.round!==m.state.round){rejectAction('Сейчас ход недоступен.');snapshot();return;}
+    if(finalStroke)lastStrokeRound=0;
+    sending=true;snapshot();
+    try{const next=await online.transport.crocodileAction(matchId,data.action);if(!disposed)sync(next);}
+    catch(error){if(!disposed)rejectAction(String(error?.message||'Не удалось выполнить ход.'));}
+    finally{sending=false;if(!disposed)snapshot();}
+  }
+  async function close(){
+    if(disposed||!shown)return;
+    if(leaving){if(leaveWait.delayed()) minimize(true);return;}
+    if(online&&current()?.status==='finished'){dismissBafiaResult(app,matchId,view.slot);dispose(true);return;}
+    if(!online||current()?.status==='closed'){dispose(true);return;}
+    leaving=true;leaveWait.start();snapshot();
+    try{await online.transport.leave(matchId);dispose(shown);}
+    catch(error){if(!disposed){leaveWait.clear();leaving=false;post('error',{message:String(error?.message||'Не удалось завершить матч.')});snapshot();}}
+  }
+  function onMessage(event){
+    if(disposed||event.origin!==origin||event.source!==iframe.contentWindow||event.data?.channel!=='bafia-crocodile-v1')return;
+    const data=event.data;
+    if(data.type==='ready'){ready=true;bindOutsideTap();positionNativeMin();snapshot();return;}
+    if(data.type==='layout'){positionNativeMin();return;}
+    if(data.type==='minimize'&&shown){minimize(true);return;}
+    if(data.type==='close'){void close();return;}
+    if(data.type==='action'){void crocodileAction(data);}
+  }
+  window.addEventListener('message',onMessage);window.addEventListener('resize',anchor);if(iosPortal){window.visualViewport?.addEventListener('resize',anchor);window.visualViewport?.addEventListener('scroll',anchor);}
+  const observer=typeof ResizeObserver==='function'?new ResizeObserver(anchor):null;observer?.observe(host);
+  const onAppClose=()=>dispose(false);
+  app.closeSignal?.addEventListener('abort',onAppClose,{once:true});
+  const screenHandle=app.on('screenChange',next=>{blocked=isBafiaPoolBlocked(next);if(shown)minimize(false);pill.hidden=blocked||suppressed||shown;});
+  const timer=window.setInterval(()=>{
+    if(!host.isConnected||app.isAlive===false){dispose(false);return;}
+    if(iosPortal&&ui.isConnected)anchor();
+    const now=isBafiaPoolBlocked(app.screen);
+    if(now!==blocked){blocked=now;if(now&&shown)minimize(false);pill.hidden=blocked||suppressed||shown;}
+  },200);
+  const session={matchId,open,sync,setPeerName,dispose,suppress,isActive:()=>online?current()?.status==='active':true};
+  games[mode]=session;pill.onclick=open;
+  if(online)games.local?.suppress(true);
+  open();return session;
+}
 function initBafiaPoolOnline(app) {
   const host=app?.element, account=String(app?.user?.playerObjectId??'');
   if(!(host instanceof HTMLElement)||!host.isConnected||app.isAlive===false||!account)return null;
@@ -33905,10 +34983,10 @@ function initBafiaPoolOnline(app) {
   localGames.append(localPool,localDarts,localMatch3,localBowling,localGuess);
   localCard.append(el('h3','','Тренировка'),el('p','','Локальная игра без подключения и приглашений.'),localGames);
   const targetCard=el('section','bpo-card'),targetTitle=el('h3','','Пригласить в игру'),targetCopy=el('p','','Выберите игру.'),
-    invitePool=btn('bpo-primary','Бильярд'),inviteDarts=btn('bpo-primary','Дартс'),inviteMatch3=btn('bpo-primary','Три в ряд'),inviteBowling=btn('bpo-primary','Боулинг'),inviteGuess=btn('bpo-primary','Угадай, кого загадал?'),targetGames=el('div','bpo-game-actions');
-  targetGames.append(invitePool,inviteDarts,inviteMatch3,inviteBowling,inviteGuess);targetCard.append(targetTitle,targetCopy,targetGames);targetCard.hidden=true;
+    invitePool=btn('bpo-primary','Бильярд'),inviteDarts=btn('bpo-primary','Дартс'),inviteMatch3=btn('bpo-primary','Три в ряд'),inviteBowling=btn('bpo-primary','Боулинг'),inviteGuess=btn('bpo-primary','Угадай, кого загадал?'),inviteCrocodile=btn('bpo-primary','Крокодил'),targetGames=el('div','bpo-game-actions');
+  targetGames.append(invitePool,inviteDarts,inviteMatch3,inviteBowling,inviteGuess,inviteCrocodile);targetCard.append(targetTitle,targetCopy,targetGames);targetCard.hidden=true;
   const onlineCard=el('section','bpo-card'),pairStatus=el('div','bpo-status','Подключаемся…');
-  onlineCard.append(el('h3','','Онлайн-партия'),pairStatus,el('p','','Откройте профиль игрока, нажмите «Пригласить в игру» и выберите бильярд, дартс, три в ряд, боулинг или «Угадай, кого загадал?». Приглашение появится в Бафии без кода и личных сообщений.'));
+  onlineCard.append(el('h3','','Онлайн-партия'),pairStatus,el('p','','Откройте профиль игрока, нажмите «Пригласить в игру» и выберите бильярд, дартс, три в ряд, боулинг, «Угадай, кого загадал?» или Крокодил. Приглашение появится в Бафии без кода и личных сообщений.'));
   const pairedText=el('p','','Связь установлена. Откройте профиль связанного игрока и нажмите «Пригласить в игру».');pairedText.hidden=true;
   const pairActionRow=el('div','bpo-row'),unpair=btn('','Разорвать связь');pairActionRow.appendChild(unpair);pairActionRow.hidden=true;
   const unpairConfirm=el('div','bpo-confirm');unpairConfirm.hidden=true;
@@ -33935,11 +35013,11 @@ function initBafiaPoolOnline(app) {
   }
   function focus(n){try{n?.focus({preventScroll:true});}catch{}}
   function setText(n,t){if(n.textContent!==t)n.textContent=t;}
-  const kinds=['pool','darts','match3','bowling','guess'];
-  function gameKind(value){return value==='guess'?'guess':value==='bowling'?'bowling':value==='match3'?'match3':value==='darts'?'darts':'pool';}
-  function gameName(value){return gameKind(value)==='guess'?'«Угадай, кого загадал?»':gameKind(value)==='bowling'?'боулинг':gameKind(value)==='match3'?'три в ряд':gameKind(value)==='darts'?'дартс':'бильярд';}
-  function gameSession(kind,mode){return gameKind(kind)==='guess'?getBafiaGuessGame(app,mode):gameKind(kind)==='bowling'?getBafiaBowlingGame(app,mode):gameKind(kind)==='match3'?getBafiaMatch3Game(app,mode):gameKind(kind)==='darts'?getBafiaDartsGame(app,mode):getBafiaPoolGame(app,mode);}
-  function gameOpen(kind,options=null){return gameKind(kind)==='guess'?openBafiaGuess(app,options):gameKind(kind)==='bowling'?openBafiaBowling(app,options):gameKind(kind)==='match3'?openBafiaMatch3(app,options):gameKind(kind)==='darts'?openBafiaDarts(app,options):openBafiaBilliards(app,options);}
+  const kinds=['pool','darts','match3','bowling','guess','crocodile'];
+  function gameKind(value){return value==='crocodile'?'crocodile':value==='guess'?'guess':value==='bowling'?'bowling':value==='match3'?'match3':value==='darts'?'darts':'pool';}
+  function gameName(value){return gameKind(value)==='crocodile'?'«Крокодил»':gameKind(value)==='guess'?'«Угадай, кого загадал?»':gameKind(value)==='bowling'?'боулинг':gameKind(value)==='match3'?'три в ряд':gameKind(value)==='darts'?'дартс':'бильярд';}
+  function gameSession(kind,mode){return gameKind(kind)==='crocodile'?getBafiaCrocodileGame(app,mode):gameKind(kind)==='guess'?getBafiaGuessGame(app,mode):gameKind(kind)==='bowling'?getBafiaBowlingGame(app,mode):gameKind(kind)==='match3'?getBafiaMatch3Game(app,mode):gameKind(kind)==='darts'?getBafiaDartsGame(app,mode):getBafiaPoolGame(app,mode);}
+  function gameOpen(kind,options=null){return gameKind(kind)==='crocodile'?openBafiaCrocodile(app,options):gameKind(kind)==='guess'?openBafiaGuess(app,options):gameKind(kind)==='bowling'?openBafiaBowling(app,options):gameKind(kind)==='match3'?openBafiaMatch3(app,options):gameKind(kind)==='darts'?openBafiaDarts(app,options):openBafiaBilliards(app,options);}
   function pairReady(){return !!view?.peerHash;}
   function activeMatch(){return view?.match?.status==='active';}
   function openableMatch(){return view?.match&&(view.match.status==='active'||view.match.status==='finished'&&!isBafiaResultDismissed(app,view.match.id,view.slot)&&(view.match.game!=='guess'||!isBafiaGuessResultDismissed(app,view.match.id,view.slot)));}
@@ -33961,7 +35039,7 @@ function initBafiaPoolOnline(app) {
     unpairConfirm.hidden=!confirmUnpair||!has||match;unpairNo.disabled=busy;unpairYes.disabled=busy;
     localCard.hidden=!!inviteTarget;targetCard.hidden=!inviteTarget;
     localPool.disabled=busy||match;localDarts.disabled=busy||match;localMatch3.disabled=busy||match;localBowling.disabled=busy||match;localGuess.disabled=busy||match;
-    invitePool.disabled=!ready||!transport.canInvite||busy||match||pending;inviteDarts.disabled=!ready||!transport.canInvite||busy||match||pending;inviteMatch3.disabled=!ready||!transport.canInvite||busy||match||pending;inviteBowling.disabled=!ready||!transport.canInvite||busy||match||pending;inviteGuess.disabled=!ready||!transport.canInvite||busy||match||pending;
+    invitePool.disabled=!ready||!transport.canInvite||busy||match||pending;inviteDarts.disabled=!ready||!transport.canInvite||busy||match||pending;inviteMatch3.disabled=!ready||!transport.canInvite||busy||match||pending;inviteBowling.disabled=!ready||!transport.canInvite||busy||match||pending;inviteGuess.disabled=!ready||!transport.canInvite||busy||match||pending;inviteCrocodile.disabled=inviteGuess.disabled;
     setText(targetTitle,inviteTarget?.name?'Пригласить '+inviteTarget.name:'Пригласить в игру');
     setText(targetCopy,'Выберите игру для приглашения.');
     resume.hidden=!openable;resume.disabled=busy;
@@ -33976,7 +35054,7 @@ function initBafiaPoolOnline(app) {
     const showInvite=!blocked&&incomingPending();
     const incomingGame=gameKind(direct?.game??view?.invite?.game);
     setText(inviteCopy,(name||'Игрок')+' приглашает вас сыграть в '+gameName(incomingGame)+'.');
-    setText(inviteSymbol,incomingGame==='guess'?'?':incomingGame==='bowling'?'🎳':incomingGame==='match3'?'💎':incomingGame==='darts'?'🎯':'8');
+    setText(inviteSymbol,incomingGame==='crocodile'?'🐊':incomingGame==='guess'?'?':incomingGame==='bowling'?'🎳':incomingGame==='match3'?'💎':incomingGame==='darts'?'🎯':'8');
     invitePanel.setAttribute('aria-label','Приглашение в '+gameName(incomingGame));
     if(showInvite&&incoming.hidden){inviteMemo='';anchor();}
     incoming.hidden=!showInvite;
@@ -34103,7 +35181,7 @@ function initBafiaPoolOnline(app) {
   }
   close.onclick=closeSetup;
   localPool.onclick=()=>openTraining('pool');localDarts.onclick=()=>openTraining('darts');localMatch3.onclick=()=>openTraining('match3');localBowling.onclick=()=>openTraining('bowling');localGuess.onclick=()=>openTraining('guess');
-  invitePool.onclick=()=>void sendInvite('pool');inviteDarts.onclick=()=>void sendInvite('darts');inviteMatch3.onclick=()=>void sendInvite('match3');inviteBowling.onclick=()=>void sendInvite('bowling');inviteGuess.onclick=()=>void sendInvite('guess');
+  invitePool.onclick=()=>void sendInvite('pool');inviteDarts.onclick=()=>void sendInvite('darts');inviteMatch3.onclick=()=>void sendInvite('match3');inviteBowling.onclick=()=>void sendInvite('bowling');inviteGuess.onclick=()=>void sendInvite('guess');inviteCrocodile.onclick=()=>void sendInvite('crocodile');
   unpair.onclick=()=>{confirmUnpair=true;render();};
   unpairNo.onclick=()=>{confirmUnpair=false;render();};
   unpairYes.onclick=()=>void action(async()=>{await transport.unpair();confirmUnpair=false;memo='Связь разорвана.';});
@@ -36059,7 +37137,23 @@ box.content.appendChild(div2);
           if(!isIOS() || !field.isConnected ||
             !(window.matchMedia('(display-mode: standalone)').matches || (navigator       ).standalone === true))return;
       
-          let tap                                                   = null;
+          const anchor=keyboardFocusAnchor(field,()=>true);
+          this.settleTouchFocus=anchor.settle;
+          let tap = null;
+          const onEarlyFocus = (event) => {
+            if (tap) {
+              if (performance.now() - tap.time <= 450) anchor.prepare();
+              return;
+            }
+            // A focus can arrive without an input tap (e.g. after a retargeted click).
+            // Protect the actual focus only. Never create focus or cancel the gesture.
+            const vv = window.visualViewport;
+            if (event.isTrusted && document.activeElement === field &&
+                field.selectionStart === field.selectionEnd && vv &&
+                Math.abs(vv.offsetTop) <= 1 && vv.height >= window.innerHeight - 48)
+              anchor.prepare();
+          };
+          field.addEventListener('focus',onEarlyFocus,true);
           const onTouchStart = (event            ) => {
             tap = null;
             if(event.target !== field || !event.isTrusted || event.touches.length !== 1 ||
@@ -36089,9 +37183,10 @@ box.content.appendChild(div2);
             // Drafts and inserted mentions need the same protected focus as an empty field.
             // Selection gestures on an active field, long presses and failed focus stay native.
             try {
+              anchor.prepare();
               field.focus({preventScroll:true});
               if(document.activeElement === field)event.preventDefault();
-            } catch {}
+            } catch {} finally { if(document.activeElement!==field)anchor.reset(); }
           };
           const passive = {capture:true,passive:true};
           document.addEventListener('touchstart',onTouchStart,passive);
@@ -36100,6 +37195,9 @@ box.content.appendChild(div2);
           document.addEventListener('touchend',onTouchEnd,{capture:true,passive:false});
       
           this.initialTouchFocusCleanup = () => {
+            field.removeEventListener('focus',onEarlyFocus,true);
+            anchor.dispose();
+            this.settleTouchFocus=undefined;
             tap = null;
             document.removeEventListener('touchstart',onTouchStart,true);
             document.removeEventListener('touchmove',onTouchMove,true);
@@ -36691,7 +37789,25 @@ box.content.appendChild(div2);
               true
             );
       
+          const fitted = isStandaloneMode && isIOS() && isMobile() && App_default.win.isMaximum && !App_default.win.hasTitleBar
+            ? chatViewport(this.element, this.input, App_default.element) : undefined;
           let keyboardFocused = false;
+          // Preserve the reader's position during keyboard retries and viewport noise.
+          // A CSS transition can still be changing clientHeight when our scroll arrives.
+          let keyboardEndTop = null;
+          const rememberChatEnd = () => {
+            const list = this.messagesElem;
+            keyboardEndTop = list.scrollHeight - list.clientHeight - list.scrollTop <= 2
+              ? list.scrollTop : null;
+          };
+          const pinMessagesToBottom = () => {
+            const list = this.messagesElem;
+            if (!keyboardFocused || !list.isConnected || list.scrollTop !== keyboardEndTop) return;
+            const end = list.scrollHeight - list.clientHeight;
+            if (end - list.scrollTop <= 2) return;
+            list.scrollTop = end;
+            keyboardEndTop = list.scrollTop;
+          };
           let viewportRaf = 0;
           let baselineRefreshTimer = 0;
           let keyboardOpenTransitionTimer = 0;
@@ -36842,10 +37958,10 @@ const startKeyboardOpenTransition =
             // A delayed keyboard-close callback must not undo a new focus.
             if(this.screenDestroyed || (keyboardFocused && viewport) || !this.element.isConnected)return;
             this.element.style.height =
-              App_default.height + 'px';
+              (fitted ? App_default.element.clientHeight : App_default.height) + 'px';
       
             this.element.style.maxHeight =
-              App_default.height + 'px';
+              (fitted ? App_default.element.clientHeight : App_default.height) + 'px';
       
             /*
               Safari may keep a visual viewport pan after keyboard dismissal.
@@ -36878,10 +37994,10 @@ const startKeyboardOpenTransition =
       
           const applyStableKeyboardInset = () => {
             this.element.style.height =
-              App_default.height + 'px';
+              (fitted ? App_default.element.clientHeight : App_default.height) + 'px';
       
             this.element.style.maxHeight =
-              App_default.height + 'px';
+              (fitted ? App_default.element.clientHeight : App_default.height) + 'px';
       
             this.element.style.transform =
               'translate3d(0, 0, 0)';
@@ -36893,8 +38009,9 @@ const startKeyboardOpenTransition =
               `${Math.ceil(
                 stableKeyboardInset
               )}px`;
-            const spaceForRoster = App_default.height - stableKeyboardInset - 200;
+            const spaceForRoster = (fitted ? App_default.element.clientHeight : App_default.height) - stableKeyboardInset - 200;
             this.playersListElem.style.height = Math.min(112,Math.max(52,spaceForRoster)) + 'px';
+            this.settleTouchFocus?.();
           };
       
           const restoreKeyboardScrollOrigin = () => {
@@ -36952,6 +38069,17 @@ const startKeyboardOpenTransition =
               !viewport
             ) {
               normalLayout();
+              return;
+            }
+            if (fitted?.apply(closedVisibleBottom)) {
+              cancelAnimationFrame(viewportRaf);
+              restoreKeyboardScrollOrigin();
+              this.playersListElem.style.height = Math.min(112, Math.max(52, this.element.clientHeight - 200)) + 'px';
+              viewportRaf = requestAnimationFrame(() => {
+                if (!keyboardFocused) return;
+                this.settleTouchFocus?.();
+                pinMessagesToBottom();
+              });
               return;
             }
       
@@ -37065,14 +38193,12 @@ const startKeyboardOpenTransition =
       
                 applyStableKeyboardInset();
       
-                requestAnimationFrame(() => {
-                  this.messagesElem.scrollTop =
-                    this.messagesElem.scrollHeight;
-                });
+                requestAnimationFrame(pinMessagesToBottom);
               });
           };
       
           const onViewportChange = () => {
+            if (fitted && keyboardFocused) { keyboardLayout(); return; }
             if(!keyboardFocused){refreshClosedBaseline();return;}
       
             /*
@@ -37091,10 +38217,12 @@ const startKeyboardOpenTransition =
             keyboardLayout();
           };
       
-          const onKeyboardWindowScroll = () => {
+          const onKeyboardWindowScroll = (event) => {
             if(!keyboardFocused)
               return;
       
+            if (event.target === this.messagesElem && this.messagesElem.scrollTop !== keyboardEndTop)
+              rememberChatEnd();
             restoreKeyboardScrollOrigin();
           };
       
@@ -37127,6 +38255,7 @@ const startKeyboardOpenTransition =
               refreshClosedBaseline();
       
               keyboardFocused = true;
+              rememberChatEnd();
               stableKeyboardInset = 0;
       
               startKeyboardOpenTransition();
@@ -37164,6 +38293,7 @@ const startKeyboardOpenTransition =
                 scroll origin several times while that animation settles. This
                 prevents the chat from getting stuck halfway up the screen.
               */
+              fitted?.reset();
               keyboardFocused = false;
               stableKeyboardInset = 0;
               restoringKeyboardScroll = false;
@@ -37230,6 +38360,7 @@ const startKeyboardOpenTransition =
           });
       
           const onVisibilityChange = () => {
+            if (fitted && keyboardFocused && document.visibilityState === 'visible') keyboardLayout();
             if(
               document.visibilityState === 'visible' &&
               !keyboardFocused
@@ -37254,6 +38385,7 @@ const startKeyboardOpenTransition =
           );
       
           this.keyboardCleanup = () => {
+            fitted?.reset();
             keyboardFocused = false;
             stableKeyboardInset = 0;
             closeStylePicker?.();

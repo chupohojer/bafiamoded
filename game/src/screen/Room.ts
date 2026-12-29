@@ -1,3 +1,4 @@
+import { chatViewport } from "../utils/ChatViewport";
 import { keyboardFocusAnchor, keyboardDismissalGuard } from "../utils/KeyboardFocusAnchor";
 import { ChatWindow, ChatAuthors } from "../utils/ChatWindow";
 import { rememberFinishedHistory, resetFinishedHistory } from '../utils/HistoryStore';
@@ -128,10 +129,22 @@ export default class Room extends Screen {
     if(!isIOS() || !field.isConnected ||
       !(window.matchMedia('(display-mode: standalone)').matches || (navigator as any).standalone === true))return;
 
-    const anchor=keyboardFocusAnchor(field,()=>!this.isHistory && (this.status===0 || this.status===2));
+    const anchor=keyboardFocusAnchor(field,()=>!this.isHistory);
     this.settleTouchFocus=anchor.settle;
     let tap: {id:number,x:number,y:number,time:number} | null = null;
-    const onEarlyFocus=()=>{ if(tap && performance.now()-tap.time<=450)anchor.prepare(); };
+    const onEarlyFocus = (event: FocusEvent) => {
+      if (tap) {
+        if (performance.now() - tap.time <= 450) anchor.prepare();
+        return;
+      }
+      // A focus can arrive without an input tap (e.g. after a retargeted click).
+      // Protect the actual focus only. Never create focus or cancel the gesture.
+      const vv = window.visualViewport;
+      if (event.isTrusted && document.activeElement === field &&
+          field.selectionStart === field.selectionEnd && vv &&
+          Math.abs(vv.offsetTop) <= 1 && vv.height >= window.innerHeight - 48)
+        anchor.prepare();
+    };
     field.addEventListener('focus',onEarlyFocus,true);
     const onTouchStart = (event: TouchEvent) => {
       tap = null;
@@ -2102,6 +2115,8 @@ export default class Room extends Screen {
         true
       );
 
+    const fitted = isStandaloneMode && isIOS() && isMobile() && App.win.isMaximum && !App.win.hasTitleBar && !this.isHistory
+      ? chatViewport(this.element, this.input, App.element) : undefined;
     let keyboardFocused = false;
     let viewportRaf = 0;
     let baselineRefreshTimer = 0;
@@ -2123,15 +2138,21 @@ export default class Room extends Screen {
     const launcherScroller=App.element.parentElement?.classList.contains('content') ? App.element.parentElement : null;
 
 
+    // Preserve the reader's position during keyboard retries and viewport noise.
+    // A CSS transition can still be changing clientHeight when our scroll arrives.
+    let keyboardEndTop: number | null = null;
+    const rememberChatEnd = () => {
+      const list = this.messagesElem;
+      keyboardEndTop = list.scrollHeight - list.clientHeight - list.scrollTop <= 2
+        ? list.scrollTop : null;
+    };
     const pinMessagesToBottom = () => {
-      const maxScroll = Math.max(
-        0,
-        this.messagesElem.scrollHeight -
-        this.messagesElem.clientHeight
-      );
-
-      this.messagesElem.scrollTop =
-        maxScroll;
+      const list = this.messagesElem;
+      if (!keyboardFocused || !list.isConnected || list.scrollTop !== keyboardEndTop) return;
+      const end = list.scrollHeight - list.clientHeight;
+      if (end - list.scrollTop <= 2) return;
+      list.scrollTop = end;
+      keyboardEndTop = list.scrollTop;
     };
 
     const iosAccessoryGapLogical = () => {
@@ -2250,10 +2271,10 @@ export default class Room extends Screen {
     const normalLayout = () => {
       if((keyboardFocused&&viewport)||!this.element.isConnected)return;
       this.element.style.height =
-        App.height + 'px';
+        (fitted ? App.element.clientHeight : App.height) + 'px';
 
       this.element.style.maxHeight =
-        App.height + 'px';
+        (fitted ? App.element.clientHeight : App.height) + 'px';
 
       this.element.style.transform =
         'translate3d(0, 0, 0)';
@@ -2269,10 +2290,10 @@ export default class Room extends Screen {
 
     const applyStableKeyboardInset = () => {
       this.element.style.height =
-        App.height + 'px';
+        (fitted ? App.element.clientHeight : App.height) + 'px';
 
       this.element.style.maxHeight =
-        App.height + 'px';
+        (fitted ? App.element.clientHeight : App.height) + 'px';
 
       this.element.style.transform =
         'translate3d(0, 0, 0)';
@@ -2330,7 +2351,18 @@ export default class Room extends Screen {
         normalLayout();
         return;
       }
-
+      if (fitted?.apply(closedVisibleBottom)) {
+        cancelAnimationFrame(viewportRaf);
+        restoreKeyboardScrollOrigin();
+        this.keyboardInsetLogical = 0;
+        this.#changeHeightMessagesElem();
+        viewportRaf = requestAnimationFrame(() => {
+          if (!keyboardFocused) return;
+          this.settleTouchFocus?.();
+          pinMessagesToBottom();
+        });
+        return;
+      }
       const offsetTop = Math.max(
         0,
         Number(viewport.offsetTop) || 0
@@ -2406,6 +2438,7 @@ export default class Room extends Screen {
     };
 
     const onViewportChange = () => {
+      if (fitted && keyboardFocused) { keyboardLayout(); return; }
       if(!keyboardFocused){refreshClosedBaseline();return;}
 
       if(
@@ -2420,10 +2453,12 @@ export default class Room extends Screen {
       keyboardLayout();
     };
 
-    const onKeyboardWindowScroll = () => {
+    const onKeyboardWindowScroll = (event: Event) => {
       if(!keyboardFocused)
         return;
 
+      if (event.target === this.messagesElem && this.messagesElem.scrollTop !== keyboardEndTop)
+        rememberChatEnd();
       restoreKeyboardScrollOrigin();
     };
 
@@ -2455,6 +2490,7 @@ export default class Room extends Screen {
         refreshClosedBaseline();
 
         keyboardFocused = true;
+        rememberChatEnd();
         dismissalGuard.reset();
         stableKeyboardInset = 0;
 
@@ -2472,6 +2508,7 @@ export default class Room extends Screen {
       () => {
         clearKeyboardSettle();
         cancelAnimationFrame(viewportRaf);
+        fitted?.reset();
         keyboardFocused = false;
         stableKeyboardInset = 0;
         dismissalGuard.reset();
@@ -2532,6 +2569,7 @@ export default class Room extends Screen {
     ).key('room-chat-keyboard');
 
     const onVisibilityChange = () => {
+      if (fitted && keyboardFocused && document.visibilityState === 'visible') keyboardLayout();
       if(
         document.visibilityState === 'visible' &&
         !keyboardFocused
@@ -2556,6 +2594,7 @@ export default class Room extends Screen {
     );
 
     this.keyboardCleanup = () => {
+      fitted?.reset();
       dismissalGuard.reset();
       clearKeyboardSettle();
       this.initialTouchFocusCleanup?.();
@@ -2623,6 +2662,29 @@ export default class Room extends Screen {
   }
   
   #changeHeightMessagesElem(){
+    if (this.element.hasAttribute('data-chat-window')) {
+      const room = this.element;
+      // On short viewports keep the composer reachable without removing game controls.
+      room.toggleAttribute('data-chat-short', room.clientHeight < 350);
+      const footer = room.querySelector('.brc-footer');
+      room.classList.toggle('brc-registration-keyboard', this.status === 0 || this.status === 2);
+      if (this.isGame) {
+        const height = Math.max(48, room.clientHeight - 116) + 'px';
+        this.playersListElem.style.height = height;
+        this.resizablePLElem.style.height = height;
+      }
+      // The roster floats beside the active game. Use physical bounds across both zoom levels.
+      const bounds = room.getBoundingClientRect();
+      const scale = bounds.height / room.clientHeight;
+      if (footer && scale > 0) {
+        // Leave the same 2 CSS px clearance that keyboardFocusAnchor.settle requires.
+        const remaining = bounds.bottom - 2 - this.messagesElem.getBoundingClientRect().top -
+          footer.getBoundingClientRect().height;
+        const margin = parseFloat(getComputedStyle(this.messagesElem).marginBottom) || 0;
+        this.messagesElem.style.height = Math.max(0, Math.floor(remaining / scale - margin)) + 'px';
+        return;
+      }
+    }
     /*
       Emoji tray is an overlay; only the keyboard consumes layout.
     */

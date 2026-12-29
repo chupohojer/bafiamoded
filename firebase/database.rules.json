@@ -62,7 +62,7 @@
               ".validate": "newData.isString() && newData.val().matches(/^[a-f0-9]{64}$/)"
             },
             "game": {
-              ".validate": "newData.val() === 'pool' || newData.val() === 'darts' || newData.val() === 'match3' || newData.val() === 'bowling' || newData.val() === 'guess'"
+              ".validate": "newData.val() === 'pool' || newData.val() === 'darts' || newData.val() === 'match3' || newData.val() === 'bowling' || newData.val() === 'guess' || newData.val() === 'crocodile'"
             },
             "expiresAt": {
               ".validate": "newData.isNumber()"
@@ -124,6 +124,9 @@
             },
             "$other": {
               ".validate": false
+            },
+            "crocodile": {
+              ".validate": "newData.isBoolean() && newData.val() === true"
             }
           }
         }

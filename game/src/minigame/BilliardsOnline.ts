@@ -6,6 +6,7 @@ import { BafiaDartsEngine } from './DartsEngine';
 import { BafiaMatch3Engine } from './Match3Engine';
 import { BafiaBowlingEngine } from './BowlingEngine';
 import { BafiaGuessEngine } from './GuessEngine';
+import { BafiaCrocodileEngine } from './CrocodileEngine';
 
 const BafiaFirebaseConfig={
  apiKey:"AIzaSyCT2C4DGEeyz_zWKuePZRoRe0rI0cWiKrQ",
@@ -19,9 +20,10 @@ const hashRx=/^[a-f0-9]{64}$/;
 const clone=x=>x==null?null:JSON.parse(JSON.stringify(x));
 const idOf=app=>String(app?.user?.playerObjectId??'').trim();
 async function hashId(s){const a=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(String(s)));return [...new Uint8Array(a)].map(n=>n.toString(16).padStart(2,'0')).join('');}
-const gameOf=v=>v==='guess'?'guess':v==='bowling'?'bowling':v==='match3'?'match3':v==='darts'?'darts':'pool';
+const gameOf=v=>v==='crocodile'?'crocodile':v==='guess'?'guess':v==='bowling'?'bowling':v==='match3'?'match3':v==='darts'?'darts':'pool';
 const fail=m=>{throw new Error(m);};
 function makeMatch(invite){
+ if(invite.game==='crocodile')return BafiaCrocodileEngine.makeOnlineMatch(invite,crypto.randomUUID());
  if(invite.game==='guess')return BafiaGuessEngine.makeOnlineMatch(invite,crypto.randomUUID());
  if(invite.game==='bowling')return BafiaBowlingEngine.makeOnlineMatch(invite,crypto.randomUUID());
  if(invite.game==='match3')return BafiaMatch3Engine.makeOnlineMatch(invite,crypto.randomUUID());
@@ -38,7 +40,7 @@ function parseEnvelope(value){
  if(p===null)return null;
  if(!hashRx.test(p.a)||!hashRx.test(p.b)||p.a===p.b||typeof p.linked!=='boolean')fail('Некорректная связь игроков.');
  if(p.invite&&(!['pending','accepted','declined','cancelled'].includes(p.invite.status)||![0,1].includes(p.invite.from)||!Number.isFinite(p.invite.expiresAt)||typeof p.invite.id!=='string'))fail('Некорректное приглашение.');
- if(p.match&&(!Number.isSafeInteger(p.match.rev)||!['active','finished','closed'].includes(p.match.status)||(p.match.game==='guess'?!BafiaGuessEngine.validOnline(p.match.state):p.match.game==='bowling'?!BafiaBowlingEngine.validOnline(p.match.state):p.match.game==='match3'?!BafiaMatch3Engine.validOnline(p.match.state):(![0,1].includes(p.match.state?.turn)||!Array.isArray(p.match.state?.scores)))||!Number.isFinite(p.match.busyUntil)))fail('Некорректная партия.');
+ if(p.match&&(!Number.isSafeInteger(p.match.rev)||!['active','finished','closed'].includes(p.match.status)||(p.match.game==='crocodile'?!BafiaCrocodileEngine.validOnline(p.match.state):p.match.game==='guess'?!BafiaGuessEngine.validOnline(p.match.state):p.match.game==='bowling'?!BafiaBowlingEngine.validOnline(p.match.state):p.match.game==='match3'?!BafiaMatch3Engine.validOnline(p.match.state):(![0,1].includes(p.match.state?.turn)||!Array.isArray(p.match.state?.scores)))||!Number.isFinite(p.match.busyUntil)))fail('Некорректная партия.');
  return p;
 }
 
@@ -83,7 +85,10 @@ function makeSession(app,id){
  function syncPresence(){
   if(!current()||!approved||!connected)return;
   const active=enabled&&document.visibilityState!=='hidden';
-  return (active?set(presenceRef(),{seenAt:serverTimestamp()}):remove(presenceRef())).catch(()=>{});
+  if(!active)return remove(presenceRef()).catch(()=>{});
+  return set(presenceRef(),{seenAt:serverTimestamp(),crocodile:true}).catch(()=>{
+   if(current()&&connected&&enabled&&document.visibilityState!=='hidden')return set(presenceRef(),{seenAt:serverTimestamp()}).catch(()=>{});
+  });
  }
  function startPresence(){
   document.addEventListener('visibilitychange',syncPresence);
@@ -94,12 +99,13 @@ function makeSession(app,id){
  function freshPresence(records){
   return current()&&approved&&connected&&Object.values(records||{}).some(row=>Number.isFinite(row?.seenAt)&&row.seenAt<=now()+5000&&row.seenAt>now()-45000);
  }
- async function requireAvailable(target){
+ async function requireAvailable(target,kind='pool'){
   if(target===hash)fail('Нельзя пригласить себя.');
   if(!current()||!approved||!connected)fail('Нет соединения с Firebase.');
   const snap=await get(presenceQuery(target));
   check();
   if(!freshPresence(snap.val()))fail('Игрок сейчас недоступен для мини-игр.');
+  if(kind==='crocodile'&&!Object.values(snap.val()||{}).some(row=>row?.crocodile===true&&Number.isFinite(row.seenAt)&&row.seenAt<=now()+5000&&row.seenAt>now()-45000))fail('Для Крокодила обоим игрокам нужна новая версия Бафии.');
  }
  function watchPlayerAvailable(playerId,callback){
   let stopped=false,unsub=null,tick=null,last=false,records=null;
@@ -186,16 +192,23 @@ function makeSession(app,id){
  app.closeSignal?.addEventListener('abort',dispose,{once:true});
  const ready=init();
  const getError=()=>error||(!approved&&initialized?'Не удалось подключиться к Firebase.':approved&&!connected?'Связь с Firebase восстанавливается…':'');
- async function change(fn,overrides=null){
+ async function change(fn,overrides=null,guardRetry=pair?.invite?.status==='pending'||pair?.invite?.game==='crocodile'){
   await ready;check();if(!approved||!connected)fail('Нет соединения с Firebase.');if(!pairId)fail('Связь не найдена.');
   const pid=pairId,requestTime=now(),target=ref(db,'auto/pairs/'+pid);
   try{
-   const result=await runTransaction(target,raw=>{
+   let aborted;
+   const update=raw=>{
     check();if(!raw)fail('Приглашение или связь больше недоступны.');
     const p=parseEnvelope(raw),next=fn(clone(p),requestTime);
     if(next===null)return null;
     return {...raw,...(overrides||{}),version:raw.version+1,updatedBy:uid,updatedAt:serverTimestamp(),payload:JSON.stringify(next)};
-   },{applyLocally:false});
+   };
+   // A retry runs outside the original promise executor. Abort it through
+   // Firebase's supported return value, then propagate the validation error.
+   const result=await runTransaction(target,guardRetry?(raw=>{
+    try{return update(raw);}catch(e){aborted=e;return undefined;}
+   }):update,{applyLocally:false});
+   if(aborted)throw aborted;
    if(!result.committed)fail('Действие не подтверждено.');
    check();
    if(pairId===pid){
@@ -229,7 +242,7 @@ function makeSession(app,id){
   try{
   await ready;check();if(!approved||!connected)fail('Нет соединения с Firebase.');
   const target=await hashId(playerId),inviteId=crypto.randomUUID(),pid=crypto.randomUUID();
-  await requireAvailable(target);
+  await requireAvailable(target,kind);
   if(view?.match?.status==='active'||pending(view?.invite))fail('Сначала завершите текущую игру или приглашение.');
   if(pairId)await dropPair();
   const t=now(),inv=newInvite(0,kind,inviteId,t),p={a:hash,b:target,linked:false,invite:inv,match:null};
@@ -291,7 +304,7 @@ function makeSession(app,id){
  }
  async function invite(playerId,kind='pool'){
   const target=await hashId(playerId),iid=crypto.randomUUID();
-  await ready;await requireAvailable(target);
+  await ready;await requireAvailable(target,kind);
   return change((p,t)=>{const s=checkPair(p);if((s===0?p.b:p.a)!==target)fail('Сейчас связан другой игрок.');if(pending(p.invite)||p.match?.status==='active')fail('Сначала завершите текущую игру или приглашение.');p.invite=newInvite(s,kind,iid,t);return p;});
  }
  function reply(iid,accept){return change(p=>{const s=checkInvite(p,iid);if(!p.linked||s===p.invite.from)fail('Ответить может только приглашённый игрок.');if(accept&&p.match?.status==='active')fail('Сначала завершите текущую игру.');p.invite.status=accept?'accepted':'declined';if(accept)p.match=makeMatch(p.invite);return p;});}
@@ -320,6 +333,13 @@ function makeSession(app,id){
   if(who!==0&&who!==1)fail('Нет активного игрока.');
   const verified=action?.kind==='reveal'?await BafiaGuessEngine.commitment(mid,who,action.id,action.salt):null;
   return change(p=>{const s=checkPair(p);if(p.match?.id!==mid||s!==who)fail('Партия изменилась.');p.match=BafiaGuessEngine.apply(p.match,s,rev,action,verified);return p;});
+ }
+ async function crocodileAction(mid,action){
+  const who=view?.slot;
+  if(who!==0&&who!==1||!action)fail('Нет активного игрока.');
+  const verified=typeof action.word==='string'&&typeof action.salt==='string'&&['feedback','timeout','skip'].includes(action.kind)
+    ?await BafiaCrocodileEngine.commitment(mid,action.round,who,action.word,action.salt):null;
+  return change((p,t)=>{const s=checkPair(p);if(p.match?.id!==mid||s!==who)fail('Партия изменилась.');p.match=BafiaCrocodileEngine.apply(p.match,s,action,t,verified);return p;},null,true);
  }
  function leave(mid){return change(p=>{const s=checkPair(p);if(!p.match||p.match.id!==mid)fail('Партия не найдена.');if(p.match.status==='active')p.match={...p.match,status:'closed',closedBy:s,busyUntil:0};return p;});}
  async function unpair(){
@@ -350,6 +370,6 @@ function makeSession(app,id){
   getIncomingInvitesEnabled:()=>enabled,setIncomingInvitesEnabled(v){enabled=!!v;touched=true;persistPref();void syncPresence();recompute();return enabled;},
   getIncomingDirectInvites:()=>clone(inbox),dismissDirectInvite(iid){dismissed.add(iid);recompute();return true;},
   hashPlayerId:hashId,matchesPeer:async x=>view?.peerHash===await hashId(x),matchesAutoPeer:async(x,h)=>h===await hashId(x),matchesDirectPeer:async(x,h)=>h===await hashId(x),
-  watchPlayerAvailable,pollNow:async()=>{await ready;return clone(view);},createDirectInvite,acceptDirectInvite,declineDirectInvite,invite,reply,cancel,shoot,throwDart,readyGem,moveGem,throwBowling,guessAction,leave,unpair
+  watchPlayerAvailable,pollNow:async()=>{await ready;return clone(view);},createDirectInvite,acceptDirectInvite,declineDirectInvite,invite,reply,cancel,shoot,throwDart,readyGem,moveGem,throwBowling,guessAction,crocodileAction,leave,unpair
  };
 }

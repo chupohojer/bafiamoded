@@ -5,6 +5,7 @@ import { getBafiaMatch3Game, openBafiaMatch3 } from "./Match3";
 import { getBafiaBowlingGame, openBafiaBowling } from "./Bowling";
 import { getBafiaGuessGame, openBafiaGuess, isBafiaGuessResultDismissed } from "./Guess";
 import { isBafiaResultDismissed } from "./FinishedResult";
+import { getBafiaCrocodileGame, openBafiaCrocodile } from "./Crocodile";
 import { makeBafiaPoolFriendCache } from "./BilliardsFriendCache";
 import PacketDataKeys from "../../../core/src/PacketDataKeys";
 
@@ -66,10 +67,10 @@ export function initBafiaPoolOnline(app) {
   localGames.append(localPool,localDarts,localMatch3,localBowling,localGuess);
   localCard.append(el('h3','','Тренировка'),el('p','','Локальная игра без подключения и приглашений.'),localGames);
   const targetCard=el('section','bpo-card'),targetTitle=el('h3','','Пригласить в игру'),targetCopy=el('p','','Выберите игру.'),
-    invitePool=btn('bpo-primary','Бильярд'),inviteDarts=btn('bpo-primary','Дартс'),inviteMatch3=btn('bpo-primary','Три в ряд'),inviteBowling=btn('bpo-primary','Боулинг'),inviteGuess=btn('bpo-primary','Угадай, кого загадал?'),targetGames=el('div','bpo-game-actions');
-  targetGames.append(invitePool,inviteDarts,inviteMatch3,inviteBowling,inviteGuess);targetCard.append(targetTitle,targetCopy,targetGames);targetCard.hidden=true;
+    invitePool=btn('bpo-primary','Бильярд'),inviteDarts=btn('bpo-primary','Дартс'),inviteMatch3=btn('bpo-primary','Три в ряд'),inviteBowling=btn('bpo-primary','Боулинг'),inviteGuess=btn('bpo-primary','Угадай, кого загадал?'),inviteCrocodile=btn('bpo-primary','Крокодил'),targetGames=el('div','bpo-game-actions');
+  targetGames.append(invitePool,inviteDarts,inviteMatch3,inviteBowling,inviteGuess,inviteCrocodile);targetCard.append(targetTitle,targetCopy,targetGames);targetCard.hidden=true;
   const onlineCard=el('section','bpo-card'),pairStatus=el('div','bpo-status','Подключаемся…');
-  onlineCard.append(el('h3','','Онлайн-партия'),pairStatus,el('p','','Откройте профиль игрока, нажмите «Пригласить в игру» и выберите бильярд, дартс, три в ряд, боулинг или «Угадай, кого загадал?». Приглашение появится в Бафии без кода и личных сообщений.'));
+  onlineCard.append(el('h3','','Онлайн-партия'),pairStatus,el('p','','Откройте профиль игрока, нажмите «Пригласить в игру» и выберите бильярд, дартс, три в ряд, боулинг, «Угадай, кого загадал?» или Крокодил. Приглашение появится в Бафии без кода и личных сообщений.'));
   const pairedText=el('p','','Связь установлена. Откройте профиль связанного игрока и нажмите «Пригласить в игру».');pairedText.hidden=true;
   const pairActionRow=el('div','bpo-row'),unpair=btn('','Разорвать связь');pairActionRow.appendChild(unpair);pairActionRow.hidden=true;
   const unpairConfirm=el('div','bpo-confirm');unpairConfirm.hidden=true;
@@ -96,11 +97,11 @@ export function initBafiaPoolOnline(app) {
   }
   function focus(n){try{n?.focus({preventScroll:true});}catch{}}
   function setText(n,t){if(n.textContent!==t)n.textContent=t;}
-  const kinds=['pool','darts','match3','bowling','guess'];
-  function gameKind(value){return value==='guess'?'guess':value==='bowling'?'bowling':value==='match3'?'match3':value==='darts'?'darts':'pool';}
-  function gameName(value){return gameKind(value)==='guess'?'«Угадай, кого загадал?»':gameKind(value)==='bowling'?'боулинг':gameKind(value)==='match3'?'три в ряд':gameKind(value)==='darts'?'дартс':'бильярд';}
-  function gameSession(kind,mode){return gameKind(kind)==='guess'?getBafiaGuessGame(app,mode):gameKind(kind)==='bowling'?getBafiaBowlingGame(app,mode):gameKind(kind)==='match3'?getBafiaMatch3Game(app,mode):gameKind(kind)==='darts'?getBafiaDartsGame(app,mode):getBafiaPoolGame(app,mode);}
-  function gameOpen(kind,options=null){return gameKind(kind)==='guess'?openBafiaGuess(app,options):gameKind(kind)==='bowling'?openBafiaBowling(app,options):gameKind(kind)==='match3'?openBafiaMatch3(app,options):gameKind(kind)==='darts'?openBafiaDarts(app,options):openBafiaBilliards(app,options);}
+  const kinds=['pool','darts','match3','bowling','guess','crocodile'];
+  function gameKind(value){return value==='crocodile'?'crocodile':value==='guess'?'guess':value==='bowling'?'bowling':value==='match3'?'match3':value==='darts'?'darts':'pool';}
+  function gameName(value){return gameKind(value)==='crocodile'?'«Крокодил»':gameKind(value)==='guess'?'«Угадай, кого загадал?»':gameKind(value)==='bowling'?'боулинг':gameKind(value)==='match3'?'три в ряд':gameKind(value)==='darts'?'дартс':'бильярд';}
+  function gameSession(kind,mode){return gameKind(kind)==='crocodile'?getBafiaCrocodileGame(app,mode):gameKind(kind)==='guess'?getBafiaGuessGame(app,mode):gameKind(kind)==='bowling'?getBafiaBowlingGame(app,mode):gameKind(kind)==='match3'?getBafiaMatch3Game(app,mode):gameKind(kind)==='darts'?getBafiaDartsGame(app,mode):getBafiaPoolGame(app,mode);}
+  function gameOpen(kind,options=null){return gameKind(kind)==='crocodile'?openBafiaCrocodile(app,options):gameKind(kind)==='guess'?openBafiaGuess(app,options):gameKind(kind)==='bowling'?openBafiaBowling(app,options):gameKind(kind)==='match3'?openBafiaMatch3(app,options):gameKind(kind)==='darts'?openBafiaDarts(app,options):openBafiaBilliards(app,options);}
   function pairReady(){return !!view?.peerHash;}
   function activeMatch(){return view?.match?.status==='active';}
   function openableMatch(){return view?.match&&(view.match.status==='active'||view.match.status==='finished'&&!isBafiaResultDismissed(app,view.match.id,view.slot)&&(view.match.game!=='guess'||!isBafiaGuessResultDismissed(app,view.match.id,view.slot)));}
@@ -122,7 +123,7 @@ export function initBafiaPoolOnline(app) {
     unpairConfirm.hidden=!confirmUnpair||!has||match;unpairNo.disabled=busy;unpairYes.disabled=busy;
     localCard.hidden=!!inviteTarget;targetCard.hidden=!inviteTarget;
     localPool.disabled=busy||match;localDarts.disabled=busy||match;localMatch3.disabled=busy||match;localBowling.disabled=busy||match;localGuess.disabled=busy||match;
-    invitePool.disabled=!ready||!transport.canInvite||busy||match||pending;inviteDarts.disabled=!ready||!transport.canInvite||busy||match||pending;inviteMatch3.disabled=!ready||!transport.canInvite||busy||match||pending;inviteBowling.disabled=!ready||!transport.canInvite||busy||match||pending;inviteGuess.disabled=!ready||!transport.canInvite||busy||match||pending;
+    invitePool.disabled=!ready||!transport.canInvite||busy||match||pending;inviteDarts.disabled=!ready||!transport.canInvite||busy||match||pending;inviteMatch3.disabled=!ready||!transport.canInvite||busy||match||pending;inviteBowling.disabled=!ready||!transport.canInvite||busy||match||pending;inviteGuess.disabled=!ready||!transport.canInvite||busy||match||pending;inviteCrocodile.disabled=inviteGuess.disabled;
     setText(targetTitle,inviteTarget?.name?'Пригласить '+inviteTarget.name:'Пригласить в игру');
     setText(targetCopy,'Выберите игру для приглашения.');
     resume.hidden=!openable;resume.disabled=busy;
@@ -137,7 +138,7 @@ export function initBafiaPoolOnline(app) {
     const showInvite=!blocked&&incomingPending();
     const incomingGame=gameKind(direct?.game??view?.invite?.game);
     setText(inviteCopy,(name||'Игрок')+' приглашает вас сыграть в '+gameName(incomingGame)+'.');
-    setText(inviteSymbol,incomingGame==='guess'?'?':incomingGame==='bowling'?'🎳':incomingGame==='match3'?'💎':incomingGame==='darts'?'🎯':'8');
+    setText(inviteSymbol,incomingGame==='crocodile'?'🐊':incomingGame==='guess'?'?':incomingGame==='bowling'?'🎳':incomingGame==='match3'?'💎':incomingGame==='darts'?'🎯':'8');
     invitePanel.setAttribute('aria-label','Приглашение в '+gameName(incomingGame));
     if(showInvite&&incoming.hidden){inviteMemo='';anchor();}
     incoming.hidden=!showInvite;
@@ -264,7 +265,7 @@ export function initBafiaPoolOnline(app) {
   }
   close.onclick=closeSetup;
   localPool.onclick=()=>openTraining('pool');localDarts.onclick=()=>openTraining('darts');localMatch3.onclick=()=>openTraining('match3');localBowling.onclick=()=>openTraining('bowling');localGuess.onclick=()=>openTraining('guess');
-  invitePool.onclick=()=>void sendInvite('pool');inviteDarts.onclick=()=>void sendInvite('darts');inviteMatch3.onclick=()=>void sendInvite('match3');inviteBowling.onclick=()=>void sendInvite('bowling');inviteGuess.onclick=()=>void sendInvite('guess');
+  invitePool.onclick=()=>void sendInvite('pool');inviteDarts.onclick=()=>void sendInvite('darts');inviteMatch3.onclick=()=>void sendInvite('match3');inviteBowling.onclick=()=>void sendInvite('bowling');inviteGuess.onclick=()=>void sendInvite('guess');inviteCrocodile.onclick=()=>void sendInvite('crocodile');
   unpair.onclick=()=>{confirmUnpair=true;render();};
   unpairNo.onclick=()=>{confirmUnpair=false;render();};
   unpairYes.onclick=()=>void action(async()=>{await transport.unpair();confirmUnpair=false;memo='Связь разорвана.';});
