@@ -3313,7 +3313,12 @@ export default class Room extends Screen {
     const self = this;
     const entries = Object.entries(this.playersData).sort(([, a], [, b]) => (a.index ?? 0) - (b.index ?? 0));
 
-    this.gamePlayersListElem.innerHTML = '';
+    // Preserve the actual tap target across unrelated roster/vote updates.
+    const roster = this.gamePlayersListElem;
+    const previous = new Map(Array.from(roster.children as HTMLCollectionOf<HTMLDivElement>).filter(el => el.dataset.roomActionKey)
+      .map(el => [el.dataset.roomActionKey, el]));
+    const cards: HTMLDivElement[] = [];
+    const autoActions: {uo:string,hit:HTMLElement}[] = [];
 
     if (this.surrenderButton && !this.liveParticipant()) this.surrenderButton.style.display = 'none';
     const revision = ++this.cardRevision;
@@ -3406,7 +3411,7 @@ export default class Room extends Screen {
       }
 
       const username = pl.username ?? '?';
-      const div = createElement('div', {
+      let div = createElement('div', {
         css: {
           margin: '3px',
           width: isMobile() ? '58px' : '50px',
@@ -3477,6 +3482,8 @@ export default class Room extends Screen {
         div.appendChild(text);
       }
 
+      let hit: HTMLElement | undefined;
+      let stableKey = '';
       let action = '';
       let isActionUsed = this.gameDayTime < 2 ? this.me()?.isNightActionUsed : this.me()?.isDayActionUsed
       when(this.me()?.role)
@@ -3517,32 +3524,75 @@ export default class Room extends Screen {
         actionImg.style.animationDelay = '.3s';
         actionImg.onmousedown = e => e.preventDefault();
         actionImg.oncontextmenu = contextMenuCallback
-        const actor = this.viewerPlayerId(), phase = this.gameDayTime;
-        actionImg.onclick = roleImg.onclick = () => {
+        const actor = this.viewerPlayerId(), phase = this.gameDayTime, role = this.me()?.role;
+        // The transparent, non-animated surface sits above the role, pulse and vote count.
+        // Reuse it only while the same player/action is eligible and the same layout is active.
+        stableKey = JSON.stringify([actor, phase, role, uo, pl.index, action, isMobile(), this.canAct()]);
+        const oldCard = previous.get(stableKey);
+        hit = oldCard?.lastElementChild as HTMLElement | undefined;
+        if (!hit || hit.dataset.roomActionSurface !== '1') {
+          hit = document.createElement('div');
+          hit.dataset.roomActionSurface = '1';
+          Object.assign(hit.style, {position:'absolute', top:'0', left:'0', width:'100%',
+            height: roleImg.height+'px', cursor:'pointer'});
+        }
+        const surface = hit;
+        hit.onmousedown = e => e.preventDefault();
+        hit.onpointerdown = () => { delete surface.dataset.roomActionCancelled; };
+        hit.onpointercancel = () => { surface.dataset.roomActionCancelled = '1'; };
+        hit.oncontextmenu = e => {
+          surface.dataset.roomActionCancelled = '1';
+          contextMenuCallback(e);
+        };
+        hit.onclick = event => {
+          if(event.detail && surface.dataset.roomActionCancelled) return;
+          const me = this.me();
           if (!this.canAct() || actor !== this.viewerPlayerId() || phase !== this.gameDayTime ||
-              !this.playersData[uo]?.alive || revision !== this.cardRevision) return;
+              role !== me?.role || (phase < 2 ? me?.isNightActionUsed : me?.isDayActionUsed) ||
+              !this.playersData[uo]?.alive || revision !== this.cardRevision ||
+              !roster.contains(surface)) return;
           App.server.send(PacketDataKeys.ROLE_ACTION, {
             [PacketDataKeys.PLAYER_OBJECT_ID]: uo,
             [PacketDataKeys.ROOM_OBJECT_ID]: this.roomObjectId,
             [PacketDataKeys.ROOM_MODEL_TYPE]: this.modelType
           });
           this.updatePlayersGame();
-        }
+        };
         div.appendChild(actionImg);
-
-        if(this.tableReady() && !this.roomRecoveryApplying && this.playersData[uo].autoClick && !this.playersData[uo].didAutoClick) {
-          this.playersData[uo].didAutoClick = true;
-          actionImg.click();
-          // The click may have rebuilt the list. Do not append cards from the old pass.
-          if (revision !== this.cardRevision) return;
-        }
+        if(this.tableReady() && !this.roomRecoveryApplying && pl.autoClick && !pl.didAutoClick)
+          autoActions.push({uo,hit});
       } else {
         keepChatInputFocus(roleImg, this.input);
         roleImg.onclick = () => this.addNickToInput(username);
       }
 
       div.appendChild(nick);
-      this.gamePlayersListElem.appendChild(div);
+      if(hit) {
+        const oldCard = previous.get(stableKey);
+        if(oldCard && hit.parentElement === oldCard) {
+          // Never detach the live surface: a pointer may already be down on it.
+          for(const child of Array.from(oldCard.children)) if(child !== hit) child.remove();
+          while(div.firstChild) oldCard.insertBefore(div.firstChild,hit);
+          div = oldCard;
+        } else {
+          div.appendChild(hit);
+        }
+        div.dataset.roomActionKey = stableKey;
+      }
+      cards.push(div);
+    }
+    // Remove obsolete cards, then insert only new/moved nodes; existing hit surfaces stay connected.
+    const retained = new Set<Element>(cards);
+    for(const child of Array.from(roster.children)) if(!retained.has(child)) child.remove();
+    cards.forEach((card,index) => {
+      if(roster.children[index] !== card) roster.insertBefore(card,roster.children[index] ?? null);
+    });
+    for(const {uo,hit} of autoActions) {
+      const pl = this.playersData[uo];
+      if(!pl || pl.didAutoClick || !pl.autoClick) continue;
+      pl.didAutoClick = true;
+      hit.click();
+      if(revision !== this.cardRevision) return;
     }
   }
 
