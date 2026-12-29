@@ -591,6 +591,15 @@ export default class Room extends Screen {
 #bafia-room.brc-active .brc-avatar{width:38px;height:38px;flex:0 0 38px}
 #bafia-room.brc-active .brc-composer input.brc-input{height:46px;min-height:46px;font-size:16px}
 #bafia-room.brc-active .brc-composer :is(.brc-emoji,.brc-send){width:46px;height:46px;flex:0 0 46px}
+#bafia-room .brc-send-hit{display:contents}
+#bafia-room:not(.brc-compact) .brc-composer .brc-send-hit{display:flex;align-items:center;box-sizing:border-box;width:66px;height:48px;flex:0 0 66px;margin-inline:-5px;padding-inline:5px;touch-action:none;cursor:pointer}
+#bafia-room:not(.brc-compact) .brc-composer .brc-send{width:56px;height:48px;flex:0 0 56px}
+#bafia-room.brc-active:not(.brc-compact) .brc-composer :is(.brc-send-hit,.brc-send){height:48px}
+#bafia-room:not(.brc-compact) .brc-composer input.brc-input{height:48px;min-height:48px}
+#bafia-room:not(.brc-compact) .brc-composer .brc-emoji{width:48px;height:48px;flex:0 0 48px}
+#bafia-room:not(.brc-compact) .brc-composer button.brc-palette{width:48px!important;height:48px!important;flex:0 0 48px}
+#bafia-room.brc-active:not(.brc-compact) .brc-composer input.brc-input{height:48px;min-height:48px}
+#bafia-room.brc-active:not(.brc-compact) .brc-composer .brc-emoji{width:48px;height:48px;flex:0 0 48px}
 #bafia-room.brc-active.brc-compact .brc-composer input.brc-input{height:32px;min-height:32px;font-size:15px}
 #bafia-room.brc-active.brc-compact .brc-composer :is(.brc-emoji,.brc-send){width:32px;height:32px;flex:0 0 32px}
 #bafia-room.brc-active.brc-compact .brc-composer .brc-send{padding:5px}
@@ -2143,11 +2152,14 @@ export default class Room extends Screen {
     this.on('keydown', e => e.key == 'Enter' && this.input.focus());
     footer2.appendChild(this.input);
 
+    const sendHit = document.createElement("span");
+    sendHit.className="brc-send-hit";
+    footer2.appendChild(sendHit);
     const sendBtn = createElement('img', {
       width: isMobile() ? 40 : 25,
       height: isMobile() ? 40 : 25,
       css: {},
-      appendTo: footer2
+      appendTo: sendHit
     });
 
     sendBtn.className='brc-send';
@@ -2187,7 +2199,7 @@ export default class Room extends Screen {
       );
     };
 
-    sendBtn.addEventListener(
+    sendHit.addEventListener(
       'touchstart',
       sendFromArrow,
       {
@@ -2196,7 +2208,7 @@ export default class Room extends Screen {
       }
     );
 
-    sendBtn.addEventListener(
+    sendHit.addEventListener(
       'pointerdown',
       event => {
         if(event.pointerType === 'touch')
@@ -2209,7 +2221,7 @@ export default class Room extends Screen {
       }
     );
 
-    sendBtn.addEventListener(
+    sendHit.addEventListener(
       'click',
       event => {
         event.preventDefault();
@@ -2260,6 +2272,7 @@ export default class Room extends Screen {
     this.updateComposerAction = () => {
       const showPalette = canUseMessageStyle() && this.input.value.length === 0;
       sendBtn.style.display = showPalette ? 'none' : 'block';
+      sendHit.style.display = showPalette ? "none" : "";
       paletteBtn.style.display = showPalette ? 'flex' : 'none';
     };
     this.updateComposerAction();

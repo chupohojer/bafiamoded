@@ -226,6 +226,11 @@ export default class GlobalChat extends Screen {
 #bafia-global-chat .bgc-input::placeholder{color:#92817c}
 #bafia-global-chat .bgc-composer .bgc-emoji,#bafia-global-chat .bgc-composer .bgc-send,#bafia-global-chat .bgc-composer .bgc-palette{width:44px;height:44px;min-width:44px;min-height:44px;flex:0 0 44px;box-sizing:border-box;border-radius:12px;cursor:pointer;object-fit:contain;touch-action:manipulation}
 #bafia-global-chat .bgc-composer .bgc-emoji{background:#fff8f1;border:1px solid #d6c1b5;padding:6px}
+#bafia-global-chat .bgc-composer .bgc-send-hit{display:contents}
+#bafia-global-chat .bgc-composer .bgc-send-hit.is-mobile{display:flex;align-items:center;box-sizing:border-box;width:72px;height:48px;flex:0 0 72px;margin-inline:-7px -9px;padding-inline:7px 9px;touch-action:none;cursor:pointer}
+#bafia-global-chat .bgc-composer .bgc-send-hit.is-mobile .bgc-send{width:56px;min-width:56px;height:48px;min-height:48px;flex:0 0 56px}
+#bafia-global-chat .bgc-composer.is-mobile input.bgc-input{height:48px;min-height:48px;max-height:48px}
+#bafia-global-chat .bgc-composer.is-mobile :is(.bgc-emoji,.bgc-palette){width:48px!important;height:48px!important;min-width:48px;min-height:48px;flex:0 0 48px}
 #bafia-global-chat .bgc-composer .bgc-send{background:linear-gradient(120deg,#c63c45,#aa2d38);border:1px solid #d9626b;padding:10px;box-shadow:0 2px 5px #6a29302a}
 #bafia-global-chat .bgc-composer button.bgc-palette{background:#fff8f1;border:1px solid #d6c1b5;padding:4px}
 #bafia-global-chat .bgc-emoji-panel{border:1px solid #ceb7aa;border-bottom:0;scrollbar-width:thin}
@@ -609,11 +614,16 @@ export default class GlobalChat extends Screen {
     this.on('keydown', e => e.key == 'Enter' && this.input.focus());
     footer2.appendChild(this.input);
 
+    const sendHit = document.createElement("span");
+    sendHit.className = "bgc-send-hit";
+    footer2.classList.toggle("is-mobile", isMobile());
+    sendHit.classList.toggle("is-mobile", isMobile());
+    footer2.appendChild(sendHit);
     const sendBtn = createElement('img', {className:'bgc-send',
       width: isMobile() ? 40 : 25,
       height: isMobile() ? 40 : 25,
       css: {},
-      appendTo: footer2
+      appendTo: sendHit
     });
 
     sendBtn.src='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#fff8f1" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 3 10 14M21 3l-7 18-4-7-7-4 18-7z"/></svg>');
@@ -656,7 +666,7 @@ export default class GlobalChat extends Screen {
       );
     };
 
-    sendBtn.addEventListener(
+    sendHit.addEventListener(
       'touchstart',
       sendFromArrow,
       {
@@ -665,7 +675,7 @@ export default class GlobalChat extends Screen {
       }
     );
 
-    sendBtn.addEventListener(
+    sendHit.addEventListener(
       'pointerdown',
       event => {
         if(event.pointerType === 'touch')
@@ -678,7 +688,7 @@ export default class GlobalChat extends Screen {
       }
     );
 
-    sendBtn.addEventListener(
+    sendHit.addEventListener(
       'click',
       event => {
         event.preventDefault();
@@ -733,6 +743,7 @@ export default class GlobalChat extends Screen {
     updateComposerAction = () => {
       const showPalette = currentUserHasVip() && this.input.value.length === 0;
       sendBtn.style.display = showPalette ? 'none' : 'block';
+      sendHit.style.display = showPalette ? "none" : "";
       paletteBtn.style.display = showPalette ? 'flex' : 'none';
     };
     updateComposerAction();

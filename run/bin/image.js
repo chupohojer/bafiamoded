@@ -22155,6 +22155,15 @@ function keyboardDismissalGuard(field                  , enabled               )
 #bafia-room.brc-active .brc-avatar{width:38px;height:38px;flex:0 0 38px}
 #bafia-room.brc-active .brc-composer input.brc-input{height:46px;min-height:46px;font-size:16px}
 #bafia-room.brc-active .brc-composer :is(.brc-emoji,.brc-send){width:46px;height:46px;flex:0 0 46px}
+#bafia-room .brc-send-hit{display:contents}
+#bafia-room:not(.brc-compact) .brc-composer .brc-send-hit{display:flex;align-items:center;box-sizing:border-box;width:66px;height:48px;flex:0 0 66px;margin-inline:-5px;padding-inline:5px;touch-action:none;cursor:pointer}
+#bafia-room:not(.brc-compact) .brc-composer .brc-send{width:56px;height:48px;flex:0 0 56px}
+#bafia-room.brc-active:not(.brc-compact) .brc-composer :is(.brc-send-hit,.brc-send){height:48px}
+#bafia-room:not(.brc-compact) .brc-composer input.brc-input{height:48px;min-height:48px}
+#bafia-room:not(.brc-compact) .brc-composer .brc-emoji{width:48px;height:48px;flex:0 0 48px}
+#bafia-room:not(.brc-compact) .brc-composer button.brc-palette{width:48px!important;height:48px!important;flex:0 0 48px}
+#bafia-room.brc-active:not(.brc-compact) .brc-composer input.brc-input{height:48px;min-height:48px}
+#bafia-room.brc-active:not(.brc-compact) .brc-composer .brc-emoji{width:48px;height:48px;flex:0 0 48px}
 #bafia-room.brc-active.brc-compact .brc-composer input.brc-input{height:32px;min-height:32px;font-size:15px}
 #bafia-room.brc-active.brc-compact .brc-composer :is(.brc-emoji,.brc-send){width:32px;height:32px;flex:0 0 32px}
 #bafia-room.brc-active.brc-compact .brc-composer .brc-send{padding:5px}
@@ -23691,11 +23700,14 @@ prepareOrientationLayout() {
           };
           this.on("keydown", (e) => e.key == "Enter" && this.input.focus());
           footer2.appendChild(this.input);
-          const sendBtn = createElement("img", {
+          const sendHit = document.createElement("span");
+    sendHit.className="brc-send-hit";
+    footer2.appendChild(sendHit);
+    const sendBtn = createElement("img", {
             width: isMobile() ? 40 : 25,
             height: isMobile() ? 40 : 25,
             css: {},
-            appendTo: footer2
+            appendTo: sendHit
           });
           sendBtn.className='brc-send';
     sendBtn.src='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#fff8f1" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 3 10 14M21 3l-7 18-4-7-7-4 18-7z"/></svg>');
@@ -23726,7 +23738,7 @@ prepareOrientationLayout() {
               220
             );
           };
-          sendBtn.addEventListener(
+          sendHit.addEventListener(
             "touchstart",
             sendFromArrow,
             {
@@ -23734,7 +23746,7 @@ prepareOrientationLayout() {
               passive: false
             }
           );
-          sendBtn.addEventListener(
+          sendHit.addEventListener(
             "pointerdown",
             (event) => {
               if (event.pointerType === "touch")
@@ -23745,7 +23757,7 @@ prepareOrientationLayout() {
               capture: true
             }
           );
-          sendBtn.addEventListener(
+          sendHit.addEventListener(
             "click",
             (event) => {
               event.preventDefault();
@@ -23790,6 +23802,7 @@ prepareOrientationLayout() {
           this.updateComposerAction = () => {
             const showPalette = canUseMessageStyle() && this.input.value.length === 0;
             sendBtn.style.display = showPalette ? "none" : "block";
+      sendHit.style.display = showPalette ? "none" : "";
             paletteBtn.style.display = showPalette ? "flex" : "none";
           };
           this.updateComposerAction();
@@ -29811,6 +29824,11 @@ function paintChatIdentity(host, avatar, username, user, context) {
 #bafia-private-chat .bpc-input::placeholder{color:#92817c}
 #bafia-private-chat .bpc-composer .bpc-emoji,#bafia-private-chat .bpc-composer .bpc-send,#bafia-private-chat .bpc-composer .bpc-palette{width:44px;height:44px;min-width:44px;min-height:44px;flex:0 0 44px;box-sizing:border-box;border-radius:12px;cursor:pointer;object-fit:contain;touch-action:manipulation}
 #bafia-private-chat .bpc-composer .bpc-emoji{background:#fff8f1;border:1px solid #d6c1b5;padding:6px}
+#bafia-private-chat .bpc-composer .bpc-send-hit{display:contents}
+#bafia-private-chat .bpc-composer .bpc-send-hit.is-mobile{display:flex;align-items:center;box-sizing:border-box;width:72px;height:48px;flex:0 0 72px;margin-inline:-7px -9px;padding-inline:7px 9px;touch-action:none;cursor:pointer}
+#bafia-private-chat .bpc-composer .bpc-send-hit.is-mobile .bpc-send{width:56px;min-width:56px;height:48px;min-height:48px;flex:0 0 56px}
+#bafia-private-chat .bpc-composer.is-mobile input.bpc-input{height:48px;min-height:48px;max-height:48px}
+#bafia-private-chat .bpc-composer.is-mobile :is(.bpc-emoji,.bpc-palette){width:48px!important;height:48px!important;min-width:48px;min-height:48px;flex:0 0 48px}
 #bafia-private-chat .bpc-composer .bpc-send{background:linear-gradient(120deg,#c63c45,#aa2d38);border:1px solid #d9626b;padding:10px;box-shadow:0 2px 5px #6a29302a}
 #bafia-private-chat .bpc-composer button.bpc-palette{background:#fff8f1;border:1px solid #d6c1b5;padding:4px}
 #bafia-private-chat .bpc-emoji-panel{border:1px solid #ceb7aa;border-bottom:0;scrollbar-width:thin}
@@ -30503,11 +30521,16 @@ notificationReadBefore = 0;
           };
           this.on("keydown", (e) => e.key == "Enter" && this.input.focus());
           footer2.appendChild(this.input);
-          const sendBtn = createElement("img", {className:"bpc-send",
+          const sendHit = document.createElement("span");
+    sendHit.className = "bpc-send-hit";
+    footer2.classList.toggle("is-mobile", isMobile());
+    sendHit.classList.toggle("is-mobile", isMobile());
+    footer2.appendChild(sendHit);
+    const sendBtn = createElement("img", {className:"bpc-send",
             width: isMobile() ? 40 : 25,
             height: isMobile() ? 40 : 25,
             css: {},
-            appendTo: footer2
+            appendTo: sendHit
           });
           sendBtn.src='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#fff8f1" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 3 10 14M21 3l-7 18-4-7-7-4 18-7z"/></svg>');
     sendBtn.alt="Отправить";sendBtn.setAttribute("aria-label","Отправить сообщение");sendBtn.setAttribute("role","button");sendBtn.tabIndex=0;
@@ -30537,7 +30560,7 @@ notificationReadBefore = 0;
               220
             );
           };
-          sendBtn.addEventListener(
+          sendHit.addEventListener(
             "touchstart",
             sendFromArrow,
             {
@@ -30545,7 +30568,7 @@ notificationReadBefore = 0;
               passive: false
             }
           );
-          sendBtn.addEventListener(
+          sendHit.addEventListener(
             "pointerdown",
             (event) => {
               if (event.pointerType === "touch")
@@ -30556,7 +30579,7 @@ notificationReadBefore = 0;
               capture: true
             }
           );
-          sendBtn.addEventListener(
+          sendHit.addEventListener(
             "click",
             (event) => {
               event.preventDefault();
@@ -30601,6 +30624,7 @@ notificationReadBefore = 0;
           updateComposerAction = () => {
             const showPalette = currentUserHasVip() && this.input.value.length === 0;
             sendBtn.style.display = showPalette ? "none" : "block";
+      sendHit.style.display = showPalette ? "none" : "";
             paletteBtn.style.display = showPalette ? "flex" : "none";
           };
           this.input.addEventListener('input', updateComposerAction);
@@ -37563,6 +37587,11 @@ box.content.appendChild(div2);
       #bafia-global-chat .bgc-input::placeholder{color:#92817c}
       #bafia-global-chat .bgc-composer .bgc-emoji,#bafia-global-chat .bgc-composer .bgc-send,#bafia-global-chat .bgc-composer .bgc-palette{width:44px;height:44px;min-width:44px;min-height:44px;flex:0 0 44px;box-sizing:border-box;border-radius:12px;cursor:pointer;object-fit:contain;touch-action:manipulation}
       #bafia-global-chat .bgc-composer .bgc-emoji{background:#fff8f1;border:1px solid #d6c1b5;padding:6px}
+#bafia-global-chat .bgc-composer .bgc-send-hit{display:contents}
+#bafia-global-chat .bgc-composer .bgc-send-hit.is-mobile{display:flex;align-items:center;box-sizing:border-box;width:72px;height:48px;flex:0 0 72px;margin-inline:-7px -9px;padding-inline:7px 9px;touch-action:none;cursor:pointer}
+#bafia-global-chat .bgc-composer .bgc-send-hit.is-mobile .bgc-send{width:56px;min-width:56px;height:48px;min-height:48px;flex:0 0 56px}
+#bafia-global-chat .bgc-composer.is-mobile input.bgc-input{height:48px;min-height:48px;max-height:48px}
+#bafia-global-chat .bgc-composer.is-mobile :is(.bgc-emoji,.bgc-palette){width:48px!important;height:48px!important;min-width:48px;min-height:48px;flex:0 0 48px}
       #bafia-global-chat .bgc-composer .bgc-send{background:linear-gradient(120deg,#c63c45,#aa2d38);border:1px solid #d9626b;padding:10px;box-shadow:0 2px 5px #6a29302a}
       #bafia-global-chat .bgc-composer button.bgc-palette{background:#fff8f1;border:1px solid #d6c1b5;padding:4px}
       #bafia-global-chat .bgc-emoji-panel{border:1px solid #ceb7aa;border-bottom:0;scrollbar-width:thin}
@@ -37944,11 +37973,16 @@ box.content.appendChild(div2);
           this.on('keydown', e => e.key == 'Enter' && this.input.focus());
           footer2.appendChild(this.input);
       
-          const sendBtn = createElement('img', {className:'bgc-send',
+          const sendHit = document.createElement("span");
+    sendHit.className = "bgc-send-hit";
+    footer2.classList.toggle("is-mobile", isMobile());
+    sendHit.classList.toggle("is-mobile", isMobile());
+    footer2.appendChild(sendHit);
+    const sendBtn = createElement('img', {className:'bgc-send',
             width: isMobile() ? 40 : 25,
             height: isMobile() ? 40 : 25,
             css: {},
-            appendTo: footer2
+            appendTo: sendHit
           });
       
           sendBtn.src='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#fff8f1" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 3 10 14M21 3l-7 18-4-7-7-4 18-7z"/></svg>');
@@ -37991,7 +38025,7 @@ box.content.appendChild(div2);
             );
           };
       
-          sendBtn.addEventListener(
+          sendHit.addEventListener(
             'touchstart',
             sendFromArrow,
             {
@@ -38000,7 +38034,7 @@ box.content.appendChild(div2);
             }
           );
       
-          sendBtn.addEventListener(
+          sendHit.addEventListener(
             'pointerdown',
             event => {
               if(event.pointerType === 'touch')
@@ -38013,7 +38047,7 @@ box.content.appendChild(div2);
             }
           );
       
-          sendBtn.addEventListener(
+          sendHit.addEventListener(
             'click',
             event => {
               event.preventDefault();
@@ -38068,6 +38102,7 @@ box.content.appendChild(div2);
           updateComposerAction = () => {
             const showPalette = currentUserHasVip() && this.input.value.length === 0;
             sendBtn.style.display = showPalette ? 'none' : 'block';
+      sendHit.style.display = showPalette ? "none" : "";
             paletteBtn.style.display = showPalette ? 'flex' : 'none';
           };
           updateComposerAction();
@@ -41684,68 +41719,156 @@ Shop = class extends Screen {
         const paragraph=el("p","bsh-message",message); body.appendChild(paragraph);
       });
     };
-    let silver=0, pending=null, confirming=false, timer=0;
-    const syncCoins=(coins)=>{
-      if(!coins) return;
-      const sc=Number(coins[PacketDataKeys_default.SILVER_COINS]);
-      if(Number.isFinite(sc)){silver=sc;App_default.user.sliverCoins=sc;balanceText.textContent=format(sc);}
-      const gc=Number(coins[PacketDataKeys_default.GOLD_COINS]);if(Number.isFinite(gc))App_default.user.goldCoins=gc;
+    let silver=0, pending    =null, confirming=false, timer=0, purchaseBlocked=false;
+    const coinAmount=(raw    )=>{
+      if((typeof raw!=="number"&&typeof raw!=="string")||String(raw).trim()==="")return null;
+      const n=Number(raw);return Number.isSafeInteger(n)&&n>=0?n:null;
     };
-    let active=null;
-    let buy=null;
+    const syncCoins=(coins    )=>{
+      if(!coins)return false;
+      const sc=coinAmount(coins[PacketDataKeys_default.SILVER_COINS]);
+      if(sc!==null){silver=sc;App_default.user.sliverCoins=sc;balanceText.textContent=format(sc);}
+      const gc=coinAmount(coins[PacketDataKeys_default.GOLD_COINS]);if(gc!==null)App_default.user.goldCoins=gc;
+      return sc!==null;
+    };
+    let active    =null;
+    let buy                       =null;
     let refreshPurchase=()=>{};
     let destroyed=false;
-    const onPurchaseReply=(json)=>{
-      if(!pending || (json?.ty!=="umbds" && json?.ty!=="nece"))return;
-      const completed=pending;pending=null;window.clearTimeout(timer);timer=0;
+    const accountCurrent=(p    )=>pending===p&&!destroyed&&!this.lifecycleClosed&&App_default.screen===this&&String(App_default.user.objectId)===p.account;
+    const connectionCurrent=(p    )=>accountCurrent(p)&&App_default.server.currentSocket(p.socket);
+    const finish=(p    ,heading       ,message       ,block=false)=>{
+      if(pending!==p)return;
+      const visible=accountCurrent(p);
+      pending=null;window.clearTimeout(timer);timer=0;
+      purchaseBlocked=block;refreshPurchase();
+      if(visible)notify(heading,message);
+    };
+    const inventoryRows=(packet    )=>{
+      const data=packet?.bp;
+      if(!data||typeof data!=="object"||Array.isArray(data))return null;
+      if(data.bds==null){
+        // The backpack renderer treats omitted lists as empty in a valid snapshot.
+        if(data.bps==null||coinAmount(data.bps)===null)return null;
+        return [];
+      }
+      if(!Array.isArray(data.bds))return null;
+      return data.bds;
+    };
+    const itemId=(item    )=>((typeof item?.bio==="string"&&item.bio.trim()!=="")||(typeof item?.bio==="number"&&Number.isSafeInteger(item.bio)))?String(item.bio):null;
+    const snapshot=(packet    )=>{
+      const rows=inventoryRows(packet);
+      if(!rows)return null;
+      const ids=new Set        ();
+      for(const item of rows){const id=itemId(item);if(id===null||ids.has(id))return null;ids.add(id);}
+      return {rows,ids};
+    };
+    const colorKey=(value    )=>typeof value==="string"?value.trim().toLowerCase():"";
+    const fileKey=(value    )=>typeof value==="string"?value.trim().replace(/\.json$/i,""):"";
+    const matchesPurchase=(item    ,p    )=>{
+      if(coinAmount(item?.dt)!==p.type||!item?.dp||colorKey(item.dp["1"])!==p.color||!p.color)return false;
+      if(p.type===0&&(!p.file||fileKey(item.dp["2"])!==p.file))return false;
+      if(item.did!=null&&String(item.did)!==String(p.did))return false;
+      return coinAmount(item.bid)===p.duration;
+    };
+    const readSnapshot=async(p    ,type       ,accepts                      ,timeout=7000)=>{
+      if(!connectionCurrent(p))return null;
+      try{
+        const response=this.readPacket(type,timeout,accepts);
+        if(!App_default.server.send(type,{[PacketDataKeys_default.USER_OBJECT_ID]:App_default.user.objectId,[PacketDataKeys_default.TOKEN]:App_default.user.token}))return null;
+        const result=await response;
+        return connectionCurrent(p)?result:null;
+      }catch{return null;}
+    };
+    const balanceTextFor=(known        )=>known?" Серебро: "+format(silver)+".":" Баланс не удалось обновить.";
+    const unknown=(p    )=>finish(p,"ПОКУПКА НЕ ПОДТВЕРЖДЕНА","Не удалось достоверно подтвердить покупку. Проверь рюкзак и баланс перед следующей покупкой. Запрос не повторялся.",true);
+    const checkOutcome=async(p    )=>{
+      if(pending!==p||p.checking)return;
+      p.checking=true;window.clearTimeout(timer);timer=0;refreshPurchase();
+      if(!connectionCurrent(p)){unknown(p);return;}
+      const [bp,mr]=await Promise.all([
+        readSnapshot(p,PacketDataKeys_default.BACKPACK_GET,packet=>snapshot(packet)!==null),
+        readSnapshot(p,PacketDataKeys_default.MARKET_GET,packet=>coinAmount(packet?.[PacketDataKeys_default.MARKET]?.[PacketDataKeys_default.USER_ACCOUNT_COINS]?.[PacketDataKeys_default.SILVER_COINS])!==null)
+      ]);
+      if(pending!==p)return;
+      if(!connectionCurrent(p)){unknown(p);return;}
+      const known=syncCoins(mr?.[PacketDataKeys_default.MARKET]?.[PacketDataKeys_default.USER_ACCOUNT_COINS]);
+      const after=snapshot(bp);
+      const matching=after&&p.before?after.rows.filter((item    )=>{
+        const id=itemId(item);return id!==null&&!p.before.ids.has(id)&&matchesPurchase(item,p);
+      }):[];
+      if(matching.length===1){
+        finish(p,"ПОКУПКА УСПЕШНА",p.title+" приобретено."+balanceTextFor(known));
+      }else unknown(p);
+    };
+    const onPurchaseReply=(json    )=>{
+      const p=pending;
+      if(!p||!p.sent||!connectionCurrent(p)||(json?.ty!=="umbds"&&json?.ty!=="nece"))return;
       if(json.ty==="umbds"){
-        syncCoins(json[PacketDataKeys_default.USER_ACCOUNT_COINS]);
-        refreshPurchase();
-        notify("ПОКУПКА УСПЕШНА",completed.title+" приобретено. Серебро: "+format(silver));
+        if(json.dt!=null&&coinAmount(json.dt)!==p.type)return;
+        const coins=json[PacketDataKeys_default.USER_ACCOUNT_COINS];
+        const sc=coinAmount(coins?.[PacketDataKeys_default.SILVER_COINS]);
+        // An unchanged or malformed balance may be a delayed duplicate ACK.
+        // In that case only a fresh matching backpack item proves success.
+        if(sc!==null&&sc<=p.balanceBefore-p.price){
+          syncCoins(coins);
+          finish(p,"ПОКУПКА УСПЕШНА",p.title+" приобретено."+balanceTextFor(true));
+        }else void checkOutcome(p);
       }else{
-        refreshPurchase();notify("НЕДОСТАТОЧНО МОНЕТ","Сервер отклонил покупку. Не хватает серебра.");
+        finish(p,"НЕДОСТАТОЧНО МОНЕТ","Сервер отклонил покупку. Не хватает серебра.");
       }
     };
     this.on("message",onPurchaseReply);
-    const purchase=(state)=>{
-      if(destroyed||pending||confirming||!state||state.type===9)return;
-      const offer=state.offers.find((o)=>String(o.moid)===state.offerId);
-      if(!silverOffer(offer)) return;
-      const parameters={"1":Number(state.colorId)};
+    const purchase=(state    )=>{
+      if(destroyed||pending||purchaseBlocked||confirming||!state||state.type===9)return;
+      const offer=state.offers.find((o    )=>String(o.moid)===state.offerId);
+      if(!silverOffer(offer))return;
+      const parameters                      ={"1":Number(state.colorId)};
       if(state.type===0)parameters["2"]=Number(state.fileId);
-      if(!state.colors.some((item)=>item[0]===state.colorId)||!Object.values(parameters).every(Number.isFinite)||!Number.isFinite(Number(state.did)))return;
-      if(state.type===0&&!state.files.some((item)=>item[0]===state.fileId))return;
+      const color=state.colors.find((item    )=>item[0]===state.colorId);
+      const file=state.files.find((item    )=>item[0]===state.fileId);
+      if(!color||!Object.values(parameters).every(Number.isFinite)||!Number.isFinite(Number(state.did)))return;
+      if(state.type===0&&!file)return;
       const price=Number(offer.mop);
       if(silver<price){notify("НЕДОСТАТОЧНО МОНЕТ","Нужно "+format(price)+" серебра, доступно "+format(silver)+".");return;}
+      const product={title:state.title,type:state.type,did:Number(state.did),offerId:Number(offer.moid),duration:Number(offer.mod),price,color:colorKey(color[1]),file:fileKey(file?.[1]),parameters};
       confirming=true;
       openShopModal(root,"ПОДТВЕРЖДЕНИЕ ПОКУПКИ",(body,close,addCleanup)=>{
         addCleanup(()=>{confirming=false;});
-        body.appendChild(el("p","bsh-message",state.title+". Срок: "+duration(offer)+". С баланса спишется "+format(price)+" серебра."));
-        const actions=el("div","bsh-confirm-actions"), cancel=btn("bsh-secondary","Отмена"), confirm=btn("bsh-buy bfa-primary","Купить");
-        actions.append(cancel,confirm);body.appendChild(actions);
-        cancel.onclick=close;
-        confirm.onclick=()=>{
-          if(destroyed||pending||!confirming||!silverOffer(offer)||silver<price)return;
+        body.appendChild(el("p","bsh-message",product.title+". Срок: "+duration(offer)+". С баланса спишется "+format(price)+" серебра."));
+        const actions=el("div","bsh-confirm-actions"),cancel=btn("bsh-secondary","Отмена"),confirm=btn("bsh-buy bfa-primary","Купить");
+        actions.append(cancel,confirm);body.appendChild(actions);cancel.onclick=close;
+        confirm.onclick=async()=>{
+          if(destroyed||pending||purchaseBlocked||!confirming||!silverOffer(offer)||silver<price)return;
           confirm.disabled=true;close();
-          pending={title:state.title};refreshPurchase();
+          const p    ={...product,account:String(App_default.user.objectId),socket:App_default.server.webSocket,before:null,sent:false,checking:false,balanceBefore:silver};
+          pending=p;refreshPurchase();
+          if(!connectionCurrent(p)||!App_default.server.canSend()){
+            finish(p,"ОШИБКА","Нет соединения. Покупка не отправлена.");return;
+          }
+          // Read the original backpack before the one permitted purchase command.
+          p.before=snapshot(await readSnapshot(p,PacketDataKeys_default.BACKPACK_GET,packet=>snapshot(packet)!==null,3500));
+          if(pending!==p)return;
+          if(!connectionCurrent(p)||!App_default.server.canSend()){
+            finish(p,"ОШИБКА","Соединение изменилось. Покупка не отправлена.");return;
+          }
           const request={
             [PacketDataKeys_default.USER_OBJECT_ID]:App_default.user.objectId,
             [PacketDataKeys_default.TOKEN]:App_default.user.token,
             [PacketDataKeys_default.BUY_DECORATION_REQUEST]:{
-              [PacketDataKeys_default.DECORATION_ID]:Number(state.did),
-              [PacketDataKeys_default.MARKET_OFFER_ID]:Number(offer.moid),
-              [PacketDataKeys_default.SELECTED_PARAMETERS_IDS]:parameters
+              [PacketDataKeys_default.DECORATION_ID]:product.did,
+              [PacketDataKeys_default.MARKET_OFFER_ID]:product.offerId,
+              [PacketDataKeys_default.SELECTED_PARAMETERS_IDS]:product.parameters
             }
           };
-          timer=window.setTimeout(()=>{
-            if(!pending)return;pending=null;timer=0;refreshPurchase();
-            notify("НЕТ ОТВЕТА","Сервер не прислал ответ. Проверь рюкзак и баланс. Покупку автоматически повторять не будем.");
-          },5000);
-          try{App_default.server.send(PacketDataKeys_default.BUY_DECORATION,request);}
-          catch{window.clearTimeout(timer);timer=0;pending=null;refreshPurchase();notify("ОШИБКА","Не удалось отправить покупку.");}
+          p.sent=true;
+          timer=window.setTimeout(()=>{if(pending===p)void checkOutcome(p);},5000);
+          try{if(!App_default.server.send(PacketDataKeys_default.BUY_DECORATION,request))void checkOutcome(p);}
+          catch{void checkOutcome(p);}
         };
       });
     };
+
 
     let previewPlayer=null, previewWrap=null;
     this.shopCleanup=()=>{
@@ -41841,8 +41964,8 @@ Shop = class extends Screen {
           priceText.replaceChildren();
           if(offer){priceText.append(priceIcon,document.createTextNode(format(Number(offer.mop))));}
           else priceText.textContent="Недоступно";
-          const enabled=!!offer&&!!active.colorId&&(active.type!==0||!!active.fileId)&&!pending;
-          buy.disabled=!enabled;buy.textContent=pending?"Покупка…":"Купить";
+          const enabled=!!offer&&!!active.colorId&&(active.type!==0||!!active.fileId)&&!pending&&!purchaseBlocked;
+          buy.disabled=!enabled;buy.textContent=purchaseBlocked?"Проверьте рюкзак":pending?(pending.checking?"Проверка…":"Покупка…"):"Купить";
         };
         const setSelected=()=>{
           const selected=active.type===0?active.fileId:active.colorId;

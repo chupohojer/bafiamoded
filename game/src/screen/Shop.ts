@@ -194,65 +194,152 @@ export default class Shop extends Screen {
         const paragraph=el("p","bsh-message",message); body.appendChild(paragraph);
       });
     };
-    let silver=0, pending: any=null, confirming=false, timer=0;
-    const syncCoins=(coins: any)=>{
-      if(!coins) return;
-      const sc=Number(coins[PacketDataKeys.SILVER_COINS]);
-      if(Number.isFinite(sc)){silver=sc;App.user.sliverCoins=sc;balanceText.textContent=format(sc);}
-      const gc=Number(coins[PacketDataKeys.GOLD_COINS]);if(Number.isFinite(gc))App.user.goldCoins=gc;
+    let silver=0, pending:any=null, confirming=false, timer=0, purchaseBlocked=false;
+    const coinAmount=(raw:any)=>{
+      if((typeof raw!=="number"&&typeof raw!=="string")||String(raw).trim()==="")return null;
+      const n=Number(raw);return Number.isSafeInteger(n)&&n>=0?n:null;
     };
-    let active: any=null;
-    let buy: HTMLButtonElement | null=null;
+    const syncCoins=(coins:any)=>{
+      if(!coins)return false;
+      const sc=coinAmount(coins[PacketDataKeys.SILVER_COINS]);
+      if(sc!==null){silver=sc;App.user.sliverCoins=sc;balanceText.textContent=format(sc);}
+      const gc=coinAmount(coins[PacketDataKeys.GOLD_COINS]);if(gc!==null)App.user.goldCoins=gc;
+      return sc!==null;
+    };
+    let active:any=null;
+    let buy:HTMLButtonElement|null=null;
     let refreshPurchase=()=>{};
     let destroyed=false;
-    const onPurchaseReply=(json: any)=>{
-      if(!pending || (json?.ty!=="umbds" && json?.ty!=="nece"))return;
-      const completed=pending;pending=null;window.clearTimeout(timer);timer=0;
+    const accountCurrent=(p:any)=>pending===p&&!destroyed&&!this.lifecycleClosed&&App.screen===this&&String(App.user.objectId)===p.account;
+    const connectionCurrent=(p:any)=>accountCurrent(p)&&App.server.currentSocket(p.socket);
+    const finish=(p:any,heading:string,message:string,block=false)=>{
+      if(pending!==p)return;
+      const visible=accountCurrent(p);
+      pending=null;window.clearTimeout(timer);timer=0;
+      purchaseBlocked=block;refreshPurchase();
+      if(visible)notify(heading,message);
+    };
+    const inventoryRows=(packet:any)=>{
+      const data=packet?.bp;
+      if(!data||typeof data!=="object"||Array.isArray(data))return null;
+      if(data.bds==null){
+        // The backpack renderer treats omitted lists as empty in a valid snapshot.
+        if(data.bps==null||coinAmount(data.bps)===null)return null;
+        return [];
+      }
+      if(!Array.isArray(data.bds))return null;
+      return data.bds;
+    };
+    const itemId=(item:any)=>((typeof item?.bio==="string"&&item.bio.trim()!=="")||(typeof item?.bio==="number"&&Number.isSafeInteger(item.bio)))?String(item.bio):null;
+    const snapshot=(packet:any)=>{
+      const rows=inventoryRows(packet);
+      if(!rows)return null;
+      const ids=new Set<string>();
+      for(const item of rows){const id=itemId(item);if(id===null||ids.has(id))return null;ids.add(id);}
+      return {rows,ids};
+    };
+    const colorKey=(value:any)=>typeof value==="string"?value.trim().toLowerCase():"";
+    const fileKey=(value:any)=>typeof value==="string"?value.trim().replace(/\.json$/i,""):"";
+    const matchesPurchase=(item:any,p:any)=>{
+      if(coinAmount(item?.dt)!==p.type||!item?.dp||colorKey(item.dp["1"])!==p.color||!p.color)return false;
+      if(p.type===0&&(!p.file||fileKey(item.dp["2"])!==p.file))return false;
+      if(item.did!=null&&String(item.did)!==String(p.did))return false;
+      return coinAmount(item.bid)===p.duration;
+    };
+    const readSnapshot=async(p:any,type:string,accepts:(packet:any)=>boolean,timeout=7000)=>{
+      if(!connectionCurrent(p))return null;
+      try{
+        const response=this.readPacket(type,timeout,accepts);
+        if(!App.server.send(type,{[PacketDataKeys.USER_OBJECT_ID]:App.user.objectId,[PacketDataKeys.TOKEN]:App.user.token}))return null;
+        const result=await response;
+        return connectionCurrent(p)?result:null;
+      }catch{return null;}
+    };
+    const balanceTextFor=(known:boolean)=>known?" Серебро: "+format(silver)+".":" Баланс не удалось обновить.";
+    const unknown=(p:any)=>finish(p,"ПОКУПКА НЕ ПОДТВЕРЖДЕНА","Не удалось достоверно подтвердить покупку. Проверь рюкзак и баланс перед следующей покупкой. Запрос не повторялся.",true);
+    const checkOutcome=async(p:any)=>{
+      if(pending!==p||p.checking)return;
+      p.checking=true;window.clearTimeout(timer);timer=0;refreshPurchase();
+      if(!connectionCurrent(p)){unknown(p);return;}
+      const [bp,mr]=await Promise.all([
+        readSnapshot(p,PacketDataKeys.BACKPACK_GET,packet=>snapshot(packet)!==null),
+        readSnapshot(p,PacketDataKeys.MARKET_GET,packet=>coinAmount(packet?.[PacketDataKeys.MARKET]?.[PacketDataKeys.USER_ACCOUNT_COINS]?.[PacketDataKeys.SILVER_COINS])!==null)
+      ]);
+      if(pending!==p)return;
+      if(!connectionCurrent(p)){unknown(p);return;}
+      const known=syncCoins(mr?.[PacketDataKeys.MARKET]?.[PacketDataKeys.USER_ACCOUNT_COINS]);
+      const after=snapshot(bp);
+      const matching=after&&p.before?after.rows.filter((item:any)=>{
+        const id=itemId(item);return id!==null&&!p.before.ids.has(id)&&matchesPurchase(item,p);
+      }):[];
+      if(matching.length===1){
+        finish(p,"ПОКУПКА УСПЕШНА",p.title+" приобретено."+balanceTextFor(known));
+      }else unknown(p);
+    };
+    const onPurchaseReply=(json:any)=>{
+      const p=pending;
+      if(!p||!p.sent||!connectionCurrent(p)||(json?.ty!=="umbds"&&json?.ty!=="nece"))return;
       if(json.ty==="umbds"){
-        syncCoins(json[PacketDataKeys.USER_ACCOUNT_COINS]);
-        refreshPurchase();
-        notify("ПОКУПКА УСПЕШНА",completed.title+" приобретено. Серебро: "+format(silver));
+        if(json.dt!=null&&coinAmount(json.dt)!==p.type)return;
+        const coins=json[PacketDataKeys.USER_ACCOUNT_COINS];
+        const sc=coinAmount(coins?.[PacketDataKeys.SILVER_COINS]);
+        // An unchanged or malformed balance may be a delayed duplicate ACK.
+        // In that case only a fresh matching backpack item proves success.
+        if(sc!==null&&sc<=p.balanceBefore-p.price){
+          syncCoins(coins);
+          finish(p,"ПОКУПКА УСПЕШНА",p.title+" приобретено."+balanceTextFor(true));
+        }else void checkOutcome(p);
       }else{
-        refreshPurchase();notify("НЕДОСТАТОЧНО МОНЕТ","Сервер отклонил покупку. Не хватает серебра.");
+        finish(p,"НЕДОСТАТОЧНО МОНЕТ","Сервер отклонил покупку. Не хватает серебра.");
       }
     };
     this.on("message",onPurchaseReply);
-    const purchase=(state: any)=>{
-      if(destroyed||pending||confirming||!state||state.type===9)return;
-      const offer=state.offers.find((o: any)=>String(o.moid)===state.offerId);
-      if(!silverOffer(offer)) return;
-      const parameters: Record<string,number>={"1":Number(state.colorId)};
+    const purchase=(state:any)=>{
+      if(destroyed||pending||purchaseBlocked||confirming||!state||state.type===9)return;
+      const offer=state.offers.find((o:any)=>String(o.moid)===state.offerId);
+      if(!silverOffer(offer))return;
+      const parameters:Record<string,number>={"1":Number(state.colorId)};
       if(state.type===0)parameters["2"]=Number(state.fileId);
-      if(!state.colors.some((item: any)=>item[0]===state.colorId)||!Object.values(parameters).every(Number.isFinite)||!Number.isFinite(Number(state.did)))return;
-      if(state.type===0&&!state.files.some((item: any)=>item[0]===state.fileId))return;
+      const color=state.colors.find((item:any)=>item[0]===state.colorId);
+      const file=state.files.find((item:any)=>item[0]===state.fileId);
+      if(!color||!Object.values(parameters).every(Number.isFinite)||!Number.isFinite(Number(state.did)))return;
+      if(state.type===0&&!file)return;
       const price=Number(offer.mop);
       if(silver<price){notify("НЕДОСТАТОЧНО МОНЕТ","Нужно "+format(price)+" серебра, доступно "+format(silver)+".");return;}
+      const product={title:state.title,type:state.type,did:Number(state.did),offerId:Number(offer.moid),duration:Number(offer.mod),price,color:colorKey(color[1]),file:fileKey(file?.[1]),parameters};
       confirming=true;
       openShopModal(root,"ПОДТВЕРЖДЕНИЕ ПОКУПКИ",(body,close,addCleanup)=>{
         addCleanup(()=>{confirming=false;});
-        body.appendChild(el("p","bsh-message",state.title+". Срок: "+duration(offer)+". С баланса спишется "+format(price)+" серебра."));
-        const actions=el("div","bsh-confirm-actions"), cancel=btn("bsh-secondary","Отмена"), confirm=btn("bsh-buy bfa-primary","Купить");
-        actions.append(cancel,confirm);body.appendChild(actions);
-        cancel.onclick=close;
-        confirm.onclick=()=>{
-          if(destroyed||pending||!confirming||!silverOffer(offer)||silver<price)return;
+        body.appendChild(el("p","bsh-message",product.title+". Срок: "+duration(offer)+". С баланса спишется "+format(price)+" серебра."));
+        const actions=el("div","bsh-confirm-actions"),cancel=btn("bsh-secondary","Отмена"),confirm=btn("bsh-buy bfa-primary","Купить");
+        actions.append(cancel,confirm);body.appendChild(actions);cancel.onclick=close;
+        confirm.onclick=async()=>{
+          if(destroyed||pending||purchaseBlocked||!confirming||!silverOffer(offer)||silver<price)return;
           confirm.disabled=true;close();
-          pending={title:state.title};refreshPurchase();
+          const p:any={...product,account:String(App.user.objectId),socket:App.server.webSocket,before:null,sent:false,checking:false,balanceBefore:silver};
+          pending=p;refreshPurchase();
+          if(!connectionCurrent(p)||!App.server.canSend()){
+            finish(p,"ОШИБКА","Нет соединения. Покупка не отправлена.");return;
+          }
+          // Read the original backpack before the one permitted purchase command.
+          p.before=snapshot(await readSnapshot(p,PacketDataKeys.BACKPACK_GET,packet=>snapshot(packet)!==null,3500));
+          if(pending!==p)return;
+          if(!connectionCurrent(p)||!App.server.canSend()){
+            finish(p,"ОШИБКА","Соединение изменилось. Покупка не отправлена.");return;
+          }
           const request={
             [PacketDataKeys.USER_OBJECT_ID]:App.user.objectId,
             [PacketDataKeys.TOKEN]:App.user.token,
             [PacketDataKeys.BUY_DECORATION_REQUEST]:{
-              [PacketDataKeys.DECORATION_ID]:Number(state.did),
-              [PacketDataKeys.MARKET_OFFER_ID]:Number(offer.moid),
-              [PacketDataKeys.SELECTED_PARAMETERS_IDS]:parameters
+              [PacketDataKeys.DECORATION_ID]:product.did,
+              [PacketDataKeys.MARKET_OFFER_ID]:product.offerId,
+              [PacketDataKeys.SELECTED_PARAMETERS_IDS]:product.parameters
             }
           };
-          timer=window.setTimeout(()=>{
-            if(!pending)return;pending=null;timer=0;refreshPurchase();
-            notify("НЕТ ОТВЕТА","Сервер не прислал ответ. Проверь рюкзак и баланс. Покупку автоматически повторять не будем.");
-          },5000);
-          try{App.server.send(PacketDataKeys.BUY_DECORATION,request);}
-          catch{window.clearTimeout(timer);timer=0;pending=null;refreshPurchase();notify("ОШИБКА","Не удалось отправить покупку.");}
+          p.sent=true;
+          timer=window.setTimeout(()=>{if(pending===p)void checkOutcome(p);},5000);
+          try{if(!App.server.send(PacketDataKeys.BUY_DECORATION,request))void checkOutcome(p);}
+          catch{void checkOutcome(p);}
         };
       });
     };
@@ -351,8 +438,8 @@ export default class Shop extends Screen {
           priceText.replaceChildren();
           if(offer){priceText.append(priceIcon,document.createTextNode(format(Number(offer.mop))));}
           else priceText.textContent="Недоступно";
-          const enabled=!!offer&&!!active.colorId&&(active.type!==0||!!active.fileId)&&!pending;
-          buy.disabled=!enabled;buy.textContent=pending?"Покупка…":"Купить";
+          const enabled=!!offer&&!!active.colorId&&(active.type!==0||!!active.fileId)&&!pending&&!purchaseBlocked;
+          buy.disabled=!enabled;buy.textContent=purchaseBlocked?"Проверьте рюкзак":pending?(pending.checking?"Проверка…":"Покупка…"):"Купить";
         };
         const setSelected=()=>{
           const selected=active.type===0?active.fileId:active.colorId;
