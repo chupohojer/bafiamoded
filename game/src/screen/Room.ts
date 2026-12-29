@@ -231,6 +231,10 @@ export default class Room extends Screen {
       'var(--brc-peer-bg,#fffdf9)';
     msg.style.fontSize='16px';
     msg.style.lineHeight='1.32';
+    this.appendRoomChatTime(msg,m);
+  }
+
+  private appendRoomChatTime(msg: HTMLElement, m: any) {
     const created=m[PacketDataKeys.CREATED];
     const numeric=typeof created==='number'||(typeof created==='string'&&/^\d{10,13}$/.test(created))?Number(created):NaN;
     const ms=numeric>=1000000000&&numeric<10000000000?numeric*1000:numeric;
@@ -249,9 +253,64 @@ export default class Room extends Screen {
   private roomReconnectInProgress=false;
   private roomRecoveryApplying=false;
   private roomRecoveryStopped=false;
+  // Start notifications and table snapshots are separate packets. A healthy
+  // transport/heartbeat is not proof that the initial active table arrived.
+  private roomStartSync?: { socket: WebSocket; nextAt: number; attempts: number };
+  private armRoomStartSync(now: number, socket: WebSocket) {
+    if (!socket || this.isHistory || this.status === 4 || this.element.classList.contains('brc-active')) return;
+    if (this.roomStartSync?.socket === socket) return;
+    this.roomStartSync = {socket, nextAt: now + 1200, attempts: 0};
+  }
+
+  private observeRoomStart(packet: any, now: number, socket: WebSocket) {
+    if (!packet || this.isHistory) return;
+    const type = packet[PacketDataKeys.TYPE];
+    const status = type === PacketDataKeys.GAME_STATUS ? packet[PacketDataKeys.GAME_STATUS]?.[PacketDataKeys.STATUS] :
+      type === PacketDataKeys.ROOM_STATISTICS ? packet[PacketDataKeys.ROOM_STATISTICS]?.[PacketDataKeys.GAME_STATUS]?.[PacketDataKeys.STATUS] : undefined;
+    if (status === 0 || status === 1 || status === 2 || status === 4 || type === PacketDataKeys.GAME_FINISHED) {
+      this.roomStartSync = undefined;
+      return;
+    }
+    const message = type === PacketDataKeys.MESSAGE ? packet[PacketDataKeys.MESSAGE] : undefined;
+    const hasStartMessage = message && !message[PacketDataKeys.USER] && [4,6,7,8,9].includes(Number(message[PacketDataKeys.MESSAGE_TYPE]));
+    const hasPhase = type === PacketDataKeys.GAME_DAYTIME && [0,1,2,3].includes(packet[PacketDataKeys.DAYTIME]);
+    if (status === 3 || hasStartMessage || hasPhase) this.armRoomStartSync(now,socket);
+    // The active screen's phase handler is not registered until initGame.
+    // Retain a delivered phase during the short pre-snapshot interval.
+    if (hasPhase && this.status === 3 && !this.element.classList.contains('brc-active')) {
+      this.gameDayTime = packet[PacketDataKeys.DAYTIME];
+    }
+  }
+
+  private checkRoomStartSync(now: number, socket: WebSocket | undefined): boolean {
+    if (this.lifecycleClosed || this.isHistory || this.status === 4 || this.element.classList.contains('brc-active')) {
+      this.roomStartSync = undefined;
+      return false;
+    }
+    if (!socket || (this.roomStartSync && this.roomStartSync.socket !== socket)) this.roomStartSync = undefined;
+    if (socket && this.status === 3) this.armRoomStartSync(now,socket);
+    const pending = this.roomStartSync;
+    if (!pending) return false;
+    if (this.roomRecoveryStopped || this.roomReconnectInProgress || !this.isInitialized || !this.admitted ||
+        !this.roomObjectId || !App.user.token || !this.tableReady() || document.visibilityState !== 'visible' ||
+        navigator.onLine === false || App.server.roomRecoveryReadySocket !== socket) return true;
+    if (now < pending.nextAt) return true;
+    if (pending.attempts >= 2) return false;
+    // Reattach the existing subscription only; never send ROOM_ENTER,
+    // REMOVE_PLAYER, registration, votes or role actions.
+    pending.attempts++;
+    pending.nextAt = now + 4500;
+    try {
+      if (this.attachPlayer()) App.logger.info('[Старт игры] Запрошены данные текущей комнаты');
+    } catch { App.logger.info('[Старт игры] Не удалось запросить данные'); }
+    return true;
+  }
+
+
 
   private checkRoomRecovery(){
     const server=App.server,socket=server.webSocket;
+    if (this.checkRoomStartSync(Date.now(), socket)) return;
     const eligible=!this.roomRecoveryStopped&&!this.roomReconnectInProgress&&App.screen===this&&
       server.isReconnectingEnabled&&this.isInitialized&&!this.isHistory&&this.status===3&&!!this.me()&&!!App.user.token&&
       document.visibilityState==='visible'&&navigator.onLine!==false&&server.roomRecoveryReadySocket===socket&&
@@ -334,6 +393,7 @@ export default class Room extends Screen {
   joinLeaveMessages: Record<string, HTMLElement> = Object.create(null);
   lastMessage!: {
     username?: any,
+    phase?: number,
     divM?: HTMLElement
   }
 
@@ -458,6 +518,12 @@ export default class Room extends Screen {
 #bafia-room .brc-row{flex:0 0 auto;gap:6px;margin:5px 0 4px;min-width:0}
 #bafia-room.brc-registration-keyboard:not(.brc-active) .brc-roster-panel{display:none!important}
 #bafia-room .brc-avatar{margin:0;display:block;object-fit:cover;border:1px solid #c8afa5;box-sizing:border-box;background:#d9cbc4;cursor:pointer}
+#bafia-room .brc-phase-photo{position:relative;display:block;flex:0 0 var(--bct-avatar,38px);width:var(--bct-avatar,38px);height:var(--bct-avatar,38px);margin:2px 0 0;--brc-phase:#335e91;--brc-phase-ink:#fff;--brc-phase-edge:#f2eae2}
+#bafia-room.brc-night .brc-phase-photo{--brc-phase:#b5d4ff;--brc-phase-ink:#23272e;--brc-phase-edge:#22262d}
+#bafia-room .brc-phase-photo>.brc-avatar{display:block;width:100%!important;height:100%!important;margin:0!important}
+#bafia-room .brc-phase-seal{position:absolute;display:grid;place-items:center;right:-1px;bottom:-1px;width:15px;height:15px;box-sizing:border-box;border:1px solid var(--brc-phase-edge);border-radius:50%;background:var(--brc-phase);color:var(--brc-phase-ink);pointer-events:none}
+#bafia-room .brc-phase-seal svg{width:10px;height:10px;display:block}
+
 #bafia-room .brc-column{gap:3px;max-width:85%;min-width:0;align-items:flex-start;line-height:1.3}
 #bafia-room.brc-active .brc-column{max-width:100%}
 #bafia-room .brc-nick{cursor:pointer}
@@ -477,7 +543,7 @@ export default class Room extends Screen {
 #bafia-room.brc-night .brc-bubble-last-word:not(.brc-bubble-custom){--brc-peer-bg:#463d32;--brc-message-ink:#f3e4cb;border-color:#846746;border-inline-start:3px solid #d2a359}
 #bafia-room .brc-bubble img{max-width:100%;object-fit:contain;vertical-align:middle}
 #bafia-room .brc-time{display:block;text-align:right;font:10px/1.15 Arial,sans-serif;color:#746966;margin-top:2px;font-variant-numeric:tabular-nums}
-#bafia-room .brc-system{align-self:center;width:fit-content;max-width:100%;box-sizing:border-box;padding:4px 7px;border-radius:7px;background:#fffdf9a8;border:1px solid #d9cbc0;font-size:13px;line-height:1.28;text-align:center;flex:0 0 auto;overflow-wrap:anywhere}
+#bafia-room .brc-system{align-self:center;width:fit-content;max-width:100%;box-sizing:border-box;padding:4px 7px;border-radius:7px;background:#fffdf9a8;border:1px solid #d9cbc0;font-size:14px;line-height:1.28;text-align:center;flex:0 0 auto;overflow-wrap:anywhere}
 #bafia-room .brc-system[data-tone="green"]{background:#e5efde;border-color:#b9d0ae}
 #bafia-room .brc-system[data-tone="red"]{background:#f3dfdf;border-color:#dab8b8}
 #bafia-room .brc-system[data-tone="night"]{background:#e0e7f3;border-color:#b3c3da}
@@ -528,7 +594,7 @@ export default class Room extends Screen {
 #bafia-room.brc-active.brc-compact .brc-composer input.brc-input{height:32px;min-height:32px;font-size:15px}
 #bafia-room.brc-active.brc-compact .brc-composer :is(.brc-emoji,.brc-send){width:32px;height:32px;flex:0 0 32px}
 #bafia-room.brc-active.brc-compact .brc-composer .brc-send{padding:5px}
-#bafia-room.brc-active .brc-system{padding:3px 5px;font-size:12px}
+#bafia-room.brc-active .brc-system{padding:3px 5px;font-size:13px}
 #bafia-room.brc-night{--brc-canvas:#22262d;--brc-outline:#434955;--brc-peer-bg:#303640;--brc-nick-color:#eee8e6;--brc-index-color:#f1a8c0;--brc-emoji-panel-bg:#252934}
 #bafia-room.brc-night .brc-messages{scrollbar-color:#666b74 #242830}
 #bafia-room.brc-night .brc-bubble{--brc-message-ink:#f2eeea;border-color:#474e5a}
@@ -912,7 +978,7 @@ export default class Room extends Screen {
       const rs = stats![PacketDataKeys.ROOM_STATISTICS];
       if(self.messagesElem) {
         self.resetChat();
-      for (const m of rs[PacketDataKeys.MESSAGES] ?? []) self.addMessage(m, false);
+      self.addRoomChatHistory(rs[PacketDataKeys.MESSAGES] ?? []);
       } else {
         self.localFirstMessages = rs[PacketDataKeys.MESSAGES] ?? [];
       }
@@ -923,6 +989,7 @@ export default class Room extends Screen {
       if(rs[PacketDataKeys.GAME_STATUS]) {
         self.status = rs[PacketDataKeys.GAME_STATUS][PacketDataKeys.STATUS];
         self.gameDayTime = rs[PacketDataKeys.GAME_STATUS][PacketDataKeys.DAYTIME];
+        self.setRoomChatLivePhase(self.gameDayTime);
         self.timer = rs[PacketDataKeys.GAME_STATUS][PacketDataKeys.TIMER];
       }
       if(self.status == 3 || self.status == 4) {
@@ -1297,6 +1364,8 @@ export default class Room extends Screen {
     */
     if(!this.isHistory) this.on('message', async data => {
       if (!this.acceptsRoom(data) || !this.currentLoad(App.server.webSocket)) return;
+      this.observeRoomStart(data, Date.now(), App.server.webSocket);
+      if (data[PacketDataKeys.TYPE] === PacketDataKeys.GAME_DAYTIME && this.status === 3) this.setRoomChatLivePhase(data[PacketDataKeys.DAYTIME]);
       const recoverySnapshot=this.roomWatchdog.observe(data,this.roomObjectId,Date.now(),App.server.webSocket)||
         (data?.[PacketDataKeys.TYPE]===PacketDataKeys.ROOM_STATISTICS&&this.isGame&&this.element.classList.contains('brc-active'));
       if(data[PacketDataKeys.TYPE] == PacketDataKeys.USER_USING_DOUBLE_ACCOUNT){
@@ -1445,6 +1514,7 @@ export default class Room extends Screen {
         const priorStatus=this.status;
         this.status = data[PacketDataKeys.GAME_STATUS][PacketDataKeys.STATUS];
         const startPhase = data[PacketDataKeys.GAME_STATUS][PacketDataKeys.DAYTIME];
+        this.setRoomChatLivePhase(startPhase);
         if (this.status === 3 && priorStatus !== 3 && [0,1,2,3].includes(startPhase)) this.gameDayTime = startPhase;
         if(this.status===3&&priorStatus!==3){resetFinishedHistory(this);this.resetEndGameResult();}
         if(this.status!==3){this.knownMafiaRoles.clear();if(this.status!==2)this.pendingRoleRows.length=0;}
@@ -1480,9 +1550,10 @@ export default class Room extends Screen {
           const previousStatus = this.status;
           const state = data[PacketDataKeys.ROOM_STATISTICS][PacketDataKeys.GAME_STATUS];
           const phase = state[PacketDataKeys.DAYTIME];
-          if ((recoverySnapshot || (previousStatus !== 3 && state[PacketDataKeys.STATUS] === 3)) &&
+          if ((recoverySnapshot || !this.element.classList.contains('brc-active') || (previousStatus !== 3 && state[PacketDataKeys.STATUS] === 3)) &&
               [0, 1, 2, 3].includes(phase)) this.gameDayTime = phase;
           this.status = data[PacketDataKeys.ROOM_STATISTICS][PacketDataKeys.GAME_STATUS][PacketDataKeys.STATUS];
+          if (this.status !== 3) this.roomChatPhase = 0;
           if(this.status===3&&previousStatus!==3){resetFinishedHistory(this);this.resetEndGameResult();}
         if(this.status!==3){this.knownMafiaRoles.clear();if(this.status!==2)this.pendingRoleRows.length=0;}
           this.timer = data[PacketDataKeys.ROOM_STATISTICS][PacketDataKeys.GAME_STATUS][PacketDataKeys.TIMER];
@@ -1517,14 +1588,15 @@ export default class Room extends Screen {
             this.resetChat();
           }
           const roomSnapshotMessages=data[PacketDataKeys.ROOM_STATISTICS][PacketDataKeys.MESSAGES]??[];
-          for(const m of recoverySnapshot?missingRoomSnapshotMessages(this.messages,roomSnapshotMessages):roomSnapshotMessages)this.addMessage(m,false);
+          this.addRoomChatHistory(roomSnapshotMessages,recoverySnapshot);
+          this.setRoomChatLivePhase(data[PacketDataKeys.ROOM_STATISTICS][PacketDataKeys.GAME_STATUS]?.[PacketDataKeys.DAYTIME]);
           this.initGame();
           if(this.status == 3)
             this.updatePlayersGame();
         } else {
           if (restoredChat || this.status === 4) {
             const history = data[PacketDataKeys.ROOM_STATISTICS][PacketDataKeys.MESSAGES] ?? [];
-            for (const m of missingRoomSnapshotMessages(this.messages, history)) this.addMessage(m, false);
+            this.addRoomChatHistory(history,true);
           }
           this.updatePlayersWaiting(data[PacketDataKeys.ROOM_STATISTICS][PacketDataKeys.PLAYERS])
         }
@@ -1544,6 +1616,7 @@ export default class Room extends Screen {
         if (this.status !== 3 && this.status !== 4) return;
         if (this.isEndGameParticipant()) this.captureEndGamePacket(data);
         this.status = 4;
+        this.roomChatPhase = 0;
         rememberFinishedHistory(this,App,fs);
         if(this.status!==3){this.knownMafiaRoles.clear();if(this.status!==2)this.pendingRoleRows.length=0;}
         this.updatePlayersGame();
@@ -1879,7 +1952,7 @@ export default class Room extends Screen {
     this.messagesElem.className='brc-messages';
     this.element.appendChild(this.messagesElem);
 
-    for (const m of this.localFirstMessages) this.addMessage(m, false);
+    this.addRoomChatHistory(this.localFirstMessages);
     this.localFirstMessages = [];
 
     const footer = createElement('div', {
@@ -2886,6 +2959,7 @@ export default class Room extends Screen {
   async initGame(){
     this.removeByKey('bafia-room-active-game');
     this.element.classList.add('brc-active');
+    this.roomStartSync = undefined;
     this.updateComposerAction?.();
     this.closeMessageStylePicker?.();
     this.logger.info('запуск игры..');
@@ -3476,6 +3550,69 @@ export default class Room extends Screen {
   private readonly chatAuthors = new ChatAuthors();
 
   private readonly chatFlags: number[] = [];
+  // These markers are captured with each packet, never inferred from the current
+  // screen colour when the virtualised history is repainted.
+  private roomChatPhase = 0; // 0 unknown/lobby, 1 night, 2 voting, 3 day
+  private roomChatPhaseAfter(phase: number, m: any): number {
+    if (!m || m[PacketDataKeys.USER]) return phase;
+    switch (Number(m[PacketDataKeys.MESSAGE_TYPE])) {
+      case 4: case 16: case 17: case 22: return 0;
+      case 6: case 7: return 1;
+      case 9: return 2;
+      case 8: return 3;
+      default: return phase;
+    }
+  }
+
+  private setRoomChatLivePhase(daytime: number) {
+    if (this.status !== 3) this.roomChatPhase = 0;
+    else if (daytime === 0 || daytime === 1) this.roomChatPhase = 1;
+    else if (daytime === 2) this.roomChatPhase = 3;
+    else if (daytime === 3) this.roomChatPhase = 2;
+  }
+
+  // A recovery snapshot can contain old gaps from another phase. Classify the
+  // complete ordered snapshot first, rather than applying the latest phase.
+  private addRoomChatHistory(snapshot: any[], missingOnly = false) {
+    if (!Array.isArray(snapshot)) return;
+    const wanted = missingOnly ? new Set(missingRoomSnapshotMessages(this.messages, snapshot)) : null;
+    let phase = 0;
+    for (const m of snapshot) {
+      phase = this.roomChatPhaseAfter(phase, m);
+      if (!wanted || wanted.has(m)) this.addMessage(m, false, false, phase);
+    }
+  }
+
+  private roomPhaseIcon(): SVGSVGElement {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox','0 0 24 24');
+    svg.setAttribute('fill','none');
+    svg.setAttribute('stroke','currentColor');
+    svg.setAttribute('stroke-width','2.3');
+    svg.setAttribute('stroke-linecap','round');
+    svg.setAttribute('stroke-linejoin','round');
+    svg.setAttribute('aria-hidden','true');
+    const path = document.createElementNS('http://www.w3.org/2000/svg','path');
+    path.setAttribute('d','M21 14A9 9 0 1 1 10 3 7.5 7.5 0 0 0 21 14Z');
+    svg.appendChild(path);
+    return svg;
+  }
+
+  private roomChatAvatarWithPhase(avatar: HTMLImageElement, phase: number): HTMLElement {
+    if (phase !== 1) return avatar;
+    const wrap = document.createElement('span');
+    wrap.className = 'brc-phase-photo';
+    wrap.dataset.phase = 'night';
+    const badge = document.createElement('span');
+    badge.className = 'brc-phase-seal';
+    badge.setAttribute('role','img');
+    badge.setAttribute('aria-label','Ночное сообщение');
+    badge.title = 'Ночь';
+    badge.appendChild(this.roomPhaseIcon());
+    wrap.append(avatar,badge);
+    return wrap;
+  }
+
   private readonly deadPlayers = new Set<string>();
   private readonly waitingLastWord = new Set<string>();
   private kickIndex = -1;
@@ -3490,6 +3627,7 @@ export default class Room extends Screen {
     this.messages = [];
     this.chatMessageIds.clear();
     this.chatFlags.length = 0;
+    this.roomChatPhase = 0;
     this.deadPlayers.clear();
     this.waitingLastWord.clear();
     this.stopChatVote();
@@ -3521,7 +3659,7 @@ export default class Room extends Screen {
   }
 
   private readonly chatMessageIds = new Set<string>();
-  addMessage(m: any, _deleteFirst = false, live = false) {
+  addMessage(m: any, _deleteFirst = false, live = false, historicalPhase?: number) {
     if (this.lifecycleClosed || !m) return;
     const messageId = m[PacketDataKeys.OBJECT_ID];
     if (typeof messageId === 'string' && messageId) {
@@ -3537,7 +3675,9 @@ export default class Room extends Screen {
     const chat = id && ![2,3,4,6,7,8,9,10,13,14,15,16,17,19,20,21,22,24,25,28].includes(type)
       && (m[PacketDataKeys.TEXT] || m[PacketDataKeys.MESSAGE_STICKER]);
     const lastWord = chat && this.waitingLastWord.delete(id);
-    this.chatFlags.push((dead ? 1 : 0) | (lastWord && dead ? 2 : 0));
+    if (historicalPhase === undefined) this.roomChatPhase = this.roomChatPhaseAfter(this.roomChatPhase,m);
+    const recordedPhase = historicalPhase ?? this.roomChatPhase;
+    this.chatFlags.push((dead ? 1 : 0) | (lastWord && dead ? 2 : 0) | (recordedPhase << 2));
     if (type === 4) this.deadPlayers.clear();
     if (!user && [4,16,17,22].includes(type)) this.waitingLastWord.clear();
     if (type === 13 && id) {
@@ -3583,6 +3723,10 @@ export default class Room extends Screen {
 
     const dead = !!(this.chatFlags[index] & 1);
     const lastWord = !!(this.chatFlags[index] & 2);
+    const phase = (this.chatFlags[index] >> 2) & 3;
+    // A phase badge identifies the moment of a chat message, never the player's role.
+    const speechPhase = dead || [19,22,28].includes(Number(type)) ? 0 : (Number(type) === 10 || Number(type) === 14) && phase !== 1 ? 2 : phase;
+
 
     if((user ? type != 2 && type != 3 && type != 13 && type != 24 && type != 25 : user) || type == 11 || type == 26 || type == 29){
       const username = user ? user[PacketDataKeys.USERNAME] : type == 26 ? 'Информатор' : type == 29 ? 'Бармен' : type == 11 ? 'Мафия' : '???';
@@ -3596,7 +3740,7 @@ export default class Room extends Screen {
       if(
         this.lastMessage &&
         this.lastMessage.divM && (this.lastMessage.divM.isConnected || target.contains(this.lastMessage.divM)) &&
-        this.lastMessage.username == username
+        this.lastMessage.username == username && this.lastMessage.phase === speechPhase
       ){
         const msg =
           document.createElement('span');
@@ -3700,9 +3844,10 @@ export default class Room extends Screen {
         nick.style.zIndex = '0';
         nick.style.isolation = 'isolate';
 
-        if(this.isGame && App.settings.data.game.showIndexPlChat){
+        const visibleIndex = this.playersData[playerObjectId]?.index;
+        if(this.isGame && App.settings.data.game.showIndexPlChat && typeof visibleIndex === 'number' && Number.isInteger(visibleIndex)){
           const e = createElement('span', {
-            text: ((this.playersData[objectId]?.index ?? 0) + 1) + ' ',
+            text: (visibleIndex + 1) + ' ',
             css: {
               color: 'var(--brc-index-color,#ab1457)',
               fontWeight: 'bold',
@@ -3805,13 +3950,13 @@ export default class Room extends Screen {
 
         msg.dataset.chatIndex = String(index);
           this.finishRoomBubble(msg,messageStyle,m,color,dead,lastWord);
-        div.appendChild(avatar);
+        div.appendChild(this.roomChatAvatarWithPhase(avatar,speechPhase));
         div.appendChild(divM);
         divM.appendChild(nick);
         divM.appendChild(msg);
         target.appendChild(div);
         this.lastMessage = {
-          username,
+          username, phase: speechPhase,
           divM
         };
       }
