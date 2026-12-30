@@ -17,9 +17,9 @@
   };
   var __copyProps = (to, from, except, desc) => {
     if (from && typeof from === "object" || typeof from === "function") {
-      for (let key2 of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key2) && key2 !== except)
-          __defProp(to, key2, { get: () => from[key2], enumerable: !(desc = __getOwnPropDesc(from, key2)) || desc.enumerable });
+      for (let key3 of __getOwnPropNames(from))
+        if (!__hasOwnProp.call(to, key3) && key3 !== except)
+          __defProp(to, key3, { get: () => from[key3], enumerable: !(desc = __getOwnPropDesc(from, key3)) || desc.enumerable });
     }
     return to;
   };
@@ -43,6 +43,10 @@
           this.owner = owner;
           this.priorityName = priorityName;
         }
+        event;
+        callback;
+        owner;
+        priorityName;
         keyName;
         key(name2) {
           this.keyName = name2;
@@ -133,13 +137,13 @@
             this.on(type, func);
           });
         }
-        removeByKey(key2) {
+        removeByKey(key3) {
           let removed = false;
           for (const evt in this.customListeners) {
             const arr = this.customListeners[evt];
             if (!arr) continue;
             const before = arr.length;
-            this.customListeners[evt] = arr.filter((h) => h.getKey() !== key2);
+            this.customListeners[evt] = arr.filter((h) => h.getKey() !== key3);
             if (this.customListeners[evt].length < before) removed = true;
           }
           return removed;
@@ -156,158 +160,120 @@
     }
   });
 
-  // core/src/utils/utils.ts
-  function isMacOS() {
-    return /Macintosh/i.test(navigator.userAgent);
+  // game/src/utils/ChatSizes.ts
+  function normalize2(raw) {
+    const value2 = (name2) => {
+      const [min, max] = limits[name2], v = raw?.[name2];
+      return typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v / 5) * 5)) : 100;
+    };
+    return { avatar: value2("avatar"), nick: value2("nick"), text: value2("text") };
   }
-  function getZoom() {
-    const style = global2.getComputedStyle(document.body);
-    const transform2 = style.transform;
-    const zoom = global2.parseFloat(style.zoom || "1");
-    if (transform2 && transform2 != "none") {
-      const match = transform2.match(/matrix\(([\d.]+),/);
-      if (match) return global2.parseFloat(match[1]);
+  function readChatSizes() {
+    if (!sizes) {
+      try {
+        sizes = normalize2(JSON.parse(localStorage.getItem(key2) || "null"));
+      } catch {
+        sizes = { ...defaultSizes };
+      }
     }
-    return global2.isNaN(zoom) ? 1 : zoom;
+    return { ...sizes };
   }
-  function wait(timeout = 0) {
-    return new Promise((res) => setTimeout(res, timeout));
-  }
-  function gKey(obj) {
-    let sttxt = "";
-    for (let i in obj) {
-      let key2 = i.replace(/[A-Z]{1}/g, (m) => "-" + m.toLowerCase());
-      if (key2 == "this") key2 = "&";
-      if (typeof obj[i] == "object") {
-        if (global2.Array.isArray(obj[i])) {
-          for (let j of obj[i]) sttxt += `${key2}:${j};`;
-        } else sttxt += `${key2}{${gKey(obj[i])}}`;
-      } else sttxt += `${key2}:${obj[i]};`;
+  function ensureChatSizes(host) {
+    if (!host.querySelector("style[data-bafia-classic-chat-sizes]")) {
+      const css = document.createElement("style");
+      css.dataset.bafiaClassicChatSizes = "1";
+      css.textContent = `
+[data-bafia-classic-avatar] :is(.bgc-row>.bgc-avatar,.bpc-row>.bpc-avatar,.brc-row>.brc-avatar){width:var(--bct-avatar)!important;height:var(--bct-avatar)!important;flex-basis:var(--bct-avatar)!important}
+[data-bafia-classic-nick] :is(.bgc-row .bgc-nick,.bpc-row .bpc-nick){font-size:var(--bct-nick)!important}
+[data-bafia-classic-text] :is(.bgc-row .bgc-bubble,.bpc-row .bpc-bubble,.brc-row .brc-bubble){font-size:var(--bct-message)!important}
+[data-bafia-classic-nick] .brc-row .brc-nick-text{font-size:var(--bct-room-nick)!important}
+`;
+      host.appendChild(css);
     }
-    return sttxt;
+    const v = readChatSizes();
+    const pixel = (base, percent) => String(base * percent / 100) + "px";
+    host.style.setProperty("--bct-avatar", pixel(35, v.avatar));
+    host.style.setProperty("--bct-room-avatar", pixel(35, v.avatar));
+    host.style.setProperty("--bct-nick", pixel(16, v.nick));
+    host.style.setProperty("--bct-room-nick", pixel(17, v.nick));
+    host.style.setProperty("--bct-message", pixel(16, v.text));
+    for (const k of ["avatar", "nick", "text"]) host.toggleAttribute("data-bafia-classic-" + k, v[k] !== 100);
   }
-  function getCSS(cssObject) {
-    let sttxt = "";
-    for (let sel in cssObject) {
-      let obj = cssObject[sel];
-      sttxt += sel + "{" + gKey(obj) + "}";
+  function setChatSizes(host, raw) {
+    sizes = normalize2(raw);
+    try {
+      localStorage.setItem(key2, JSON.stringify(sizes));
+    } catch {
     }
-    return sttxt;
+    ensureChatSizes(host);
+    return { ...sizes };
   }
-  function noXSS(input) {
-    const div2 = document.createElement("div");
-    div2.textContent = input;
-    return div2.innerHTML;
-  }
-  var global2;
-  var init_utils = __esm({
-    "core/src/utils/utils.ts"() {
-      global2 = window;
-    }
-  });
-
-  // game/src/screen/Screen.ts
-  var Screen;
-  var init_Screen = __esm({
-    "game/src/screen/Screen.ts"() {
-      init_App();
-      init_Events();
-      init_utils();
-      Screen = class extends Events {
-        constructor(name2 = "Screen") {
-          super();
-          this.name = name2;
-          this.element = document.createElement("div");
-          this.element.tabIndex = 1;
-          this.element.style.width = "100%";
-          this.element.style.height = "100%";
-          wait(50).then(() => {
-            App_default.on("resize", (e) => this.emit("resize", e)).key(`screen_${name2}`);
-            App_default.on("keydown", (e) => this.emit("keydown", e)).key(`screen_${name2}`);
-            App_default.on("keyup", (e) => this.emit("keyup", e)).key(`screen_${name2}`);
-            App_default.on("click", (e) => this.emit("click", e)).key(`screen_${name2}`);
-            App_default.server.on("message", (data2) => this.emit("message", data2)).key(`screen_${name2}`);
-            this.element.focus();
-          });
-          this.on("preBack", () => {
-            if (App_default.boxs.length > 0)
-              App_default.boxs[0].close();
-            else
-              this.emit("back");
-          });
-          this.on("keydown", (e) => {
-            if (e.key == "Escape") {
-              this.emit("preBack");
-            }
-          });
-        }
-        element;
-        intervals = /* @__PURE__ */ new Map();
-        timeouts = /* @__PURE__ */ new Map();
-        reconnect() {
-        }
-        setInterval(name2, handler, timeout) {
-          this.intervals.set(name2, setInterval(handler, timeout));
-        }
-        removeInterval(name2) {
-          return this.intervals.delete(name2);
-        }
-        setTimeout(name2, handler, timeout) {
-          this.timeouts.set(name2, setTimeout(handler, timeout));
-        }
-        removeTimeout(name2) {
-          return this.timeouts.delete(name2);
-        }
-        tick(dt) {
-          this.emit("tick", dt);
-        }
-        destroy() {
-          this.removeAllEvents();
-          this.intervals.forEach((e) => clearInterval(e));
-          this.timeouts.forEach((e) => clearTimeout(e));
-          App_default.removeByKey(`screen_${this.name}`);
-          App_default.server.removeByKey(`screen_${this.name}`);
-          App_default.element.removeChild(this.element);
-          this.element.remove();
-        }
+  function createChatSizesPanel(host) {
+    ensureChatSizes(host);
+    let v = readChatSizes();
+    const panel = document.createElement("section");
+    panel.setAttribute("aria-label", "\u0420\u0430\u0437\u043C\u0435\u0440\u044B \u0447\u0430\u0442\u0430");
+    Object.assign(panel.style, { padding: "8px", background: "rgba(255,255,255,.35)", color: "#121212", borderRadius: "5px" });
+    const preview = document.createElement("div");
+    Object.assign(preview.style, { display: "flex", alignItems: "flex-start", gap: "5px", marginBottom: "10px", padding: "8px", background: "rgba(255,255,255,.5)", border: "1px solid #c0c0c0" });
+    const avatar = document.createElement("div");
+    Object.assign(avatar.style, { background: "#777", borderRadius: "50%", flex: "none", width: "var(--bct-avatar)", height: "var(--bct-avatar)" });
+    const sample = document.createElement("div");
+    const nick = document.createElement("b");
+    nick.textContent = "\u0418\u0433\u0440\u043E\u043A";
+    nick.style.fontSize = "var(--bct-nick)";
+    const msg = document.createElement("div");
+    msg.textContent = "\u041F\u0440\u0438\u0432\u0435\u0442! \u0421\u043A\u043E\u0440\u043E \u043D\u0430\u0447\u0438\u043D\u0430\u0435\u043C \u0438\u0433\u0440\u0443?";
+    msg.style.fontSize = "var(--bct-message)";
+    sample.append(nick, msg);
+    preview.append(avatar, sample);
+    panel.append(preview);
+    const controls = /* @__PURE__ */ new Map();
+    const reset = document.createElement("button");
+    reset.textContent = "\u0412\u0435\u0440\u043D\u0443\u0442\u044C \u0441\u0442\u0430\u043D\u0434\u0430\u0440\u0442\u043D\u044B\u0435 \u0440\u0430\u0437\u043C\u0435\u0440\u044B";
+    const paint = () => {
+      for (const [k, c] of controls) {
+        c.input.value = String(v[k]);
+        c.label.textContent = v[k] + "%";
+      }
+      reset.disabled = Object.values(v).every((n) => n === 100);
+    };
+    for (const [k, title] of [["avatar", "\u0410\u0432\u0430\u0442\u0430\u0440\u043A\u0438"], ["nick", "\u041D\u0438\u043A\u0438 \u0438\u0433\u0440\u043E\u043A\u043E\u0432"], ["text", "\u0422\u0435\u043A\u0441\u0442 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0439"]]) {
+      const row = document.createElement("label");
+      Object.assign(row.style, { display: "flex", flexDirection: "column", gap: "4px", margin: "8px 0" });
+      const top = document.createElement("span");
+      top.textContent = title + " ";
+      const output = document.createElement("b");
+      top.append(output);
+      const input = document.createElement("input");
+      input.type = "range";
+      input.min = String(limits[k][0]);
+      input.max = String(limits[k][1]);
+      input.step = "5";
+      input.setAttribute("aria-label", title);
+      input.style.width = "100%";
+      input.oninput = () => {
+        v = setChatSizes(host, { ...v, [k]: Number(input.value) });
+        paint();
       };
+      controls.set(k, { input, label: output });
+      row.append(top, input);
+      panel.append(row);
     }
-  });
-
-  // core/src/utils/TypeScript.ts
-  function when(value2) {
-    return new WhenBuilder(value2);
+    reset.onclick = () => {
+      v = setChatSizes(host, defaultSizes);
+      paint();
+    };
+    panel.append(reset);
+    paint();
+    return panel;
   }
-  function wrap(obj, prop, onSet, onGet) {
-    let val2 = obj[prop];
-    Object.defineProperty(obj, prop, {
-      get: () => onGet ? onGet() : val2,
-      set: (v) => {
-        onSet?.(v);
-        val2 = v;
-      },
-      enumerable: true
-    });
-  }
-  var WhenBuilder;
-  var init_TypeScript = __esm({
-    "core/src/utils/TypeScript.ts"() {
-      WhenBuilder = class {
-        constructor(value2) {
-          this.value = value2;
-        }
-        matched = false;
-        case(condition, callback) {
-          if (!this.matched && this.value === condition) {
-            callback();
-            this.matched = true;
-          }
-          return this;
-        }
-        else(defaultResult) {
-          return typeof defaultResult === "function" ? defaultResult() : defaultResult;
-        }
-      };
+  var key2, defaultSizes, limits, sizes;
+  var init_ChatSizes = __esm({
+    "game/src/utils/ChatSizes.ts"() {
+      key2 = "bafia.classic.chatSizes.v1";
+      defaultSizes = { avatar: 100, nick: 100, text: 100 };
+      limits = { avatar: [80, 140], nick: [85, 150], text: [85, 145] };
     }
   });
 
@@ -320,6 +286,7 @@
         constructor(dbName = "Macintosh HD") {
           this.dbName = dbName;
         }
+        dbName;
         db;
         objectStore = "Storage";
         logDebug = false;
@@ -529,17 +496,17 @@
                 const tx = this.transaction();
                 tx.delete(path);
                 if (recursive) {
-                  for (const key3 of keysToDelete) {
-                    tx.delete(key3);
+                  for (const key4 of keysToDelete) {
+                    tx.delete(key4);
                   }
                 }
                 this.log(`Deleted directory ${path} - ${recursive}`);
                 res(true);
                 return;
               }
-              const key2 = cursor.key;
-              if (recursive && key2.startsWith(dirPath)) {
-                keysToDelete.push(key2);
+              const key3 = cursor.key;
+              if (recursive && key3.startsWith(dirPath)) {
+                keysToDelete.push(key3);
               }
               cursor.continue();
             };
@@ -559,9 +526,9 @@
             request.onsuccess = () => {
               const cursor = request.result;
               if (!cursor) return res([...entries2]);
-              const key2 = cursor.key;
-              if (key2.startsWith(prefix)) {
-                const relative = key2.slice(prefix.length).split("/")[0];
+              const key3 = cursor.key;
+              if (key3.startsWith(prefix)) {
+                const relative = key3.slice(prefix.length).split("/")[0];
                 entries2.add(relative);
               }
               cursor.continue();
@@ -716,6 +683,7 @@
         constructor(root) {
           this.root = root;
         }
+        root;
         type = "OPFS";
         logDebug = false;
         log(...args) {
@@ -1131,18 +1099,18 @@
             return false;
           }
           if (!recursive) {
-            for (const key2 in this.data) {
-              if (key2 != path && key2.startsWith(path + "/")) {
+            for (const key3 in this.data) {
+              if (key3 != path && key3.startsWith(path + "/")) {
                 this.log(`Directory not empty: ${path}`);
                 return false;
               }
             }
           }
           const keysToDelete = Object.keys(this.data).filter(
-            (key2) => key2 == path || key2.startsWith(path + "/")
+            (key3) => key3 == path || key3.startsWith(path + "/")
           );
-          for (const key2 of keysToDelete) {
-            delete this.data[key2];
+          for (const key3 of keysToDelete) {
+            delete this.data[key3];
           }
           this.log(`Deleted directory [${path}]`);
           return true;
@@ -1153,10 +1121,10 @@
             throw error(`Directory not found: ${path}`);
           }
           const result = /* @__PURE__ */ new Set();
-          for (const key2 in this.data) {
-            if (key2 == path) continue;
-            if (key2.startsWith(path + "/")) {
-              const subPath = key2.substring(path.length + 1);
+          for (const key3 in this.data) {
+            if (key3 == path) continue;
+            if (key3.startsWith(path + "/")) {
+              const subPath = key3.substring(path.length + 1);
               const slashIndex = subPath.indexOf("/");
               const name2 = slashIndex == -1 ? subPath : subPath.substring(0, slashIndex);
               result.add(name2);
@@ -1181,10 +1149,10 @@
             const entries2 = Object.keys(this.data).filter(
               (k) => k.startsWith(oldPath + "/")
             );
-            for (const key2 of entries2) {
-              const suffix = key2.substring(oldPath.length);
-              this.data[newPath + suffix] = this.data[key2];
-              delete this.data[key2];
+            for (const key3 of entries2) {
+              const suffix = key3.substring(oldPath.length);
+              this.data[newPath + suffix] = this.data[key3];
+              delete this.data[key3];
             }
           } else {
             this.data[newPath] = oldContent;
@@ -1768,77 +1736,91 @@
   });
 
   // game/src/utils/Resources.ts
+  function rememberAvatar(key3, src) {
+    if (!App_default.isAlive) return;
+    avatarKeys.delete(key3);
+    avatarKeys.add(key3);
+    App_default.resources[key3] = src;
+    if (avatarKeys.size > MAX_AVATAR_URLS) {
+      const oldest = avatarKeys.values().next().value;
+      avatarKeys.delete(oldest);
+      delete App_default.resources[oldest];
+    }
+  }
+  function stopAvatars() {
+    for (const timer of avatarRetryTimers.values()) window.clearTimeout(timer);
+    avatarRetryTimers.clear();
+    avatarRetryAttempts.clear();
+    for (const queue of queues) queue.length = 0;
+    for (const request of pendingUrlPromises.values()) {
+      if (request.cancel) request.cancel();
+      else request.resolve(null);
+    }
+    pendingUrlPromises.clear();
+    pendingAvatarPromises.clear();
+    avatarKeys.clear();
+  }
   function processQueue() {
-    while ((foregroundImageQueue.length > 0 || imageQueue.length > 0) && activeRequests < MAX_CONCURRENT_REQUESTS) {
-      const request = foregroundImageQueue.shift() ?? imageQueue.shift();
-      if (!request)
-        return;
-      activeRequests++;
+    while (App_default.isAlive) {
+      const request = queues[2].shift() ?? queues[1].shift() ?? (activeBackgroundRequests < MAX_BACKGROUND_REQUESTS ? queues[0].shift() : void 0);
+      if (!request) return;
+      if (!request.needed.some((check) => check())) {
+        pendingUrlPromises.delete(request.url);
+        request.resolve(null);
+        continue;
+      }
+      const background = request.priority === 0;
+      if (background) activeBackgroundRequests++;
       const img = new Image();
-      let finished = false;
       const finish = (result) => {
-        if (finished) return;
-        finished = true;
-        window.clearTimeout(timeoutId);
-        img.onload = null;
-        img.onerror = null;
-        activeRequests--;
+        if (!request.cancel) return;
+        request.cancel = void 0;
+        window.clearTimeout(timer);
+        img.onload = img.onerror = null;
+        if (!result) img.removeAttribute?.("src");
+        if (background) activeBackgroundRequests--;
+        pendingUrlPromises.delete(request.url);
         request.resolve(result);
         processQueue();
       };
-      const timeoutId = window.setTimeout(
-        () => finish(null),
-        IMAGE_TIMEOUT_MS
-      );
+      request.cancel = () => finish(null);
+      const timer = window.setTimeout(request.cancel, request.priority ? 8e3 : 3e3);
       img.onload = () => finish(request.url);
-      img.onerror = () => finish(null);
+      img.onerror = request.cancel;
       img.src = request.url;
     }
   }
-  function loadImageWithQueue(url, foreground = false) {
+  function promoteAvatar(url, priority) {
+    const entry = pendingUrlPromises.get(url);
+    if (!entry || entry.cancel || priority <= entry.priority) return;
+    const queue = queues[entry.priority];
+    const index2 = queue.indexOf(entry);
+    if (index2 === -1) return;
+    queue.splice(index2, 1);
+    entry.priority = priority;
+    queues[priority].push(entry);
+    processQueue();
+  }
+  function loadImageWithQueue(url, priority, needed) {
+    if (!App_default.isAlive) return Promise.resolve(null);
+    if (!watchingClose) {
+      watchingClose = true;
+      App_default.closeSignal.addEventListener("abort", stopAvatars, { once: true });
+    }
     const existing = pendingUrlPromises.get(url);
     if (existing) {
-      if (foreground) {
-        const queuedIndex = imageQueue.findIndex(
-          (request) => request.url === url
-        );
-        if (queuedIndex >= 0) {
-          const [request] = imageQueue.splice(
-            queuedIndex,
-            1
-          );
-          foregroundImageQueue.push(
-            request
-          );
-          processQueue();
-        }
-      }
-      return existing;
+      if (!existing.cancel) existing.needed.push(needed);
+      promoteAvatar(url, priority);
+      return existing.promise;
     }
-    const promise = new Promise(
-      (resolve) => {
-        const request = {
-          url,
-          resolve
-        };
-        if (foreground) {
-          foregroundImageQueue.push(
-            request
-          );
-        } else {
-          imageQueue.push(
-            request
-          );
-        }
-        processQueue();
-      }
-    ).finally(() => {
-      pendingUrlPromises.delete(url);
+    let resolve;
+    const promise = new Promise((done) => {
+      resolve = done;
     });
-    pendingUrlPromises.set(
-      url,
-      promise
-    );
+    const entry = { url, priority, promise, resolve, needed: [needed] };
+    pendingUrlPromises.set(url, entry);
+    queues[priority].push(entry);
+    processQueue();
     return promise;
   }
   function normalizeValue(value2) {
@@ -1847,75 +1829,58 @@
     }
     return String(value2).trim();
   }
-  function syncAvatarElements(identity, src) {
-    if (!identity || !src || typeof document === "undefined") {
-      return;
-    }
-    const images = document.querySelectorAll(
-      "img[data-bafia-avatar-id]"
-    );
-    images.forEach((img) => {
-      if (img.dataset.bafiaAvatarId === identity && img.src !== src) {
-        img.src = src;
-      }
+  function avatarSelector(identity, photo) {
+    return 'img[data-bafia-avatar-id="' + CSS.escape(identity) + '"][data-bafia-avatar-photo="' + CSS.escape(photo) + '"]';
+  }
+  function syncAvatarElements(identity, src, photo) {
+    if (!identity || !src || !App_default.isAlive) return;
+    document.querySelectorAll(avatarSelector(identity, photo)).forEach((img) => {
+      if (img.src !== src) img.src = src;
     });
   }
-  function scheduleAvatarRetry(identity, cacheKey, candidates) {
-    if (!identity || !candidates.length || App_default.resources[cacheKey]) {
-      return;
-    }
-    if (avatarRetryTimers.has(cacheKey)) {
-      return;
-    }
+  function scheduleAvatarRetry(identity, cacheKey, candidates, photo) {
+    if (!App_default.isAlive || !identity || !candidates.length || App_default.resources[cacheKey] || avatarRetryTimers.has(cacheKey)) return;
     const attempt = avatarRetryAttempts.get(cacheKey) ?? 0;
     if (attempt >= AVATAR_RETRY_DELAYS.length) {
+      avatarRetryAttempts.delete(cacheKey);
       return;
     }
-    const delay = AVATAR_RETRY_DELAYS[attempt];
-    const timerId = window.setTimeout(
-      async () => {
-        avatarRetryTimers.delete(cacheKey);
-        const alreadyLoaded = App_default.resources[cacheKey];
-        if (alreadyLoaded && !String(alreadyLoaded).startsWith("data:")) {
-          syncAvatarElements(
-            identity,
-            alreadyLoaded
-          );
-          avatarRetryAttempts.delete(
-            cacheKey
-          );
+    const selector = avatarSelector(identity, photo);
+    const visible = () => App_default.isAlive && !!document.querySelector(selector);
+    const timer = window.setTimeout(async () => {
+      let retry = false;
+      try {
+        if (!visible()) {
+          avatarRetryAttempts.delete(cacheKey);
           return;
         }
-        avatarRetryAttempts.set(
-          cacheKey,
-          attempt + 1
-        );
+        avatarRetryAttempts.set(cacheKey, attempt + 1);
         for (const url of candidates) {
-          const loaded = await loadImageWithQueue(url);
-          if (!loaded)
-            continue;
-          App_default.resources[cacheKey] = loaded;
-          syncAvatarElements(
-            identity,
-            loaded
-          );
-          avatarRetryAttempts.delete(
-            cacheKey
-          );
+          if (!visible()) {
+            avatarRetryAttempts.delete(cacheKey);
+            return;
+          }
+          const loaded = App_default.resources[cacheKey] || await loadImageWithQueue(url, 0, visible);
+          if (!loaded) continue;
+          const accepted = App_default.resources[cacheKey] || loaded;
+          if (!visible()) {
+            avatarRetryAttempts.delete(cacheKey);
+            return;
+          }
+          rememberAvatar(cacheKey, accepted);
+          syncAvatarElements(identity, accepted, photo);
+          avatarRetryAttempts.delete(cacheKey);
           return;
         }
-        scheduleAvatarRetry(
-          identity,
-          cacheKey,
-          candidates
-        );
-      },
-      delay
-    );
-    avatarRetryTimers.set(
-      cacheKey,
-      timerId
-    );
+        retry = true;
+      } finally {
+        if (avatarRetryTimers.get(cacheKey) === timer) {
+          avatarRetryTimers.delete(cacheKey);
+          if (retry) scheduleAvatarRetry(identity, cacheKey, candidates, photo);
+        }
+      }
+    }, AVATAR_RETRY_DELAYS[attempt]);
+    avatarRetryTimers.set(cacheKey, timer);
   }
   function isDefaultPhotoId(photo) {
     return /^[mw]\d+$/i.test(photo);
@@ -1925,113 +1890,8 @@
       list.push(url);
     }
   }
-  function loadImageDirect(url, timeoutMs = 5e3) {
-    return new Promise((resolve) => {
-      const img = new Image();
-      let finished = false;
-      const finish = (result) => {
-        if (finished) return;
-        finished = true;
-        window.clearTimeout(timeoutId);
-        img.onload = null;
-        img.onerror = null;
-        resolve(result);
-      };
-      const timeoutId = window.setTimeout(
-        () => finish(null),
-        timeoutMs
-      );
-      img.onload = () => finish(url);
-      img.onerror = () => finish(null);
-      img.src = url;
-    });
-  }
-  function loadVisibleImage(url, timeoutMs) {
-    const existing = pendingVisibleUrlPromises.get(url);
-    if (existing)
-      return existing;
-    const promise = loadImageDirect(
-      url,
-      timeoutMs
-    ).finally(() => {
-      pendingVisibleUrlPromises.delete(
-        url
-      );
-    });
-    pendingVisibleUrlPromises.set(
-      url,
-      promise
-    );
-    return promise;
-  }
-  function loadAvatarUrl(url, options) {
-    return loadVisibleImage(
-      url,
-      options.priority ? PRIORITY_IMAGE_TIMEOUT_MS : VISIBLE_IMAGE_TIMEOUT_MS
-    );
-  }
-  function loadHedgedAvatarPair(primaryUrl, secondaryUrl, options) {
-    return new Promise((resolve) => {
-      let finished = false;
-      let primaryFinished = false;
-      let secondaryStarted = false;
-      let secondaryFinished = false;
-      const maybeFinishEmpty = () => {
-        if (!finished && primaryFinished && secondaryStarted && secondaryFinished) {
-          finished = true;
-          resolve(null);
-        }
-      };
-      const accept = (result, source) => {
-        if (source === "primary") {
-          primaryFinished = true;
-        } else {
-          secondaryFinished = true;
-        }
-        if (finished)
-          return;
-        if (result) {
-          finished = true;
-          resolve(result);
-          return;
-        }
-        if (source === "primary" && !secondaryStarted) {
-          startSecondary();
-          return;
-        }
-        maybeFinishEmpty();
-      };
-      const startSecondary = () => {
-        if (finished || secondaryStarted) {
-          return;
-        }
-        secondaryStarted = true;
-        void loadAvatarUrl(
-          secondaryUrl,
-          options
-        ).then(
-          (result) => accept(
-            result,
-            "secondary"
-          )
-        );
-      };
-      void loadAvatarUrl(
-        primaryUrl,
-        options
-      ).then(
-        (result) => accept(
-          result,
-          "primary"
-        )
-      );
-      window.setTimeout(
-        startSecondary,
-        AVATAR_HEDGE_DELAY_MS
-      );
-    });
-  }
   async function getAvatarImg(user, options = {}) {
+    if (!App_default.isAlive) return "";
     if (user == "\u0411\u0430\u0440\u043C\u0435\u043D")
       return App_default.resources["barmanChat"];
     if (user == "\u0418\u043D\u0444\u043E\u0440\u043C\u0430\u0442\u043E\u0440")
@@ -2054,19 +1914,29 @@
     const cacheKey = `avatars_${identity}_${photo || "no-photo"}`;
     const cached = App_default.resources[cacheKey];
     if (cached && !(options.priority && String(cached).startsWith("data:"))) {
-      syncAvatarElements(
-        identity,
-        cached
-      );
+      if (avatarKeys.delete(cacheKey)) avatarKeys.add(cacheKey);
       return cached;
     }
     const pendingKey = `${identity}|${photo}`;
-    const existing = pendingAvatarPromises.get(
-      pendingKey
-    );
-    if (existing && !options.priority) {
-      return existing;
+    const existing = pendingAvatarPromises.get(pendingKey);
+    if (existing) {
+      if (!options.target) existing.targets = void 0;
+      else existing.targets?.add(options.target);
+      if (options.priority) {
+        existing.priority = true;
+        if (existing.url) promoteAvatar(existing.url, 2);
+      }
+      return existing.promise;
     }
+    const demand = {
+      priority: !!options.priority,
+      targets: options.target ? /* @__PURE__ */ new Set([options.target]) : void 0
+    };
+    let initial = true;
+    const wanted = () => initial || !demand.targets || Array.from(demand.targets).some((img) => img.isConnected && img.dataset.bafiaAvatarId === identity && img.dataset.bafiaAvatarPhoto === photo);
+    queueMicrotask(() => {
+      initial = false;
+    });
     const avatarPromise = (async () => {
       const candidates = [];
       if (photo.startsWith("http://") || photo.startsWith("https://") || photo.startsWith("data:")) {
@@ -2104,7 +1974,7 @@
       const acceptLoadedAvatar = (loaded) => {
         if (!loaded)
           return null;
-        App_default.resources[cacheKey] = loaded;
+        rememberAvatar(cacheKey, loaded);
         const retryTimer = avatarRetryTimers.get(
           cacheKey
         );
@@ -2121,32 +1991,16 @@
         );
         syncAvatarElements(
           identity,
-          loaded
+          loaded,
+          photo
         );
         return loaded;
       };
-      const canHedgeCustomAvatar = Boolean(
-        photo && !isDefaultPhotoId(photo) && !photo.startsWith("http://") && !photo.startsWith("https://") && !photo.startsWith("data:") && playerObjectId && candidates.length >= 2
-      );
-      let nextCandidateIndex = 0;
-      if (canHedgeCustomAvatar) {
-        const hedgedLoaded = await loadHedgedAvatarPair(
-          candidates[0],
-          candidates[1],
-          options
-        );
-        const accepted = acceptLoadedAvatar(
-          hedgedLoaded
-        );
-        if (accepted)
-          return accepted;
-        nextCandidateIndex = 2;
-      }
-      for (let i = nextCandidateIndex; i < candidates.length; i++) {
-        const loaded = await loadAvatarUrl(
-          candidates[i],
-          options
-        );
+      for (let i = 0; i < candidates.length; i++) {
+        demand.url = candidates[i];
+        const loaded = await loadImageWithQueue(demand.url, demand.priority ? 2 : 1, wanted);
+        if (!App_default.isAlive) return "";
+        if (!loaded && !wanted()) return "";
         const accepted = acceptLoadedAvatar(
           loaded
         );
@@ -2156,7 +2010,8 @@
         if (siblingLoaded && !String(siblingLoaded).startsWith("data:")) {
           syncAvatarElements(
             identity,
-            siblingLoaded
+            siblingLoaded,
+            photo
           );
           return siblingLoaded;
         }
@@ -2164,42 +2019,61 @@
       scheduleAvatarRetry(
         identity,
         cacheKey,
-        candidates
+        candidates,
+        photo
       );
       const fallback = await getDefaultAvatar();
       const loadedMeanwhile = App_default.resources[cacheKey];
       if (loadedMeanwhile && !String(loadedMeanwhile).startsWith("data:")) {
         syncAvatarElements(
           identity,
-          loadedMeanwhile
+          loadedMeanwhile,
+          photo
         );
         return loadedMeanwhile;
       }
       return fallback;
     })().finally(() => {
-      if (!options.priority) {
-        pendingAvatarPromises.delete(
-          pendingKey
-        );
-      }
+      pendingAvatarPromises.delete(pendingKey);
     });
-    if (!options.priority) {
-      pendingAvatarPromises.set(
-        pendingKey,
-        avatarPromise
-      );
-    }
+    demand.promise = avatarPromise;
+    pendingAvatarPromises.set(pendingKey, demand);
     return avatarPromise;
+  }
+  function bindChatAvatar(img, user) {
+    if (user && typeof user === "object") {
+      const identity = normalizeValue(user[PacketDataKeys_default.PLAYER_OBJECT_ID] ?? user.playerObjectId ?? user.puo) || normalizeValue(user[PacketDataKeys_default.OBJECT_ID] ?? user.objectId);
+      img.dataset.bafiaAvatarId = identity;
+      img.dataset.bafiaAvatarPhoto = normalizeValue(user[PacketDataKeys_default.PHOTO] ?? user.photo);
+    } else {
+      delete img.dataset.bafiaAvatarId;
+      delete img.dataset.bafiaAvatarPhoto;
+    }
+    const id = img.dataset.bafiaAvatarId, photo = img.dataset.bafiaAvatarPhoto;
+    const current = () => App_default.isAlive && img.dataset.bafiaAvatarId === id && img.dataset.bafiaAvatarPhoto === photo;
+    getDefaultAvatar().then((src) => {
+      if (current() && src && !img.getAttribute("src")) img.src = src;
+    }).catch(() => {
+    });
+    getAvatarImg(user, { target: id ? img : void 0 }).then((src) => {
+      if (current() && src) img.src = src;
+    }).catch(() => {
+    });
   }
   async function getDefaultAvatar(ph = "") {
     const cacheKey = "defaultAvatar_local";
-    if (App_default.resources[cacheKey]) {
-      return App_default.resources[cacheKey];
+    if (App_default.resources[cacheKey]) return App_default.resources[cacheKey];
+    if (!pendingDefaultAvatar) {
+      pendingDefaultAvatar = fs_default.loadImageAsDataURL(
+        `${App_default.config.path}/assets/textures/logo/avatar.jpg`
+      ).then((src) => {
+        App_default.resources[cacheKey] = src;
+        return src;
+      }).finally(() => {
+        pendingDefaultAvatar = null;
+      });
     }
-    App_default.resources[cacheKey] = await fs_default.loadImageAsDataURL(
-      `${App_default.config.path}/assets/textures/logo/avatar.jpg`
-    );
-    return App_default.resources[cacheKey];
+    return pendingDefaultAvatar;
   }
   async function getRoleImg(role) {
     if (App_default.resources[`role_${role}`]) return App_default.resources[`role_${role}`];
@@ -2216,31 +2090,243 @@
     App_default.resources[`assets/textures/` + path] = await fs_default.loadImageAsDataURL(`${App_default.config.path}/assets/textures/${path}`);
     return App_default.resources[`assets/textures/` + path];
   }
-  var activeRequests, foregroundImageQueue, imageQueue, MAX_CONCURRENT_REQUESTS, IMAGE_TIMEOUT_MS, PRIORITY_IMAGE_TIMEOUT_MS, VISIBLE_IMAGE_TIMEOUT_MS, pendingUrlPromises, pendingVisibleUrlPromises, pendingAvatarPromises, avatarRetryTimers, avatarRetryAttempts, AVATAR_RETRY_DELAYS, AVATAR_HEDGE_DELAY_MS;
+  var MAX_BACKGROUND_REQUESTS, MAX_AVATAR_URLS, AVATAR_RETRY_DELAYS, avatarRetryTimers, avatarRetryAttempts, avatarKeys, pendingAvatarPromises, pendingUrlPromises, queues, activeBackgroundRequests, watchingClose, pendingDefaultAvatar;
   var init_Resources = __esm({
     "game/src/utils/Resources.ts"() {
       init_fs();
       init_App();
       init_PacketDataKeys();
-      activeRequests = 0;
-      foregroundImageQueue = [];
-      imageQueue = [];
-      MAX_CONCURRENT_REQUESTS = 8;
-      IMAGE_TIMEOUT_MS = 3e3;
-      PRIORITY_IMAGE_TIMEOUT_MS = 8e3;
-      VISIBLE_IMAGE_TIMEOUT_MS = 12e3;
-      pendingUrlPromises = /* @__PURE__ */ new Map();
-      pendingVisibleUrlPromises = /* @__PURE__ */ new Map();
-      pendingAvatarPromises = /* @__PURE__ */ new Map();
+      MAX_BACKGROUND_REQUESTS = 8;
+      MAX_AVATAR_URLS = 256;
+      AVATAR_RETRY_DELAYS = [1e3, 4e3, 1e4];
       avatarRetryTimers = /* @__PURE__ */ new Map();
       avatarRetryAttempts = /* @__PURE__ */ new Map();
-      AVATAR_RETRY_DELAYS = [700, 1800, 4500, 1e4];
-      AVATAR_HEDGE_DELAY_MS = 350;
+      avatarKeys = /* @__PURE__ */ new Set();
+      pendingAvatarPromises = /* @__PURE__ */ new Map();
+      pendingUrlPromises = /* @__PURE__ */ new Map();
+      queues = [[], [], []];
+      activeBackgroundRequests = 0;
+      watchingClose = false;
+      pendingDefaultAvatar = null;
+    }
+  });
+
+  // game/src/screen/Screen.ts
+  var Screen;
+  var init_Screen = __esm({
+    "game/src/screen/Screen.ts"() {
+      init_App();
+      init_ChatSizes();
+      init_Resources();
+      init_Events();
+      Screen = class extends Events {
+        constructor(name2 = "Screen", listenImmediately = false) {
+          super();
+          this.name = name2;
+          this.element = document.createElement("div");
+          this.element.tabIndex = 1;
+          this.element.style.width = "100%";
+          this.element.style.height = "100%";
+          ensureChatSizes(App_default.element);
+          if (name2 !== "Room" && name2 !== "PrivateChat" && name2 !== "GlobalChat") void this.setBackdrop();
+          const listen = () => this.bindings.push(App_default.server.on("message", (data2) => this.emit("message", data2)).key(`screen_${name2}`));
+          if (listenImmediately) listen();
+          this.bindingTimer = window.setTimeout(() => {
+            this.bindingTimer = 0;
+            if (this.lifecycleClosed || !App_default.isAlive) return;
+            this.bindings.push(
+              App_default.on("resize", (e) => this.emit("resize", e)).key(`screen_${name2}`),
+              App_default.on("keydown", (e) => this.emit("keydown", e)).key(`screen_${name2}`),
+              App_default.on("keyup", (e) => this.emit("keyup", e)).key(`screen_${name2}`),
+              App_default.on("click", (e) => this.emit("click", e)).key(`screen_${name2}`)
+            );
+            if (!listenImmediately) listen();
+            this.element.focus();
+          }, 50);
+          this.on("preBack", () => {
+            if (App_default.boxs.length > 0)
+              App_default.boxs[0].close();
+            else
+              this.emit("back");
+          });
+          this.on("keydown", (e) => {
+            if (e.key == "Escape") {
+              this.emit("preBack");
+            }
+          });
+        }
+        name;
+        element;
+        intervals = /* @__PURE__ */ new Map();
+        timeouts = /* @__PURE__ */ new Map();
+        lifecycleClosed = false;
+        bindingTimer = 0;
+        bindings = [];
+        backdropSequence = 0;
+        async setBackdrop(scene = "menu3") {
+          const sequence = ++this.backdropSequence;
+          try {
+            const source = await getBackgroundImg(scene);
+            if (!this.lifecycleClosed && sequence === this.backdropSequence)
+              this.element.style.background = `url(${source}) 0% 0% / cover`;
+          } catch {
+          }
+        }
+        network = new AbortController();
+        loadSocket;
+        networkNotice;
+        beginLoad() {
+          const socket = App_default.server.webSocket;
+          if (this.lifecycleClosed || socket && this.loadSocket === socket) return false;
+          this.network.abort();
+          this.network = new AbortController();
+          this.loadSocket = socket;
+          this.clearNetworkError();
+          return true;
+        }
+        currentLoad(socket) {
+          return !this.lifecycleClosed && App_default.isAlive && App_default.screen === this && this.loadSocket === socket && App_default.server.currentSocket(socket);
+        }
+        readPacket(type, ms = 1e4, accepts) {
+          return App_default.server.awaitPacket(type, ms, this.network.signal, accepts);
+        }
+        clearNetworkError() {
+          this.networkNotice?.remove();
+          this.networkNotice = void 0;
+        }
+        networkError(text2, retry) {
+          if (this.lifecycleClosed || !App_default.isAlive) return;
+          this.networkNotice?.remove();
+          const notice = this.networkNotice = document.createElement("div");
+          notice.className = "bafia-connection-error";
+          notice.setAttribute("role", "status");
+          notice.style.cssText = "background:#d3c6be;color:#111;padding:12px;text-align:center;flex:none;z-index:5";
+          notice.textContent = text2;
+          const actions = document.createElement("div");
+          const button = (label, action) => {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.textContent = label;
+            b.style.cssText = "margin:8px 4px 0;padding:9px 16px;border:0;border-radius:8px;background:#d03a41;color:white";
+            b.onclick = () => {
+              if (this.lifecycleClosed || !notice.isConnected || App_default.screen !== this) return;
+              notice.remove();
+              action();
+            };
+            actions.appendChild(b);
+          };
+          if (retry) button("\u041F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u044C", () => {
+            this.loadSocket = void 0;
+            retry();
+          });
+          button("\u041D\u0430\u0437\u0430\u0434", () => this.emit("back"));
+          notice.appendChild(actions);
+          this.element.prepend(notice);
+        }
+        reconnect() {
+        }
+        setInterval(name2, handler, timeout) {
+          if (this.lifecycleClosed) return;
+          this.removeInterval(name2);
+          this.intervals.set(name2, window.setInterval(handler, timeout));
+        }
+        removeInterval(name2) {
+          const id = this.intervals.get(name2);
+          if (id !== void 0) window.clearInterval(id);
+          return this.intervals.delete(name2);
+        }
+        setTimeout(name2, handler, timeout) {
+          if (this.lifecycleClosed) return;
+          this.removeTimeout(name2);
+          const id = window.setTimeout(() => {
+            if (this.timeouts.get(name2) !== id) return;
+            this.timeouts.delete(name2);
+            handler.call(window);
+          }, timeout);
+          this.timeouts.set(name2, id);
+        }
+        removeTimeout(name2) {
+          const id = this.timeouts.get(name2);
+          if (id !== void 0) window.clearTimeout(id);
+          return this.timeouts.delete(name2);
+        }
+        tick(dt) {
+          this.emit("tick", dt);
+        }
+        destroy() {
+          if (this.lifecycleClosed) return;
+          this.lifecycleClosed = true;
+          this.network.abort();
+          window.clearTimeout(this.bindingTimer);
+          for (const binding of this.bindings) binding.remove();
+          this.bindings.length = 0;
+          this.removeAllEvents();
+          this.intervals.forEach((id) => window.clearInterval(id));
+          this.timeouts.forEach((id) => window.clearTimeout(id));
+          this.intervals.clear();
+          this.timeouts.clear();
+          this.element.remove();
+        }
+      };
+    }
+  });
+
+  // core/src/utils/TypeScript.ts
+  function when(value2) {
+    return new WhenBuilder(value2);
+  }
+  function wrap(obj, prop, onSet, onGet) {
+    let val2 = obj[prop];
+    Object.defineProperty(obj, prop, {
+      get: () => onGet ? onGet() : val2,
+      set: (v) => {
+        onSet?.(v);
+        val2 = v;
+      },
+      enumerable: true
+    });
+  }
+  var WhenBuilder;
+  var init_TypeScript = __esm({
+    "core/src/utils/TypeScript.ts"() {
+      WhenBuilder = class {
+        constructor(value2) {
+          this.value = value2;
+        }
+        value;
+        matched = false;
+        case(condition, callback) {
+          if (!this.matched && this.value === condition) {
+            callback();
+            this.matched = true;
+          }
+          return this;
+        }
+        else(defaultResult) {
+          return typeof defaultResult === "function" ? defaultResult() : defaultResult;
+        }
+      };
     }
   });
 
   // core/src/utils/DOM.ts
-  function insertAtCaret(element, text2) {
+  function keepChatInputFocus(target, field) {
+    const keep = (event) => {
+      if (document.activeElement === field && event.cancelable) event.preventDefault();
+    };
+    target.addEventListener("pointerdown", keep, { passive: false });
+    target.addEventListener("mousedown", keep);
+  }
+  function insertAtCaret(element, text2, focus = true) {
+    if (!focus) {
+      const start = element.selectionStart ?? element.value.length;
+      const end = element.selectionEnd ?? start;
+      const scrollTop = element.scrollTop;
+      element.value = element.value.slice(0, start) + text2 + element.value.slice(end);
+      if (element.selectionStart !== null) element.setSelectionRange(start + text2.length, start + text2.length);
+      element.scrollTop = scrollTop;
+      return;
+    }
     if (document.selection) {
       element.focus();
       const sel = document.selection.createRange();
@@ -2315,8 +2401,8 @@
     if (options.height) elem2.height = options.height;
     if (options.src) elem2.src = options.src;
     if (options.css) {
-      for (const key2 in options.css) {
-        elem2.style[key2] = options.css[key2];
+      for (const key3 in options.css) {
+        elem2.style[key3] = options.css[key3];
       }
     }
     if (options.attr) {
@@ -2348,7 +2434,6 @@
           super("Loading");
           this.title = title;
           App_default.title = "\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430";
-          (async () => this.element.style.background = `url(${await getBackgroundImg("menu3")}) 0% 0% / cover`)();
           const header = document.createElement("div");
           header.className = "header";
           this.element.appendChild(header);
@@ -2382,12 +2467,13 @@
           });
           this.reconnectBtn.onclick = () => {
             this.reconnectBtn.style.opacity = "0";
-            App_default.server.connect();
+            App_default.server.reconnectNow();
           };
           div2.appendChild(this.reconnectBtn);
           wrap(this, "title", (v) => text2.innerHTML = v);
           this.on("back", () => App_default.destroy());
         }
+        title;
         loadingElem;
         reconnectBtn;
         rotation = 0;
@@ -2460,6 +2546,8 @@
           [Roles.SPY]: 0,
           [Roles.INFORMER]: 0
         };
+        created = void 0;
+        sex = void 0;
         updated = 0;
         userRank = 0;
         vipUpdated = 0;
@@ -2488,6 +2576,7 @@
           this.playedGames = user[PacketDataKeys_default.PLAYED_GAMES];
           this.playerRoleStatistics = user[PacketDataKeys_default.PLAYER_ROLE_STATISTICS];
           this.serverLanguage = user[PacketDataKeys_default.SERVER_LANGUAGE];
+          if (user[PacketDataKeys_default.CREATED] != null) this.created = user[PacketDataKeys_default.CREATED];
           this.updated = user[PacketDataKeys_default.UPDATED];
           this.vip = !!user[PacketDataKeys_default.VIP];
           this.winsAsKiller = user[PacketDataKeys_default.WINS_AS_KILLER];
@@ -2514,6 +2603,56 @@
   }
   var init_mobile = __esm({
     "core/src/utils/mobile.ts"() {
+    }
+  });
+
+  // core/src/utils/utils.ts
+  function isMacOS() {
+    return /Macintosh/i.test(navigator.userAgent);
+  }
+  function getZoom() {
+    const style = global2.getComputedStyle(document.body);
+    const transform2 = style.transform;
+    const zoom = global2.parseFloat(style.zoom || "1");
+    if (transform2 && transform2 != "none") {
+      const match = transform2.match(/matrix\(([\d.]+),/);
+      if (match) return global2.parseFloat(match[1]);
+    }
+    return global2.isNaN(zoom) ? 1 : zoom;
+  }
+  function wait(timeout = 0) {
+    return new Promise((res) => setTimeout(res, timeout));
+  }
+  function gKey(obj) {
+    let sttxt = "";
+    for (let i in obj) {
+      let key3 = i.replace(/[A-Z]{1}/g, (m) => "-" + m.toLowerCase());
+      if (key3 == "this") key3 = "&";
+      if (typeof obj[i] == "object") {
+        if (global2.Array.isArray(obj[i])) {
+          for (let j of obj[i]) sttxt += `${key3}:${j};`;
+        } else sttxt += `${key3}{${gKey(obj[i])}}`;
+      } else sttxt += `${key3}:${obj[i]};`;
+    }
+    return sttxt;
+  }
+  function getCSS(cssObject) {
+    let sttxt = "";
+    for (let sel in cssObject) {
+      let obj = cssObject[sel];
+      sttxt += sel + "{" + gKey(obj) + "}";
+    }
+    return sttxt;
+  }
+  function noXSS(input) {
+    const div2 = document.createElement("div");
+    div2.textContent = input;
+    return div2.innerHTML;
+  }
+  var global2;
+  var init_utils = __esm({
+    "core/src/utils/utils.ts"() {
+      global2 = window;
     }
   });
 
@@ -2568,6 +2707,7 @@
           div2.style.borderRadius = "10px";
           this.element.appendChild(div2);
           const titleBar = document.createElement("div");
+          titleBar.classList.add("bfa-box-title");
           titleBar.style.width = "100%";
           titleBar.style.height = "35px";
           titleBar.style.display = "flex";
@@ -2594,11 +2734,12 @@
               self2.close();
             });
           }
-          wait(50).then(() => {
+          this.showTimer = window.setTimeout(() => {
             this.background.style.opacity = ".6";
-          });
+          }, 50);
           this.loop = App_default.on("tick", (dt) => this.emit("tick", dt));
         }
+        element;
         mainElem;
         content;
         background;
@@ -2614,6 +2755,8 @@
           */
         isClosing = false;
         isDestroyed = false;
+        showTimer = 0;
+        hideTimer = 0;
         async close() {
           if (this.isDestroyed || this.isClosing) {
             return;
@@ -2623,6 +2766,7 @@
             "close",
             { isCancelled: false }
           );
+          if (this.isDestroyed) return;
           if (e.isCancelled) {
             this.isClosing = false;
             return;
@@ -2630,15 +2774,21 @@
           this.background.style.opacity = "0";
           this.element.style.opacity = "0";
           this.element.style.animation = "0.2s cubic-bezier(0.11, 0.05, 0.22, 0.81) close";
-          wait(300).then(() => {
-            this.destroy();
-          });
+          this.hideTimer = window.setTimeout(() => this.destroy(), 300);
         }
         destroy() {
           if (this.isDestroyed)
             return;
           this.isDestroyed = true;
-          this.emit("destroy");
+          window.clearTimeout(this.showTimer);
+          window.clearTimeout(this.hideTimer);
+          try {
+            this.emit("destroy");
+          } catch (error2) {
+            console.warn("Dialog cleanup failed", error2);
+          }
+          this.loop?.remove();
+          this.removeAllEvents();
           const index2 = App_default.boxs.indexOf(this);
           if (index2 !== -1) {
             App_default.boxs.splice(index2, 1);
@@ -2876,6 +3026,988 @@
     }
   });
 
+  // game/src/utils/ProfilePhotoViewer.ts
+  function openProfilePhotoViewer(avatar, avatarIdentity, displayName, themeHost, onClose = () => {
+  }) {
+    const overlay = document.createElement("div");
+    overlay.className = "bafia-photo-overlay";
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
+    overlay.setAttribute("aria-label", "\u0424\u043E\u0442\u043E \u043F\u0440\u043E\u0444\u0438\u043B\u044F");
+    Object.assign(overlay.style, {
+      position: "fixed",
+      left: "0",
+      top: "0",
+      right: "auto",
+      bottom: "auto",
+      zIndex: "2147483000",
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center",
+      padding: "12px",
+      boxSizing: "border-box",
+      background: "rgba(0,0,0,.6)",
+      overflow: "hidden",
+      overscrollBehavior: "contain",
+      fontFamily: "Arial,Helvetica,sans-serif"
+    });
+    const theme = getComputedStyle(themeHost);
+    for (const token of ["--bafia-header-gradient", "--bafia-header-border", "--bafia-header-tool"]) {
+      const value2 = theme.getPropertyValue(token).trim();
+      if (value2) overlay.style.setProperty(token, value2);
+    }
+    const panel = document.createElement("div");
+    panel.className = "bafia-photo-panel";
+    Object.assign(panel.style, {
+      width: "100%",
+      maxWidth: "490px",
+      maxHeight: "100%",
+      display: "flex",
+      flexDirection: "column",
+      minWidth: "0",
+      minHeight: "0",
+      overflow: "hidden",
+      boxSizing: "border-box",
+      background: "#B4AEAC",
+      border: "1px solid #333",
+      borderRadius: "10px"
+    });
+    const header = document.createElement("div");
+    header.className = "bafia-photo-header";
+    Object.assign(header.style, {
+      flex: "0 0 auto",
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: "12px",
+      padding: "9px 11px",
+      boxSizing: "border-box",
+      minHeight: "52px",
+      background: "#d03a41",
+      color: "#e1dcdc"
+    });
+    const meta = document.createElement("div");
+    Object.assign(meta.style, { minWidth: "0", flex: "1 1 0" });
+    const label = document.createElement("div");
+    label.textContent = "\u0424\u043E\u0442\u043E \u043F\u0440\u043E\u0444\u0438\u043B\u044F";
+    Object.assign(label.style, { fontSize: "15px", fontWeight: "750", lineHeight: "1.2", color: "#e1dcdc" });
+    const name2 = document.createElement("div");
+    name2.textContent = displayName;
+    Object.assign(name2.style, { fontSize: "12px", fontWeight: "500", lineHeight: "1.25", color: "#e1dcdc", marginTop: "3px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" });
+    meta.append(label, name2);
+    const closeBtn = document.createElement("button");
+    closeBtn.className = "bafia-photo-close";
+    closeBtn.type = "button";
+    closeBtn.setAttribute("aria-label", "\u0417\u0430\u043A\u0440\u044B\u0442\u044C \u0444\u043E\u0442\u043E");
+    closeBtn.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>';
+    Object.assign(closeBtn.style, {
+      display: "grid",
+      placeItems: "center",
+      flex: "0 0 40px",
+      width: "40px",
+      height: "40px",
+      padding: "0",
+      margin: "0",
+      cursor: "pointer",
+      border: "1px solid black",
+      borderRadius: "7px",
+      background: "#d03a41",
+      color: "#e1dcdc",
+      boxShadow: "none",
+      touchAction: "manipulation"
+    });
+    header.append(meta, closeBtn);
+    panel.append(header);
+    const stage = document.createElement("div");
+    stage.className = "bafia-photo-stage";
+    Object.assign(stage.style, {
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center",
+      position: "relative",
+      minWidth: "0",
+      minHeight: "0",
+      boxSizing: "border-box",
+      padding: "9px",
+      overflow: "hidden",
+      background: "#222",
+      flex: "0 0 auto"
+    });
+    const img = document.createElement("img");
+    img.className = "bafia-photo-full";
+    img.alt = "\u0424\u043E\u0442\u043E \u043F\u0440\u043E\u0444\u0438\u043B\u044F";
+    img.dataset.bafiaAvatarId = avatarIdentity;
+    img.dataset.bafiaAvatarPhoto = avatar.dataset.bafiaAvatarPhoto ?? "";
+    Object.assign(img.style, { display: "block", width: "100%", height: "100%", maxWidth: "100%", maxHeight: "100%", objectFit: "contain", visibility: "hidden", userSelect: "none" });
+    img.draggable = false;
+    img.hidden = true;
+    const status = document.createElement("span");
+    status.className = "bafia-photo-status";
+    status.setAttribute("role", "status");
+    status.textContent = "\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u0444\u043E\u0442\u043E\u2026";
+    Object.assign(status.style, { position: "absolute", fontSize: "14px", color: "#d4c8c6", textAlign: "center", padding: "8px", pointerEvents: "none" });
+    stage.append(img, status);
+    panel.append(stage);
+    overlay.append(panel);
+    let closed = false, layoutFrame = 0;
+    const vv = window.visualViewport;
+    const zoomOf = (el) => {
+      const v = String(getComputedStyle(el).zoom || "1").trim(), n = parseFloat(v);
+      return Number.isFinite(n) && n > 0 ? v.endsWith("%") ? n / 100 : n : 1;
+    };
+    const fit = () => {
+      if (closed || !overlay.isConnected) return;
+      const width2 = Math.max(1, vv?.width || window.innerWidth), height2 = Math.max(1, vv?.height || window.innerHeight);
+      let inverse = 1 / (zoomOf(document.documentElement) * zoomOf(document.body));
+      Object.assign(overlay.style, { zoom: String(inverse), width: width2 + "px", height: height2 + "px", left: (vv?.offsetLeft || 0) + "px", top: (vv?.offsetTop || 0) + "px" });
+      const actual = overlay.getBoundingClientRect();
+      if (actual.width > 0 && Math.abs(actual.width - width2) > 1) {
+        inverse *= width2 / actual.width;
+        overlay.style.zoom = String(inverse);
+      }
+      const availableWidth = Math.max(80, panel.clientWidth - 18);
+      const availableHeight = Math.max(48, height2 - 24 - header.offsetHeight - 20);
+      const ratio = img.naturalWidth && img.naturalHeight ? img.naturalHeight / img.naturalWidth : 1;
+      const imageHeight = Math.max(48, Math.min(availableHeight, availableWidth * ratio));
+      stage.style.height = String(imageHeight + 18) + "px";
+    };
+    const schedule = () => {
+      if (layoutFrame) cancelAnimationFrame(layoutFrame);
+      layoutFrame = requestAnimationFrame(() => {
+        layoutFrame = 0;
+        fit();
+      });
+    };
+    const syncSource = () => {
+      if (closed) return;
+      const source = avatar.src;
+      if (source && img.src !== source) {
+        status.textContent = "\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u0444\u043E\u0442\u043E\u2026";
+        status.hidden = false;
+        img.hidden = true;
+        img.style.visibility = "hidden";
+        img.src = source;
+      }
+    };
+    img.onload = () => {
+      if (closed) return;
+      img.hidden = false;
+      img.style.visibility = "visible";
+      status.hidden = true;
+      schedule();
+    };
+    img.onerror = () => {
+      if (closed) return;
+      img.hidden = true;
+      img.style.visibility = "hidden";
+      status.textContent = "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044C \u0444\u043E\u0442\u043E";
+      status.hidden = false;
+      schedule();
+    };
+    const observer = new MutationObserver(syncSource);
+    observer.observe(avatar, { attributes: true, attributeFilter: ["src"] });
+    const keydown = (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        close();
+      }
+    };
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      if (layoutFrame) cancelAnimationFrame(layoutFrame);
+      observer.disconnect();
+      avatar.removeEventListener("load", syncSource);
+      window.removeEventListener("keydown", keydown, true);
+      window.removeEventListener("resize", schedule);
+      vv?.removeEventListener("resize", schedule);
+      vv?.removeEventListener("scroll", schedule);
+      img.onload = null;
+      img.onerror = null;
+      overlay.remove();
+      onClose();
+    };
+    closeBtn.onclick = close;
+    overlay.onclick = (e) => {
+      if (e.target === overlay) close();
+    };
+    avatar.addEventListener("load", syncSource);
+    window.addEventListener("keydown", keydown, true);
+    window.addEventListener("resize", schedule);
+    vv?.addEventListener("resize", schedule);
+    vv?.addEventListener("scroll", schedule);
+    document.body.appendChild(overlay);
+    syncSource();
+    fit();
+    schedule();
+    try {
+      closeBtn.focus({ preventScroll: true });
+    } catch {
+    }
+    return close;
+  }
+  var init_ProfilePhotoViewer = __esm({
+    "game/src/utils/ProfilePhotoViewer.ts"() {
+    }
+  });
+
+  // game/src/utils/HistoryStore.ts
+  function historyViewer(app) {
+    return { owner: String(app.user.objectId || ""), playerId: String(app.user.playerObjectId || ""), username: String(app.user.username || "") };
+  }
+  function historicalPlayer(record, viewer) {
+    const players = record?.playersData;
+    if (!players || typeof players !== "object") return { id: "", name: "" };
+    const keys = Object.keys(players);
+    const stored = String(record.me?.playerObjectId || "");
+    let key3 = stored && Object.hasOwn(players, stored) ? stored : "";
+    if (!key3 && viewer.playerId && Object.hasOwn(players, viewer.playerId)) key3 = viewer.playerId;
+    if (!key3 && viewer.owner) {
+      const candidates = keys.filter((k) => players[k]?.userObjectId === viewer.owner);
+      if (candidates.length === 1) key3 = candidates[0];
+    }
+    return { id: key3, name: key3 ? String(players[key3]?.username || record.me?.username || "") : "" };
+  }
+  function belongsToHistory(record, viewer) {
+    if (!record || !viewer.owner) return false;
+    if (typeof record.owner === "string" && record.owner) return record.owner === viewer.owner;
+    return !!historicalPlayer({ ...record, me: void 0 }, viewer).id;
+  }
+  function unassignedHistory(record, viewer) {
+    return !!record && !record.owner && !belongsToHistory(record, viewer);
+  }
+  function parseHistory(raw) {
+    const value2 = JSON.parse(raw);
+    if (!value2 || typeof value2 !== "object" || !Array.isArray(value2.rooms)) throw new Error("\u041F\u043E\u0432\u0440\u0435\u0436\u0434\u0451\u043D \u0444\u0430\u0439\u043B \u0438\u0441\u0442\u043E\u0440\u0438\u0438");
+    return value2;
+  }
+  async function readHistoryFiles(storage, path) {
+    const primary = primaryHistoryPath(path), backup = backupHistoryPath(path);
+    let primaryExists = false, backupExists = false;
+    try {
+      primaryExists = await storage.existsFile(primary);
+      if (primaryExists) return { data: parseHistory(await storage.readFile(primary)), recovered: false, primaryValid: true };
+    } catch {
+      primaryExists = true;
+    }
+    try {
+      backupExists = await storage.existsFile(backup);
+      if (backupExists) return { data: parseHistory(await storage.readFile(backup)), recovered: true, primaryValid: false };
+    } catch {
+      backupExists = true;
+    }
+    if (primaryExists || backupExists) throw new Error("\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u0440\u043E\u0447\u0438\u0442\u0430\u0442\u044C \u0438\u0441\u0442\u043E\u0440\u0438\u044E \u0438\u043B\u0438 \u0440\u0435\u0437\u0435\u0440\u0432\u043D\u0443\u044E \u043A\u043E\u043F\u0438\u044E. \u0424\u0430\u0439\u043B\u044B \u043D\u0435 \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u044B.");
+    return { data: { rooms: [] }, recovered: false, primaryValid: false };
+  }
+  function withHistoryLock(path, task) {
+    const prior = historyQueues.get(path) || Promise.resolve();
+    const next = prior.catch(() => {
+    }).then(() => {
+      const locks = typeof navigator !== "undefined" ? navigator.locks : void 0;
+      return locks?.request ? locks.request("bafia.history:" + path, task) : task();
+    });
+    historyQueues.set(path, next);
+    void next.finally(() => {
+      if (historyQueues.get(path) === next) historyQueues.delete(path);
+    }).catch(() => {
+    });
+    return next;
+  }
+  async function verifiedHistoryWrite(storage, path, value2) {
+    await storage.writeFile(path, value2);
+    if (await storage.readFile(path) !== value2) throw new Error("\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u0440\u043E\u0432\u0435\u0440\u0438\u0442\u044C \u0437\u0430\u043F\u0438\u0441\u044C \u0438\u0441\u0442\u043E\u0440\u0438\u0438");
+  }
+  async function commitHistory(storage, path, previous, next) {
+    const backup = backupHistoryPath(path), primary = primaryHistoryPath(path), old = JSON.stringify(previous), value2 = JSON.stringify(next);
+    let copyIsCurrent = false;
+    try {
+      copyIsCurrent = JSON.stringify(parseHistory(await storage.readFile(backup))) === old;
+    } catch {
+    }
+    if (!copyIsCurrent) await verifiedHistoryWrite(storage, backup, old);
+    await verifiedHistoryWrite(storage, primary, value2);
+    try {
+      await verifiedHistoryWrite(storage, backup, value2);
+    } catch {
+    }
+  }
+  function readSavedHistory(storage, path) {
+    return withHistoryLock(path, async () => ({ ...await readHistoryFiles(storage, path), writeFailed: historyWriteErrors.has(path) }));
+  }
+  function visibleHistory(data2, viewer) {
+    return data2.rooms.filter((r) => belongsToHistory(r, viewer)).sort(newestHistory).slice(0, SAVED_GAME_LIMIT);
+  }
+  function appendSavedGame(data2, record, viewer) {
+    if (!viewer.owner || record.owner !== viewer.owner || !record.historyId) throw new Error("\u041D\u0435\u0442 \u0432\u043B\u0430\u0434\u0435\u043B\u044C\u0446\u0430 \u0437\u0430\u043F\u0438\u0441\u0438");
+    const previous = data2.rooms.find((r) => r?.historyId === record.historyId && r?.owner === viewer.owner);
+    if (previous) {
+      const players = { ...previous.playersData };
+      for (const [id, player] of Object.entries(record.playersData ?? {})) {
+        const nextPlayer = player;
+        players[id] = { ...players[id], ...nextPlayer };
+        if ((nextPlayer.role ?? 0) <= 0 && previous.playersData?.[id]?.role > 0) players[id].role = previous.playersData[id].role;
+      }
+      record = {
+        ...previous,
+        ...record,
+        playersData: players,
+        messages: (previous.messages?.length ?? 0) > (record.messages?.length ?? 0) ? previous.messages : record.messages,
+        playersStat: { ...previous.playersStat, ...record.playersStat },
+        outcome: record.outcome ?? previous.outcome
+      };
+    }
+    const rest = data2.rooms.filter((r) => !(r?.historyId === record.historyId && r?.owner === viewer.owner));
+    const merged = [record, ...rest];
+    const mine = merged.filter((r) => belongsToHistory(r, viewer)).sort(newestHistory).slice(0, SAVED_GAME_LIMIT);
+    const retained = new Set(mine);
+    return { ...data2, rooms: merged.filter((r) => !belongsToHistory(r, viewer) || retained.has(r)) };
+  }
+  function saveHistoryRecord(storage, path, record, viewer) {
+    const snapshot = JSON.parse(JSON.stringify(record));
+    return withHistoryLock(path, async () => {
+      const { data: data2 } = await readHistoryFiles(storage, path);
+      const next = appendSavedGame(data2, snapshot, viewer);
+      if (JSON.stringify(next) !== JSON.stringify(data2)) await commitHistory(storage, path, data2, next);
+      historyWriteErrors.delete(path);
+    }).catch((error2) => {
+      historyWriteErrors.add(path);
+      throw error2;
+    });
+  }
+  function claimUnassignedHistory(storage, path, viewer) {
+    return withHistoryLock(path, async () => {
+      const { data: data2 } = await readHistoryFiles(storage, path);
+      if (!viewer.owner) return 0;
+      const candidates = data2.rooms.filter((r) => belongsToHistory(r, viewer) || unassignedHistory(r, viewer)).sort(newestHistory).slice(0, SAVED_GAME_LIMIT);
+      const claimed = new Set(candidates.filter((r) => unassignedHistory(r, viewer)));
+      if (!claimed.size) return 0;
+      const next = { ...data2, rooms: data2.rooms.map((r) => claimed.has(r) ? { ...r, owner: viewer.owner } : r) };
+      await commitHistory(storage, path, data2, next);
+      return claimed.size;
+    });
+  }
+  function deleteHistoryRecord(storage, path, record, viewer) {
+    return withHistoryLock(path, async () => {
+      const { data: data2 } = await readHistoryFiles(storage, path);
+      const index2 = data2.rooms.findIndex((r) => belongsToHistory(r, viewer) && (record.historyId ? r.historyId === record.historyId && r.owner === record.owner : JSON.stringify(r) === JSON.stringify(record)));
+      if (index2 < 0) return;
+      const rooms = data2.rooms.slice();
+      rooms.splice(index2, 1);
+      await commitHistory(storage, path, data2, { ...data2, rooms });
+    });
+  }
+  function resetFinishedHistory(room) {
+    finishingGames.delete(room);
+  }
+  function rememberFinishedHistory(room, app, storage) {
+    if (room.isHistory || room.status !== 4 || !app.settings.data.game.saveHistory || !room.playersData || !Object.keys(room.playersData).length) return;
+    let game = finishingGames.get(room);
+    const viewer = historyViewer(app);
+    if (!viewer.owner) return;
+    if (!game) {
+      game = { id: Date.now().toString(36) + "-" + Array.from(crypto.getRandomValues(new Uint8Array(12)), (n) => n.toString(16).padStart(2, "0")).join(""), at: Date.now(), viewer, warned: false };
+      finishingGames.set(room, game);
+    }
+    if (game.viewer.owner !== viewer.owner) return;
+    const record = {
+      historyId: game.id,
+      owner: game.viewer.owner,
+      me: { playerObjectId: game.viewer.playerId, username: game.viewer.username },
+      messages: room.messages ?? [],
+      playersStat: room.playersStat ?? {},
+      playersData: room.playersData,
+      modelType: room.modelType,
+      title: room.title,
+      maxPlayers: room.maxPlayers,
+      minPlayers: room.minPlayers,
+      minLevel: room.minLevel,
+      isVipEnabled: room.isVipEnabled,
+      selectedRoles: room.selectedRoles ?? [],
+      gameDayTime: room.gameDayTime,
+      isMM: room.options?.isMM,
+      createdAt: game.at,
+      outcome: room.endGameResult
+    };
+    void saveHistoryRecord(storage, app.config.path, record, game.viewer).catch(() => {
+      if (!game.warned) {
+        game.warned = true;
+        app.logger.info("\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0441\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C \u043D\u043E\u0432\u0443\u044E \u0438\u0433\u0440\u0443. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0443\u044E \u0438\u0441\u0442\u043E\u0440\u0438\u044E.");
+      }
+    });
+  }
+  var SAVED_GAME_LIMIT, historyQueues, historyWriteErrors, finishingGames, primaryHistoryPath, backupHistoryPath, newestHistory;
+  var init_HistoryStore = __esm({
+    "game/src/utils/HistoryStore.ts"() {
+      SAVED_GAME_LIMIT = 20;
+      historyQueues = /* @__PURE__ */ new Map();
+      historyWriteErrors = /* @__PURE__ */ new Set();
+      finishingGames = /* @__PURE__ */ new WeakMap();
+      primaryHistoryPath = (path) => path + "/history.json";
+      backupHistoryPath = (path) => path + "/history.backup.json";
+      newestHistory = (a, b) => Number(b?.createdAt || 0) - Number(a?.createdAt || 0);
+    }
+  });
+
+  // game/src/utils/ChatViewport.ts
+  function chatViewport(root, field, app) {
+    const vv = window.visualViewport;
+    const content2 = app.parentElement;
+    const frame = content2?.parentElement;
+    const host = frame?.parentElement;
+    if (!vv || !content2?.matches(".win > .content") || !frame || !host || host.parentElement !== document.body || getComputedStyle(frame).position !== "absolute") return;
+    let sheet;
+    let lastHeight = "";
+    const reset = () => {
+      if (!sheet) return;
+      sheet.remove();
+      sheet = void 0;
+      root.removeAttribute("data-chat-window");
+      root.removeAttribute("data-chat-short");
+      frame.removeAttribute("data-chat-frame");
+      host.removeAttribute("data-chat-host");
+      lastHeight = "";
+    };
+    const apply2 = (closed) => {
+      if (document.activeElement !== field || !root.isConnected || !root.contains(field) || Math.abs(vv.scale - 1) > 0.02 || !Number.isFinite(vv.height) || vv.height < 1 || closed - vv.height < 24) {
+        reset();
+        return false;
+      }
+      const scale2 = parseFloat(getComputedStyle(document.body).zoom) || 1;
+      const h = vv.height / scale2 + "px";
+      if (!sheet) {
+        host.setAttribute("data-chat-host", "");
+        frame.setAttribute("data-chat-frame", "");
+        root.setAttribute("data-chat-window", "");
+        sheet = document.createElement("style");
+        document.head.append(sheet);
+      }
+      if (h !== lastHeight) {
+        lastHeight = h;
+        sheet.textContent = `
+        body, [data-chat-host], [data-chat-frame] { height:${h} !important }
+        [data-chat-host] { position:relative; overflow:clip }
+        [data-chat-frame] { top:0 !important; transition:none !important }
+        [data-chat-frame] > .content { min-height:0; overflow:hidden !important }
+        [data-chat-window] { height:100% !important; max-height:100% !important;
+          transform:none !important; padding-bottom:0 !important }
+        [data-chat-short] > .brc-info-panel,
+        [data-chat-short]:not(.brc-active) > .brc-roster-panel {
+          max-height:max(0px, calc(100% - 180px)); overflow-y:auto !important
+        }
+      `;
+        try {
+          const backdrop = getComputedStyle(root);
+          const footer = root.querySelector(".brc-footer,.bpc-footer,.bgc-footer");
+          const color = backdrop.backgroundColor;
+          const fallback = footer ? getComputedStyle(footer).backgroundColor : "";
+          const css = sheet.sheet;
+          if (css) {
+            const rule = css.cssRules[css.insertRule("body {}", css.cssRules.length)];
+            const opaque = color && color !== "transparent" && color !== "rgba(0, 0, 0, 0)";
+            rule.style.setProperty("background-color", opaque ? color : fallback || "#eae2da", "important");
+            for (const key3 of ["background-image", "background-size", "background-position", "background-repeat"]) {
+              const value2 = backdrop.getPropertyValue(key3);
+              if (value2) rule.style.setProperty(key3, value2, "important");
+            }
+          }
+        } catch {
+        }
+      }
+      return true;
+    };
+    return { apply: apply2, reset };
+  }
+  var init_ChatViewport = __esm({
+    "game/src/utils/ChatViewport.ts"() {
+    }
+  });
+
+  // game/src/utils/KeyboardFocusAnchor.ts
+  function keyboardFocusAnchor(field, eligible) {
+    const viewport = window.visualViewport;
+    let mirror;
+    let initialHeight = 0, initialWidth = 0, deadline = 0;
+    const properties = [
+      "position",
+      "top",
+      "bottom",
+      "left",
+      "right",
+      "width",
+      "max-width",
+      "margin",
+      "opacity",
+      "pointer-events",
+      "transition",
+      "transform"
+    ];
+    let saved = [];
+    function reset() {
+      if (deadline) {
+        window.clearTimeout(deadline);
+        deadline = 0;
+      }
+      if (!mirror) return;
+      const oldMirror = mirror;
+      mirror = void 0;
+      for (const [property2, value2, priority] of saved) {
+        if (value2) field.style.setProperty(property2, value2, priority);
+        else field.style.removeProperty(property2);
+      }
+      saved = [];
+      oldMirror.remove();
+    }
+    function prepare() {
+      if (mirror || !viewport || !eligible() || !field.isConnected || field.disabled || field.readOnly || !field.parentElement || Math.abs(viewport.scale - 1) > 0.02) return;
+      const original = field.getBoundingClientRect();
+      if (original.width < 20 || original.height < 8 || original.bottom < viewport.offsetTop + viewport.height * 0.48) return;
+      initialHeight = viewport.height;
+      initialWidth = window.innerWidth;
+      mirror = field.cloneNode(false);
+      for (const attr of ["id", "name", "form", "required", "autofocus", "aria-labelledby", "aria-describedby"])
+        mirror.removeAttribute(attr);
+      mirror.inert = true;
+      mirror.readOnly = true;
+      mirror.tabIndex = -1;
+      mirror.setAttribute("aria-hidden", "true");
+      mirror.setAttribute("autocomplete", "off");
+      mirror.style.setProperty("pointer-events", "none", "important");
+      mirror.value = field.value;
+      saved = properties.map((key3) => [key3, field.style.getPropertyValue(key3), field.style.getPropertyPriority(key3)]);
+      try {
+        field.after(mirror);
+        const values = [
+          "fixed",
+          "8px",
+          "auto",
+          "8px",
+          "auto",
+          "96px",
+          "96px",
+          "0",
+          "0",
+          "none",
+          "none",
+          "none"
+        ];
+        properties.forEach((key3, i) => field.style.setProperty(key3, values[i], "important"));
+        const anchored = field.getBoundingClientRect();
+        if (anchored.height < 1 || anchored.top < viewport.offsetTop - 1 || anchored.bottom > viewport.offsetTop + initialHeight * 0.4) {
+          reset();
+          return;
+        }
+        deadline = window.setTimeout(reset, 650);
+      } catch {
+        reset();
+      }
+    }
+    function settle() {
+      if (!mirror || !viewport) return;
+      if (initialWidth !== window.innerWidth || !field.isConnected) {
+        reset();
+        return;
+      }
+      if (initialHeight - viewport.height < 48) return;
+      const slot = mirror.getBoundingClientRect();
+      if (slot.top >= viewport.offsetTop && slot.bottom <= viewport.offsetTop + viewport.height - 2)
+        reset();
+    }
+    field.addEventListener("blur", reset, true);
+    field.addEventListener("beforeinput", reset, true);
+    field.addEventListener("compositionstart", reset, true);
+    const dispose = () => {
+      reset();
+      field.removeEventListener("blur", reset, true);
+      field.removeEventListener("beforeinput", reset, true);
+      field.removeEventListener("compositionstart", reset, true);
+    };
+    return { prepare, settle, reset, dispose };
+  }
+  function keyboardDismissalGuard(field, enabled) {
+    let opened = false, width2 = 0, baseline = 0, timer = 0, nearSince = -1;
+    const clear = () => {
+      if (timer) window.clearTimeout(timer);
+      timer = 0;
+      nearSince = -1;
+    };
+    const reset = () => {
+      clear();
+      opened = false;
+      width2 = 0;
+      baseline = 0;
+    };
+    const nearClosed = (height2) => baseline - height2 <= Math.min(90, baseline * 0.14);
+    const canRecoverOnTap = () => {
+      const v = window.visualViewport;
+      return opened && nearSince >= 0 && performance.now() - nearSince >= 100 && enabled() && !!v && field.isConnected && document.activeElement === field && Math.abs(window.innerWidth - width2) <= 2 && Math.abs(v.scale - 1) <= 0.02 && Math.abs(v.offsetTop) <= 1 && Math.abs(window.scrollY) <= 1 && nearClosed(v.height);
+    };
+    const observe = (closed) => {
+      const viewport = window.visualViewport;
+      if (!enabled() || !viewport || !field.isConnected || document.activeElement !== field || Math.abs(viewport.scale - 1) > 0.02) {
+        reset();
+        return;
+      }
+      if (opened && (Math.abs(window.innerWidth - width2) > 2 || Math.abs(closed - baseline) > 8)) {
+        reset();
+        return;
+      }
+      if (Math.abs(viewport.offsetTop) > 1 || Math.abs(window.scrollY) > 1) {
+        clear();
+        return;
+      }
+      if (!opened) {
+        if (closed - viewport.height >= Math.min(140, closed * 0.3)) {
+          opened = true;
+          width2 = window.innerWidth;
+          baseline = closed;
+        }
+        return;
+      }
+      if (!nearClosed(viewport.height)) {
+        clear();
+        return;
+      }
+      if (nearSince < 0) nearSince = performance.now();
+      if (timer) return;
+      timer = window.setTimeout(() => {
+        timer = 0;
+        const current = window.visualViewport;
+        if (!opened || !enabled() || !current || !field.isConnected || document.activeElement !== field || Math.abs(window.innerWidth - width2) > 2 || Math.abs(current.scale - 1) > 0.02 || Math.abs(current.offsetTop) > 1 || Math.abs(window.scrollY) > 1 || !nearClosed(current.height)) return;
+        reset();
+        field.blur();
+      }, 320);
+    };
+    return { observe, reset, canRecoverOnTap };
+  }
+  var init_KeyboardFocusAnchor = __esm({
+    "game/src/utils/KeyboardFocusAnchor.ts"() {
+    }
+  });
+
+  // game/src/utils/ChatWindow.ts
+  var ChatWindow, ChatAuthors;
+  var init_ChatWindow = __esm({
+    "game/src/utils/ChatWindow.ts"() {
+      ChatWindow = class {
+        constructor(list, paint, reset, trimmed) {
+          this.list = list;
+          this.paint = paint;
+          this.reset = reset;
+          this.trimmed = trimmed;
+          list.style.setProperty("overflow-anchor", "none");
+          list.addEventListener("scroll", this.scroll, { passive: true });
+        }
+        list;
+        paint;
+        reset;
+        trimmed;
+        start = 0;
+        end = 0;
+        received = 0;
+        order = [];
+        presence = /* @__PURE__ */ new Map();
+        get total() {
+          return this.order.length;
+        }
+        frame = 0;
+        follow = false;
+        limit = 112;
+        keep = 80;
+        estimate = 56;
+        before = document.createElement("div");
+        after = document.createElement("div");
+        append(own = false, presenceName) {
+          const raw = this.received++;
+          if (presenceName !== void 0) {
+            const previous = this.presence.get(presenceName);
+            if (previous !== void 0) {
+              const pos = this.order.lastIndexOf(previous);
+              if (pos >= 0) {
+                this.order.splice(pos, 1);
+                if (pos < this.start) --this.start;
+                if (pos < this.end) --this.end;
+              }
+            }
+            this.presence.set(presenceName, raw);
+          }
+          this.order.push(raw);
+          this.follow ||= own;
+          if (!this.frame) this.frame = requestAnimationFrame(this.flush);
+        }
+        flush = () => {
+          this.frame = 0;
+          const d = this.list;
+          const pinned = this.follow || !this.end || !this.after.parentNode && d.scrollHeight - d.clientHeight - d.scrollTop < 90;
+          this.follow = false;
+          if (!pinned) {
+            this.spacer(this.after, this.total - this.end);
+            return;
+          }
+          const start = this.total - this.start > this.limit ? this.total - this.keep : this.start;
+          if (start >= this.end || this.after.parentNode) this.replace(start, this.total);
+          else {
+            this.extend(this.total);
+            if (start > this.start) this.trim(start);
+          }
+          d.scrollTop = d.scrollHeight;
+        };
+        spacer(element, count) {
+          if (!count) {
+            element.remove();
+            return;
+          }
+          element.style.flex = "0 0 " + count * this.estimate + "px";
+          element.setAttribute("aria-hidden", "true");
+          if (!element.parentNode) {
+            if (element === this.before) this.list.prepend(element);
+            else this.list.append(element);
+          }
+        }
+        extend(end) {
+          const fragment = document.createDocumentFragment();
+          for (let i = this.end; i < end; i++) {
+            const raw = this.order[i];
+            this.paint(raw, fragment, i > 0 && raw !== this.order[i - 1] + 1);
+          }
+          this.list.append(fragment);
+          this.end = end;
+        }
+        // Keep the remaining groups alive (avatars, animations, receipt and timer).
+        // If the cut is inside a group, remove just its outgoing bubbles.
+        trim(start) {
+          const d = this.list;
+          const nodes = d.querySelectorAll("[data-chat-index]");
+          let first;
+          for (let i = 0; i < nodes.length; ++i) {
+            if (Number(nodes[i].dataset.chatIndex) >= this.order[start]) {
+              first = nodes[i];
+              break;
+            }
+          }
+          if (!first) {
+            this.replace(start, this.total);
+            return;
+          }
+          let row = first;
+          while (row.parentElement && row.parentElement !== d) row = row.parentElement;
+          this.before.remove();
+          while (d.firstChild && d.firstChild !== row) d.firstChild.remove();
+          if (row !== first) {
+            for (let i = 0; nodes[i] !== first; ++i) {
+              if (row.contains(nodes[i])) nodes[i].remove();
+            }
+          }
+          this.start = start;
+          this.spacer(this.before, start);
+          this.trimmed?.();
+        }
+        replace(start, end) {
+          this.reset();
+          this.list.replaceChildren();
+          this.start = this.end = start;
+          this.spacer(this.before, start);
+          this.extend(end);
+          this.spacer(this.after, this.total - end);
+        }
+        scroll = () => {
+          const d = this.list;
+          if (!this.before.parentNode && !this.after.parentNode) return;
+          const top = d.scrollTop;
+          const gap = d.scrollHeight - d.clientHeight - top;
+          const above = this.start * this.estimate;
+          const below = this.after.parentNode ? (this.total - this.end) * this.estimate : 0;
+          const up = above > 0 && top < above + 240;
+          const down = below > 0 && gap < below + 90;
+          if (!up && !down) return;
+          if (up && top <= 0) {
+            this.replace(0, Math.min(this.total, this.limit));
+            d.scrollTop = 0;
+            return;
+          }
+          if (down && gap <= 1) {
+            this.replace(Math.max(0, this.total - this.limit), this.total);
+            d.scrollTop = d.scrollHeight;
+            return;
+          }
+          const bounds = d.getBoundingClientRect();
+          const scale2 = bounds.height / (d.offsetHeight || 1) || 1;
+          const nodes = d.querySelectorAll("[data-chat-index]");
+          let anchor;
+          for (let i = 0; i < nodes.length; i++) {
+            const rect = nodes[i].getBoundingClientRect();
+            if (rect.bottom > bounds.top && rect.top < bounds.bottom) {
+              anchor = nodes[i];
+              break;
+            }
+          }
+          const index2 = anchor ? Math.max(this.start, this.order.indexOf(Number(anchor.dataset.chatIndex), this.start)) : up ? Math.floor(top / this.estimate) : this.total - Math.ceil(gap / this.estimate);
+          const y = anchor?.getBoundingClientRect().top;
+          const start = Math.max(0, Math.min(index2 - 48, this.total - this.limit));
+          const end = Math.min(this.total, start + this.limit);
+          if (start === this.start && end === this.end) return;
+          this.replace(start, end);
+          const next = d.querySelector('[data-chat-index="' + this.order[index2] + '"]');
+          if (next) {
+            d.scrollTop += (next.getBoundingClientRect().top - (y ?? bounds.top)) / scale2;
+          } else {
+            d.scrollTop = up ? start * this.estimate : d.scrollHeight - (this.total - end) * this.estimate - d.clientHeight;
+          }
+        };
+        destroy() {
+          cancelAnimationFrame(this.frame);
+          this.list.removeEventListener("scroll", this.scroll);
+          this.presence.clear();
+          this.order.length = 0;
+          this.reset();
+        }
+      };
+      ChatAuthors = class {
+        snapshots = /* @__PURE__ */ new Map();
+        compact(message, field) {
+          const author = message[field];
+          if (!author || typeof author !== "object") return message;
+          const key3 = JSON.stringify(author);
+          const saved = this.snapshots.get(key3);
+          if (saved) return { ...message, [field]: saved };
+          if (this.snapshots.size >= 64) this.snapshots.delete(this.snapshots.keys().next().value);
+          this.snapshots.set(key3, author);
+          return message;
+        }
+      };
+    }
+  });
+
+  // game/src/utils/RoomStallWatch.ts
+  function isLiveRoomPacket(packet, roomId) {
+    if (!packet || typeof packet !== "object" || Array.isArray(packet)) return false;
+    const explicit = packet.ro ?? packet.rst?.ro;
+    if (typeof explicit === "string" && explicit && explicit !== roomId) return false;
+    const type = packet.ty;
+    if (type === void 0) return Object.keys(packet).length === 1 && validTimer(packet.t);
+    if (type === "t") return validTimer(packet.t);
+    switch (type) {
+      case "rst":
+        return !!packet.rst && typeof packet.rst === "object" && !Array.isArray(packet.rst) && !!packet.rst.gs;
+      case "gs":
+        return !!packet.gs && typeof packet.gs === "object";
+      case "gd":
+        return typeof packet.d === "number" && Number.isFinite(packet.d);
+      case "ps":
+        return typeof packet.m === "number" && typeof packet.c === "number";
+      case "ud":
+        return Array.isArray(packet.data);
+      case "roles":
+        return Array.isArray(packet.roles);
+      case "pls":
+        return Array.isArray(packet.pls);
+      case "m":
+        return !!packet.m && typeof packet.m === "object";
+      case "gf":
+        return true;
+      default:
+        return false;
+    }
+  }
+  function roomMessageKey(value2) {
+    if (value2 === null || typeof value2 !== "object") return JSON.stringify(value2) ?? "undefined";
+    if (Array.isArray(value2)) return "[" + value2.map(roomMessageKey).join(",") + "]";
+    return "{" + Object.keys(value2).sort().map((k) => JSON.stringify(k) + ":" + roomMessageKey(value2[k])).join(",") + "}";
+  }
+  function missingRoomSnapshotMessages(existing, snapshot) {
+    const counts = /* @__PURE__ */ new Map();
+    for (const m of existing) {
+      const key3 = roomMessageKey(m);
+      counts.set(key3, (counts.get(key3) || 0) + 1);
+    }
+    return snapshot.filter((m) => {
+      const k = roomMessageKey(m), count = counts.get(k) || 0;
+      if (count) {
+        counts.set(k, count - 1);
+        return false;
+      }
+      return true;
+    });
+  }
+  var validTimer, RoomStallWatch;
+  var init_RoomStallWatch = __esm({
+    "game/src/utils/RoomStallWatch.ts"() {
+      validTimer = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0;
+      RoomStallWatch = class {
+        constructor(record = () => {
+        }) {
+          this.record = record;
+        }
+        record;
+        socket = null;
+        lastPacket = 0;
+        lastTick = 0;
+        triedAt = null;
+        resetSent = false;
+        snapshotUntil = 0;
+        lastFullReconnectAt = -Infinity;
+        reset() {
+          this.socket = null;
+          this.lastPacket = 0;
+          this.lastTick = 0;
+          this.triedAt = null;
+          this.resetSent = false;
+          this.snapshotUntil = 0;
+        }
+        beginReattach(now, socket) {
+          this.socket = socket;
+          this.lastPacket = now;
+          this.lastTick = now;
+          this.triedAt = now;
+          this.resetSent = false;
+          this.snapshotUntil = now + 14e3;
+          this.record("\u0421\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u0435 \u0432\u0435\u0440\u043D\u0443\u043B\u043E\u0441\u044C: \u0432\u043E\u0441\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u0435 \u0442\u0435\u043A\u0443\u0449\u0435\u0433\u043E \u0441\u0442\u043E\u043B\u0430");
+        }
+        check(now, socket, eligible) {
+          if (!socket || !eligible) {
+            this.reset();
+            return null;
+          }
+          if (this.socket !== socket || now < this.lastTick || now - this.lastTick > 4e3) {
+            this.socket = socket;
+            this.lastPacket = now;
+            this.lastTick = now;
+            this.triedAt = null;
+            this.resetSent = false;
+            this.snapshotUntil = 0;
+            return null;
+          }
+          this.lastTick = now;
+          if (this.resetSent) return null;
+          const silence = now - this.lastPacket;
+          if (this.triedAt === null && silence >= 6e3) {
+            this.triedAt = now;
+            this.snapshotUntil = now + 14e3;
+            this.record("\u041A\u043E\u043C\u043D\u0430\u0442\u0430 \u043D\u0435 \u043E\u0442\u0432\u0435\u0447\u0430\u0435\u0442 6 \u0441: \u043F\u043E\u0432\u0442\u043E\u0440\u043D\u0430\u044F \u043F\u043E\u0434\u043F\u0438\u0441\u043A\u0430");
+            return "reattach";
+          }
+          if (this.triedAt !== null && silence >= 14e3 && now - this.triedAt >= 7e3 && now - this.lastFullReconnectAt >= 3e4) {
+            this.lastFullReconnectAt = now;
+            this.resetSent = true;
+            this.record("\u041A\u043E\u043C\u043D\u0430\u0442\u0430 \u043D\u0435 \u043E\u0442\u0432\u0435\u0442\u0438\u043B\u0430 \u043F\u043E\u0441\u043B\u0435 \u0432\u043E\u0441\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F: \u043F\u0435\u0440\u0435\u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435");
+            return "reconnect";
+          }
+          return null;
+        }
+        observe(packet, roomId, now, socket) {
+          if (!socket || socket !== this.socket || !isLiveRoomPacket(packet, roomId)) return false;
+          const snapshot = packet.ty === "rst" && this.snapshotUntil > 0 && now <= this.snapshotUntil;
+          if (snapshot) this.snapshotUntil = 0;
+          if (this.triedAt !== null || this.resetSent) this.record("\u041A\u043E\u043C\u043D\u0430\u0442\u0430 \u0441\u043D\u043E\u0432\u0430 \u043F\u0440\u0438\u0441\u044B\u043B\u0430\u0435\u0442 \u0434\u0430\u043D\u043D\u044B\u0435");
+          this.lastPacket = now;
+          this.triedAt = null;
+          this.resetSent = false;
+          return snapshot;
+        }
+      };
+    }
+  });
+
   // core/src/lib/js-md5.js
   var require_js_md5 = __commonJS({
     "core/src/lib/js-md5.js"(exports2, module2) {
@@ -2960,17 +4092,17 @@
           return method;
         };
         var createHmacOutputMethod = function(outputType) {
-          return function(key2, message) {
-            return new HmacMd5(key2, true).update(message)[outputType]();
+          return function(key3, message) {
+            return new HmacMd5(key3, true).update(message)[outputType]();
           };
         };
         var createHmacMethod = function() {
           var method = createHmacOutputMethod("hex");
-          method.create = function(key2) {
-            return new HmacMd5(key2);
+          method.create = function(key3) {
+            return new HmacMd5(key3);
           };
-          method.update = function(key2, message) {
-            return method.create(key2).update(message);
+          method.update = function(key3, message) {
+            return method.create(key3).update(message);
           };
           for (var i = 0; i < OUTPUT_TYPES.length; ++i) {
             var type = OUTPUT_TYPES[i];
@@ -3316,13 +4448,13 @@
           base64Str += BASE64_ENCODE_CHAR[v1 >>> 2] + BASE64_ENCODE_CHAR[v1 << 4 & 63] + "==";
           return base64Str;
         };
-        function HmacMd5(key2, sharedMemory) {
-          var i, result = formatMessage2(key2);
-          key2 = result[0];
+        function HmacMd5(key3, sharedMemory) {
+          var i, result = formatMessage2(key3);
+          key3 = result[0];
           if (result[1]) {
-            var bytes = [], length2 = key2.length, index2 = 0, code;
+            var bytes = [], length2 = key3.length, index2 = 0, code;
             for (i = 0; i < length2; ++i) {
-              code = key2.charCodeAt(i);
+              code = key3.charCodeAt(i);
               if (code < 128) {
                 bytes[index2++] = code;
               } else if (code < 2048) {
@@ -3333,21 +4465,21 @@
                 bytes[index2++] = 128 | code >>> 6 & 63;
                 bytes[index2++] = 128 | code & 63;
               } else {
-                code = 65536 + ((code & 1023) << 10 | key2.charCodeAt(++i) & 1023);
+                code = 65536 + ((code & 1023) << 10 | key3.charCodeAt(++i) & 1023);
                 bytes[index2++] = 240 | code >>> 18;
                 bytes[index2++] = 128 | code >>> 12 & 63;
                 bytes[index2++] = 128 | code >>> 6 & 63;
                 bytes[index2++] = 128 | code & 63;
               }
             }
-            key2 = bytes;
+            key3 = bytes;
           }
-          if (key2.length > 64) {
-            key2 = new Md5(true).update(key2).array();
+          if (key3.length > 64) {
+            key3 = new Md5(true).update(key3).array();
           }
           var oKeyPad = [], iKeyPad = [];
           for (i = 0; i < 64; ++i) {
-            var b = key2[i] || 0;
+            var b = key3[i] || 0;
             oKeyPad[i] = 92 ^ b;
             iKeyPad[i] = 54 ^ b;
           }
@@ -3401,6 +4533,651 @@
     }
   });
 
+  // game/src/screen/RoomCreation.ts
+  var RoomCreation;
+  var init_RoomCreation = __esm({
+    "game/src/screen/RoomCreation.ts"() {
+      init_PacketDataKeys();
+      init_md5();
+      init_mobile();
+      init_utils();
+      init_App();
+      init_enums();
+      init_Resources();
+      init_Room();
+      init_Rooms();
+      init_Screen();
+      RoomCreation = class extends Screen {
+        data;
+        keyboardCleanup;
+        constructor() {
+          super("RoomCreation");
+          App_default.title = "\u0421\u043E\u0437\u0434\u0430\u043D\u0438\u0435 \u043A\u043E\u043C\u043D\u0430\u0442\u044B";
+          this.element.style.position = "relative";
+          this.element.style.width = "100%";
+          this.element.style.height = App_default.height + "px";
+          this.element.style.maxHeight = App_default.height + "px";
+          this.element.style.display = "flex";
+          this.element.style.flexDirection = "column";
+          this.element.style.overflow = "hidden";
+          this.element.style.boxSizing = "border-box";
+          this.element.style.transformOrigin = "top left";
+          (async () => this.element.style.background = `url(${await getBackgroundImg("menu3")}) 0% 0% / cover`)();
+          const header = document.createElement("div");
+          header.className = "header";
+          header.style.flexShrink = "0";
+          this.element.appendChild(header);
+          const back = document.createElement("button");
+          back.className = "back";
+          back.onclick = () => this.emit("back");
+          header.appendChild(back);
+          const backImg = document.createElement("img");
+          backImg.width = 24;
+          getTexture(`ui/Jb.png`).then((e) => backImg.src = e);
+          back.appendChild(backImg);
+          const title = document.createElement("label");
+          title.textContent = "\u0421\u043E\u0437\u0434\u0430\u043D\u0438\u0435 \u043A\u043E\u043C\u043D\u0430\u0442\u044B";
+          header.appendChild(title);
+          this.on("back", () => {
+            const active2 = document.activeElement;
+            if (active2 && typeof active2.blur === "function") {
+              active2.blur();
+            }
+            this.keyboardCleanup?.();
+            App_default.screen = new Rooms();
+          });
+          this.data = App_default.settings.data.roomCreate;
+          this.init();
+        }
+        createRoom(data2) {
+          if (this.lifecycleClosed || App_default.screen !== this) return;
+          const clamp2 = (value2, min, max) => Math.max(min, Math.min(max, Math.round(Number(value2) || min)));
+          data2.minPlayers = clamp2(data2.minPlayers, 5, 21);
+          data2.maxPlayers = clamp2(data2.maxPlayers, data2.minPlayers, 21);
+          data2.minLevel = clamp2(data2.minLevel, 1, 14);
+          if (!App_default.server.send(PacketDataKeys_default.ROOM_CREATE, {
+            [PacketDataKeys_default.TOKEN]: App_default.user.token,
+            [PacketDataKeys_default.USER_OBJECT_ID]: App_default.user.objectId,
+            [PacketDataKeys_default.ROOM]: {
+              [PacketDataKeys_default.TITLE]: data2.title,
+              [PacketDataKeys_default.DAYTIME]: 0,
+              [PacketDataKeys_default.MIN_PLAYERS]: data2.minPlayers,
+              [PacketDataKeys_default.MAX_PLAYERS]: data2.maxPlayers,
+              [PacketDataKeys_default.MIN_LEVEL]: data2.minLevel,
+              [PacketDataKeys_default.SELECTED_ROLES]: data2.selectedRoles,
+              [PacketDataKeys_default.PASSWORD]: data2.password ? md5salt(data2.password) : "",
+              [PacketDataKeys_default.VIP_ENABLED]: data2.vip
+            }
+          })) {
+            this.networkError("\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043E\u0442\u043F\u0440\u0430\u0432\u0438\u0442\u044C \u0437\u0430\u043F\u0440\u043E\u0441 \u0441\u043E\u0437\u0434\u0430\u043D\u0438\u044F \u043A\u043E\u043C\u043D\u0430\u0442\u044B.");
+            return;
+          }
+          App_default.screen = new Room("", {
+            sendRoomEnter: false,
+            creationAccountId: App_default.user.objectId
+          });
+        }
+        setupIOSKeyboard(form, inputs) {
+          if (!isMobile() || !isIOS()) {
+            return;
+          }
+          const viewport = window.visualViewport;
+          if (!viewport)
+            return;
+          const isStandaloneMode = window.matchMedia(
+            "(display-mode: standalone)"
+          ).matches || navigator.standalone === true;
+          let keyboardFocused = false;
+          let activeInput = null;
+          let viewportRaf = 0;
+          let baselineRefreshTimer = 0;
+          let keyboardOpenTransitionTimer = 0;
+          let blurTimer = 0;
+          let stableKeyboardInset = 0;
+          let restoringKeyboardScroll = false;
+          const appZoom = () => {
+            const zoom = Number(App_default.zoom);
+            return Number.isFinite(zoom) && zoom > 0.05 ? zoom : 1;
+          };
+          const iosAccessoryGapLogical = () => {
+            const visualGapPx = isStandaloneMode ? 20 : 30;
+            return visualGapPx / appZoom();
+          };
+          const readVisibleBottom = () => {
+            const offsetTop = Math.max(
+              0,
+              Number(viewport.offsetTop) || 0
+            );
+            const height2 = Math.max(
+              0,
+              Number(viewport.height) || 0
+            );
+            return offsetTop + height2;
+          };
+          let closedVisibleBottom = readVisibleBottom();
+          const refreshClosedBaseline = () => {
+            if (keyboardFocused)
+              return;
+            const value2 = readVisibleBottom();
+            if (Number.isFinite(value2) && value2 > 300) {
+              closedVisibleBottom = value2;
+            }
+          };
+          const ensureActiveInputVisible = () => {
+            requestAnimationFrame(() => {
+              if (!activeInput || document.activeElement !== activeInput) {
+                return;
+              }
+              const formRect = form.getBoundingClientRect();
+              const inputRect = activeInput.getBoundingClientRect();
+              const safeTop = formRect.top + 12;
+              const safeBottom = formRect.bottom - 12;
+              if (inputRect.bottom > safeBottom) {
+                form.scrollTop += (inputRect.bottom - safeBottom) / appZoom();
+              } else if (inputRect.top < safeTop) {
+                form.scrollTop -= (safeTop - inputRect.top) / appZoom();
+              }
+            });
+          };
+          const startKeyboardOpenTransition = () => {
+            if (isStandaloneMode)
+              return;
+            window.clearTimeout(
+              keyboardOpenTransitionTimer
+            );
+            this.element.style.transition = "padding-bottom 120ms ease-out";
+            keyboardOpenTransitionTimer = window.setTimeout(
+              () => {
+                this.element.style.transition = "";
+              },
+              420
+            );
+          };
+          const stopKeyboardOpenTransition = () => {
+            window.clearTimeout(
+              keyboardOpenTransitionTimer
+            );
+            this.element.style.transition = "";
+          };
+          const normalLayout = () => {
+            this.element.style.height = App_default.height + "px";
+            this.element.style.maxHeight = App_default.height + "px";
+            this.element.style.transform = "translate3d(0, 0, 0)";
+            this.element.style.paddingBottom = "0px";
+            window.scrollTo(0, 0);
+            const scrollingElement = document.scrollingElement;
+            if (scrollingElement) {
+              scrollingElement.scrollTop = 0;
+              scrollingElement.scrollLeft = 0;
+            }
+            document.documentElement.scrollTop = 0;
+            document.body.scrollTop = 0;
+          };
+          const applyStableKeyboardInset = () => {
+            this.element.style.height = App_default.height + "px";
+            this.element.style.maxHeight = App_default.height + "px";
+            this.element.style.transform = "translate3d(0, 0, 0)";
+            this.element.style.paddingBottom = `${Math.ceil(
+              stableKeyboardInset
+            )}px`;
+            ensureActiveInputVisible();
+          };
+          const restoreKeyboardScrollOrigin = () => {
+            if (!keyboardFocused || restoringKeyboardScroll) {
+              return;
+            }
+            const scrollingElement = document.scrollingElement;
+            const currentScroll = Math.max(
+              window.scrollY || 0,
+              scrollingElement?.scrollTop || 0
+            );
+            if (currentScroll <= 0)
+              return;
+            restoringKeyboardScroll = true;
+            if (scrollingElement)
+              scrollingElement.scrollTop = 0;
+            document.documentElement.scrollTop = 0;
+            document.body.scrollTop = 0;
+            window.scrollTo(0, 0);
+            queueMicrotask(() => {
+              restoringKeyboardScroll = false;
+            });
+          };
+          const keyboardLayout = () => {
+            if (!keyboardFocused || !activeInput) {
+              normalLayout();
+              return;
+            }
+            const offsetTop = Math.max(
+              0,
+              Number(viewport.offsetTop) || 0
+            );
+            const pageScroll = Math.max(
+              window.scrollY || 0,
+              document.scrollingElement?.scrollTop || 0
+            );
+            if (pageScroll > 1 || offsetTop > 1) {
+              restoreKeyboardScrollOrigin();
+              applyStableKeyboardInset();
+              return;
+            }
+            cancelAnimationFrame(
+              viewportRaf
+            );
+            viewportRaf = requestAnimationFrame(() => {
+              const rafOffsetTop = Math.max(
+                0,
+                Number(viewport.offsetTop) || 0
+              );
+              const rafPageScroll = Math.max(
+                window.scrollY || 0,
+                document.scrollingElement?.scrollTop || 0
+              );
+              if (rafPageScroll > 1 || rafOffsetTop > 1) {
+                restoreKeyboardScrollOrigin();
+                applyStableKeyboardInset();
+                return;
+              }
+              const visibleHeight = Math.max(
+                260,
+                Number(viewport.height) || App_default.height
+              );
+              const keyboardInset = Math.max(
+                0,
+                closedVisibleBottom - visibleHeight
+              );
+              const accessoryGap = isStandaloneMode || keyboardInset > 90 ? iosAccessoryGapLogical() : 0;
+              stableKeyboardInset = Math.max(
+                0,
+                Math.min(
+                  App_default.height * 0.65,
+                  keyboardInset + accessoryGap
+                )
+              );
+              applyStableKeyboardInset();
+            });
+          };
+          const onViewportChange = () => {
+            if (!keyboardFocused)
+              return;
+            if ((window.scrollY || 0) > 1 || (Number(viewport.offsetTop) || 0) > 1) {
+              restoreKeyboardScrollOrigin();
+              applyStableKeyboardInset();
+              return;
+            }
+            keyboardLayout();
+          };
+          const onKeyboardWindowScroll = () => {
+            if (keyboardFocused)
+              restoreKeyboardScrollOrigin();
+          };
+          const onInputFocus = (event) => {
+            refreshClosedBaseline();
+            activeInput = event.currentTarget;
+            keyboardFocused = true;
+            stableKeyboardInset = 0;
+            startKeyboardOpenTransition();
+            keyboardLayout();
+            for (const delay of [
+              60,
+              180,
+              320
+            ]) {
+              window.setTimeout(
+                keyboardLayout,
+                delay
+              );
+            }
+          };
+          const onInputBlur = () => {
+            window.clearTimeout(
+              blurTimer
+            );
+            blurTimer = window.setTimeout(
+              () => {
+                const next = document.activeElement;
+                if (next instanceof HTMLInputElement && inputs.includes(next)) {
+                  activeInput = next;
+                  return;
+                }
+                keyboardFocused = false;
+                activeInput = null;
+                stableKeyboardInset = 0;
+                restoringKeyboardScroll = false;
+                stopKeyboardOpenTransition();
+                normalLayout();
+                window.clearTimeout(
+                  baselineRefreshTimer
+                );
+                for (const delay of [
+                  50,
+                  140,
+                  280,
+                  480,
+                  750
+                ]) {
+                  window.setTimeout(
+                    normalLayout,
+                    delay
+                  );
+                }
+                baselineRefreshTimer = window.setTimeout(
+                  () => {
+                    refreshClosedBaseline();
+                    normalLayout();
+                  },
+                  850
+                );
+              },
+              0
+            );
+          };
+          for (const input of inputs) {
+            input.addEventListener(
+              "focus",
+              onInputFocus
+            );
+            input.addEventListener(
+              "blur",
+              onInputBlur
+            );
+          }
+          window.addEventListener(
+            "scroll",
+            onKeyboardWindowScroll,
+            {
+              capture: true,
+              passive: true
+            }
+          );
+          viewport.addEventListener(
+            "resize",
+            onViewportChange
+          );
+          viewport.addEventListener(
+            "scroll",
+            onViewportChange
+          );
+          this.on("resize", () => {
+            if (keyboardFocused)
+              keyboardLayout();
+            else
+              normalLayout();
+          });
+          const onVisibilityChange = () => {
+            if (document.visibilityState === "visible" && !keyboardFocused) {
+              normalLayout();
+              window.clearTimeout(
+                baselineRefreshTimer
+              );
+              baselineRefreshTimer = window.setTimeout(
+                refreshClosedBaseline,
+                120
+              );
+            }
+          };
+          document.addEventListener(
+            "visibilitychange",
+            onVisibilityChange
+          );
+          this.keyboardCleanup = () => {
+            cancelAnimationFrame(
+              viewportRaf
+            );
+            window.clearTimeout(
+              baselineRefreshTimer
+            );
+            window.clearTimeout(
+              keyboardOpenTransitionTimer
+            );
+            window.clearTimeout(
+              blurTimer
+            );
+            stopKeyboardOpenTransition();
+            for (const input of inputs) {
+              input.removeEventListener(
+                "focus",
+                onInputFocus
+              );
+              input.removeEventListener(
+                "blur",
+                onInputBlur
+              );
+            }
+            window.removeEventListener(
+              "scroll",
+              onKeyboardWindowScroll,
+              true
+            );
+            viewport.removeEventListener(
+              "resize",
+              onViewportChange
+            );
+            viewport.removeEventListener(
+              "scroll",
+              onViewportChange
+            );
+            document.removeEventListener(
+              "visibilitychange",
+              onVisibilityChange
+            );
+            this.element.style.paddingBottom = "0px";
+            this.element.style.transition = "";
+            window.scrollTo(0, 0);
+            this.keyboardCleanup = void 0;
+          };
+          normalLayout();
+          refreshClosedBaseline();
+        }
+        init() {
+          const self2 = this;
+          const e = document.createElement("div");
+          e.style.display = "flex";
+          e.style.padding = "10px";
+          e.style.justifyContent = "flex-start";
+          e.style.flexDirection = "column";
+          e.style.flex = "1 1 auto";
+          e.style.minHeight = "0";
+          e.style.overflowX = "hidden";
+          e.style.overflowY = "auto";
+          e.style.boxSizing = "border-box";
+          e.style.setProperty(
+            "-webkit-overflow-scrolling",
+            "touch"
+          );
+          e.style.overscrollBehavior = "contain";
+          this.element.appendChild(e);
+          function addH(text2, { fontSize = 16, margin = "10px" } = {}) {
+            const h = document.createElement("p");
+            h.style.textAlign = "center";
+            h.style.fontSize = fontSize + "px";
+            h.style.margin = margin;
+            h.innerHTML = text2;
+            e.appendChild(h);
+          }
+          function addCheckbox(text2, key3, image) {
+            const div2 = document.createElement("div");
+            div2.style.display = "flex";
+            div2.style.alignItems = "center";
+            div2.style.padding = "3px";
+            e.appendChild(div2);
+            const img = document.createElement("img");
+            img.width = 25;
+            image.then((e2) => img.src = e2);
+            div2.appendChild(img);
+            const cb = document.createElement("input");
+            cb.style.zoom = "1.5";
+            cb.type = "checkbox";
+            cb.checked = typeof key3 == "string" ? !!self2.data[key3] : self2.data.selectedRoles.includes(key3);
+            cb.onchange = () => {
+              if (typeof key3 == "string") {
+                self2.data[key3] = cb.checked;
+              } else {
+                self2.data.selectedRoles = self2.data.selectedRoles.includes(key3) ? self2.data.selectedRoles.filter((v) => v !== key3) : [...self2.data.selectedRoles, key3];
+              }
+            };
+            div2.appendChild(cb);
+            const span = document.createElement("span");
+            span.textContent = text2;
+            div2.appendChild(span);
+          }
+          function addSlider(type) {
+            function attachTooltip(wrapper2, input, getText) {
+              const tip = document.createElement("div");
+              tip.className = "range-tooltip";
+              wrapper2.appendChild(tip);
+              function update() {
+                const minVal = Number(input.min);
+                const maxVal = Number(input.max);
+                const val2 = Number(input.value);
+                const width2 = wrapper2.clientWidth;
+                const px = (val2 - minVal) / (maxVal - minVal) * width2 / App_default.zoom / getZoom();
+                tip.style.left = px + "px";
+                tip.textContent = getText();
+              }
+              input.addEventListener("pointerdown", () => {
+                update();
+                tip.style.opacity = "1";
+              });
+              input.addEventListener("input", update);
+              function hide() {
+                tip.style.opacity = "0";
+              }
+              input.addEventListener("pointerup", hide);
+              input.addEventListener("pointercancel", hide);
+              input.addEventListener("pointerleave", hide);
+            }
+            if (type == "lvl") {
+              const wrapper2 = document.createElement("div");
+              wrapper2.style.position = "relative";
+              e.appendChild(wrapper2);
+              const el = document.createElement("input");
+              el.style.width = "100%";
+              el.type = "range";
+              el.min = "1";
+              el.max = "14";
+              el.value = String(self2.data.minLevel);
+              self2.data.minLevel = Number(el.value);
+              wrapper2.appendChild(el);
+              attachTooltip(wrapper2, el, () => `${el.value}`);
+              el.oninput = () => {
+                self2.data.minLevel = Number(el.value);
+              };
+              return;
+            }
+            const wrapper = document.createElement("div");
+            wrapper.className = "range-wrapper";
+            e.appendChild(wrapper);
+            const track = document.createElement("div");
+            track.className = "range-track";
+            wrapper.appendChild(track);
+            const active2 = document.createElement("div");
+            active2.className = "range-active";
+            wrapper.appendChild(active2);
+            const min = document.createElement("input");
+            const max = document.createElement("input");
+            attachTooltip(wrapper, min, () => String(self2.data.minPlayers));
+            attachTooltip(wrapper, max, () => String(self2.data.maxPlayers));
+            min.type = max.type = "range";
+            min.min = max.min = "5";
+            min.max = max.max = "21";
+            min.value = String(self2.data.minPlayers);
+            max.value = String(self2.data.maxPlayers);
+            function sync(source) {
+              let a = Number(min.value);
+              let b = Number(max.value);
+              if (a > b) {
+                if (source == min) b = a;
+                else a = b;
+              }
+              min.value = String(a);
+              max.value = String(b);
+              self2.data.minPlayers = a;
+              self2.data.maxPlayers = b;
+              const width2 = wrapper.clientWidth;
+              const leftPx = (a - 5) / (21 - 5) * width2 / App_default.zoom / getZoom();
+              const rightPx = (b - 5) / (21 - 5) * width2 / App_default.zoom / getZoom();
+              active2.style.left = leftPx + "px";
+              active2.style.width = rightPx - leftPx + "px";
+            }
+            min.oninput = () => sync(min);
+            max.oninput = () => sync(max);
+            wrapper.appendChild(min);
+            wrapper.appendChild(max);
+            sync();
+          }
+          const roomName = document.createElement("input");
+          roomName.className = "input-chat";
+          roomName.type = "text";
+          roomName.placeholder = `\u041D\u0430\u0437\u0432\u0430\u043D\u0438\u0435 \u043A\u043E\u043C\u043D\u0430\u0442\u044B`;
+          roomName.style.width = "100%";
+          roomName.style.boxSizing = "border-box";
+          roomName.style.fontSize = "16px";
+          roomName.style.minHeight = "40px";
+          roomName.style.margin = "2px 0 4px 0";
+          roomName.autocomplete = "off";
+          roomName.enterKeyHint = "done";
+          roomName.value = App_default.settings.data.roomCreate.title;
+          roomName.oninput = () => this.data.title = roomName.value;
+          e.appendChild(roomName);
+          addH(`\u041A\u043E\u043B\u0438\u0447\u0435\u0441\u0442\u0432\u043E \u0438\u0433\u0440\u043E\u043A\u043E\u0432`);
+          addSlider(`players`);
+          addH(`\u0423\u0440\u043E\u0432\u0435\u043D\u044C \u043A\u043E\u043C\u043D\u0430\u0442\u044B`);
+          addSlider(`lvl`);
+          addH(`\u0414\u043E\u043F\u043E\u043B\u043D\u0438\u0442\u0435\u043B\u044C\u043D\u044B\u0435 \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438`);
+          addCheckbox("VIP \u043A\u043E\u043C\u043D\u0430\u0442\u0430", "vip", getTexture(`vip/_u.png`));
+          addH(`\u0414\u043E\u043F\u043E\u043B\u043D\u0438\u0442\u0435\u043B\u044C\u043D\u044B\u0435 \u0440\u043E\u043B\u0438`, { margin: "10px 0 5px 0" });
+          addH(`\u041A\u043E\u043C\u0430\u043D\u0434\u0430 \u043C\u0430\u0444\u0438\u0438`, { fontSize: 13, margin: "5px" });
+          addCheckbox(`\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0440\u043E\u043B\u044C - \u0422\u0435\u0440\u0440\u043E\u0440\u0438\u0441\u0442`, 6, getRoleImg(6 /* TERRORIST */));
+          addCheckbox(`\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0440\u043E\u043B\u044C - \u0411\u0430\u0440\u043C\u0435\u043D`, 9, getRoleImg(9 /* BARMAN */));
+          addCheckbox(`\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0440\u043E\u043B\u044C - \u0418\u043D\u0444\u043E\u0440\u043C\u0430\u0442\u043E\u0440`, 11, getRoleImg(11 /* INFORMER */));
+          addH(`\u041A\u043E\u043C\u0430\u043D\u0434\u0430 \u043C\u0438\u0440\u043D\u044B\u0445 \u0436\u0438\u0442\u0435\u043B\u0435\u0439`, { fontSize: 13, margin: "5px" });
+          addCheckbox(`\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0440\u043E\u043B\u044C - \u0414\u043E\u043A\u0442\u043E\u0440`, 2, getRoleImg(2 /* DOCTOR */));
+          addCheckbox(`\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0440\u043E\u043B\u044C - \u041B\u044E\u0431\u043E\u0432\u043D\u0438\u0446\u0430`, 5, getRoleImg(5 /* LOVER */));
+          addCheckbox(`\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0440\u043E\u043B\u044C - \u0416\u0443\u0440\u043D\u0430\u043B\u0438\u0441\u0442`, 7, getRoleImg(7 /* JOURNALIST */));
+          addCheckbox(`\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0440\u043E\u043B\u044C - \u0422\u0435\u043B\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u0435\u043B\u044C`, 8, getRoleImg(8 /* BODYGUARD */));
+          addCheckbox(`\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0440\u043E\u043B\u044C - \u0428\u043F\u0438\u043E\u043D`, 10, getRoleImg(10 /* SPY */));
+          const roomPass = document.createElement("input");
+          roomPass.className = "input-chat";
+          roomPass.type = "password";
+          roomPass.placeholder = `\u041F\u0430\u0440\u043E\u043B\u044C (\u041E\u0441\u0442\u0430\u0432\u044C\u0442\u0435 \u043F\u0443\u0441\u0442\u044B\u043C \u0434\u043B\u044F \u0432\u044B\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044F)`;
+          roomPass.style.width = "100%";
+          roomPass.style.boxSizing = "border-box";
+          roomPass.style.fontSize = "16px";
+          roomPass.style.minHeight = "40px";
+          roomPass.style.margin = "6px 0 4px 0";
+          roomPass.autocomplete = "new-password";
+          roomPass.autocapitalize = "none";
+          roomPass.spellcheck = false;
+          roomPass.enterKeyHint = "done";
+          roomPass.value = App_default.settings.data.roomCreate.password;
+          roomPass.oninput = () => this.data.password = roomPass.value;
+          e.appendChild(roomPass);
+          this.setupIOSKeyboard(
+            e,
+            [
+              roomName,
+              roomPass
+            ]
+          );
+          const btnCreate = document.createElement("button");
+          btnCreate.textContent = "\u0421\u043E\u0437\u0434\u0430\u0442\u044C";
+          btnCreate.onclick = () => this.createRoom(this.data);
+          e.appendChild(btnCreate);
+        }
+        destroy() {
+          const active2 = document.activeElement;
+          if (active2 && typeof active2.blur === "function") {
+            active2.blur();
+          }
+          this.keyboardCleanup?.();
+          App_default.settings.data.roomCreate = this.data;
+          super.destroy();
+        }
+      };
+    }
+  });
+
   // game/src/component/Component.ts
   function generateSafeUUID() {
     if (typeof crypto !== "undefined" && crypto.randomUUID) return crypto.randomUUID();
@@ -3414,35 +5191,43 @@
   var Component;
   var init_Component = __esm({
     "game/src/component/Component.ts"() {
-      init_utils();
       init_Events();
       init_App();
       Component = class extends Events {
         constructor(uuid = generateSafeUUID()) {
           super();
           this.uuid = uuid;
-          this.id = App_default.components.length;
           App_default.components.push(this);
           this.elem = document.createElement("div");
           App_default.element.appendChild(this.elem);
-          wait(50).then(() => {
-            App_default.on("resize", (e) => this.emit("resize", e)).key(`component_${uuid}`);
-            App_default.on("keydown", (e) => this.emit("keydown", e)).key(`component_${uuid}`);
-            App_default.on("keyup", (e) => this.emit("keyup", e)).key(`component_${uuid}`);
-            App_default.on("click", (e) => this.emit("click", e)).key(`component_${uuid}`);
-            App_default.on("contextmenu", (e) => this.emit("contextmenu", e)).key(`component_${uuid}`);
-            App_default.server.on("message", (data2) => this.emit("message", data2)).key(`component_${uuid}`);
-          });
+          this.bindingTimer = window.setTimeout(() => {
+            this.bindingTimer = 0;
+            if (this.lifecycleClosed || !App_default.isAlive) return;
+            this.bindings.push(
+              App_default.on("resize", (e) => this.emit("resize", e)).key(`component_${uuid}`),
+              App_default.on("keydown", (e) => this.emit("keydown", e)).key(`component_${uuid}`),
+              App_default.on("keyup", (e) => this.emit("keyup", e)).key(`component_${uuid}`),
+              App_default.on("click", (e) => this.emit("click", e)).key(`component_${uuid}`),
+              App_default.on("contextmenu", (e) => this.emit("contextmenu", e)).key(`component_${uuid}`),
+              App_default.server.on("message", (data2) => this.emit("message", data2)).key(`component_${uuid}`)
+            );
+          }, 50);
         }
-        id;
+        uuid;
         elem;
+        lifecycleClosed = false;
+        bindingTimer = 0;
+        bindings = [];
         destroy() {
+          if (this.lifecycleClosed) return;
+          this.lifecycleClosed = true;
+          window.clearTimeout(this.bindingTimer);
+          for (const binding of this.bindings) binding.remove();
+          this.bindings.length = 0;
           this.emit("destroy");
           this.removeAllEvents();
-          App_default.removeByKey(`component_${this.uuid}`);
-          App_default.server.removeByKey(`component_${this.uuid}`);
-          App_default.components.splice(this.id, 1);
-          App_default.element.removeChild(this.elem);
+          const index2 = App_default.components.indexOf(this);
+          if (index2 >= 0) App_default.components.splice(index2, 1);
           this.elem.remove();
         }
       };
@@ -3502,6 +5287,8 @@
             this.destroy();
           });
         }
+        menu;
+        event;
         result;
         waitForResult() {
           return new Promise(async (res, rej) => {
@@ -3513,11 +5300,12 @@
     }
   });
 
-
   // game/src/screen/History.ts
   var History;
   var init_History = __esm({
     "game/src/screen/History.ts"() {
+      init_ConfirmBox();
+      init_HistoryStore();
       init_fs();
       init_PacketDataKeys();
       init_App();
@@ -3526,12 +5314,11 @@
       init_Room();
       init_Rooms();
       init_Screen();
-      History = class extends Screen {
+      History = class _History extends Screen {
         constructor() {
           super("History");
           App_default.title = "\u0418\u0441\u0442\u043E\u0440\u0438\u044F \u0438\u0433\u0440";
           this.element.style.overflow = "hidden";
-          (async () => this.element.style.background = `url(${await getBackgroundImg("menu3")}) 0% 0% / cover`)();
           const header = document.createElement("div");
           header.className = "header";
           this.element.appendChild(header);
@@ -3545,6 +5332,7 @@
           back.appendChild(backImg);
           const titleElem = document.createElement("label");
           titleElem.textContent = "\u0418\u0441\u0442\u043E\u0440\u0438\u044F \u0438\u0433\u0440";
+          titleElem.classList.add("bafia-history-title");
           header.appendChild(titleElem);
           this.on("back", () => {
             App_default.screen = new Dashboard();
@@ -3552,46 +5340,97 @@
           this.init();
         }
         async init() {
-          if (!await fs_default.existsFile(`${App_default.config.path}/history.json`))
-            await fs_default.writeFile(`${App_default.config.path}/history.json`, JSON.stringify({ rooms: [] }));
-          const history2 = JSON.parse(await fs_default.readFile(`${App_default.config.path}/history.json`));
+          const viewer = historyViewer(App_default);
+          const path = App_default.config.path;
+          const current = () => App_default.screen === this && App_default.user.objectId === viewer.owner;
           const div2 = document.createElement("div");
-          div2.style.textAlign = "center";
-          div2.style.overflowY = "overlay";
-          div2.style.height = App_default.height - 100 + "px";
+          Object.assign(div2.style, { textAlign: "center", overflowY: "auto", height: "calc(100% - 48px)", boxSizing: "border-box", paddingBottom: "8px" });
           this.element.appendChild(div2);
-          for (let i = 0; i < history2.rooms.length; i++) {
-            const room = history2.rooms[i];
-            try {
-              let status = 2, statusText = "";
-              const myRole = room.playersData[App_default.user.playerObjectId].role;
-              const mafia = room.playersStat.m;
-              const mir = room.playersStat.c;
-              if (mafia > mir) {
-                status = isMafia(myRole) ? 0 : 1;
-              } else if (mir > mafia) {
-                status = isMafia(myRole) ? 1 : 0;
-              } else {
-                statusText = "\u041D\u0438\u0447\u044C\u044F";
-              }
-              const elem2 = Rooms.getRoomElement({
-                isHistory: true,
-                created: room.createdAt,
-                data: room,
-                status,
-                statusText,
-                [PacketDataKeys_default.OBJECT_ID]: `${i}`,
-                [PacketDataKeys_default.TITLE]: room.title,
-                [PacketDataKeys_default.MAX_PLAYERS]: room.maxPlayers,
-                [PacketDataKeys_default.MIN_PLAYERS]: room.minPlayers,
-                [PacketDataKeys_default.MIN_LEVEL]: room.minLevel,
-                [PacketDataKeys_default.PLAYERS_NUM]: Object.keys(room.playersData).length,
-                [PacketDataKeys_default.ROOM_STATUS]: 2,
-                [PacketDataKeys_default.SELECTED_ROLES]: room.selectedRoles
-              });
-              div2.appendChild(elem2.elem);
-            } catch {
+          const notice = (text2) => {
+            const item = document.createElement("div");
+            item.textContent = text2;
+            Object.assign(item.style, { padding: "10px", margin: "8px", borderRadius: "8px", background: "#e8d9cd", color: "#533e42", fontSize: "14px", lineHeight: "1.4" });
+            div2.appendChild(item);
+            return item;
+          };
+          try {
+            const { data: data2, recovered, writeFailed } = await readSavedHistory(fs_default, path);
+            if (!current()) return;
+            const records = visibleHistory(data2, viewer);
+            const title = this.element.querySelector(".bafia-history-title");
+            if (title) title.textContent = "\u0418\u0441\u0442\u043E\u0440\u0438\u044F \u0438\u0433\u0440 \xB7 " + records.length + "/" + SAVED_GAME_LIMIT;
+            if (recovered) notice("\u0418\u0441\u0442\u043E\u0440\u0438\u044F \u0432\u043E\u0441\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u0430 \u0438\u0437 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u043E\u0439 \u0440\u0435\u0437\u0435\u0440\u0432\u043D\u043E\u0439 \u043A\u043E\u043F\u0438\u0438.");
+            if (writeFailed) notice("\u041F\u043E\u0441\u043B\u0435\u0434\u043D\u044E\u044E \u0438\u0433\u0440\u0443 \u043D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0437\u0430\u043F\u0438\u0441\u0430\u0442\u044C. \u041F\u0440\u0435\u0434\u044B\u0434\u0443\u0449\u0438\u0435 \u0437\u0430\u043F\u0438\u0441\u0438 \u043D\u0435 \u043E\u0447\u0438\u0449\u0435\u043D\u044B.");
+            const unassigned = data2.rooms.filter((r) => unassignedHistory(r, viewer)).length;
+            if (unassigned) {
+              const old = notice("\u041D\u0430\u0439\u0434\u0435\u043D\u043E \u0441\u0442\u0430\u0440\u044B\u0445 \u0438\u0433\u0440 \u0431\u0435\u0437 \u043F\u0440\u0438\u0432\u044F\u0437\u043A\u0438: " + unassigned + ". \u0418\u0445 \u043C\u043E\u0436\u043D\u043E \u0432\u0435\u0440\u043D\u0443\u0442\u044C \u0432 \u0438\u0441\u0442\u043E\u0440\u0438\u044E.");
+              const restore = document.createElement("button");
+              restore.classList.add("bfa-primary");
+              restore.textContent = "\u0412\u0435\u0440\u043D\u0443\u0442\u044C \u0441\u0442\u0430\u0440\u044B\u0435 \u0438\u0433\u0440\u044B";
+              Object.assign(restore.style, { display: "block", margin: "8px auto 0", minHeight: "36px", padding: "7px 12px", borderRadius: "8px" });
+              old.appendChild(restore);
+              restore.onclick = async () => {
+                if (!current()) return;
+                if (!await ConfirmBox_default("\u0412\u0435\u0440\u043D\u0443\u0442\u044C \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u0438\u0435 \u0441\u0442\u0430\u0440\u044B\u0435 \u0438\u0433\u0440\u044B \u0432 \u044D\u0442\u043E\u0442 \u0430\u043A\u043A\u0430\u0443\u043D\u0442? \u0415\u0441\u043B\u0438 \u043D\u0430 \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0435 \u0431\u044B\u043B\u0438 \u0434\u0440\u0443\u0433\u0438\u0435 \u0430\u043A\u043A\u0430\u0443\u043D\u0442\u044B, \u0447\u0430\u0441\u0442\u044C \u0437\u0430\u043F\u0438\u0441\u0435\u0439 \u043C\u043E\u0436\u0435\u0442 \u043F\u0440\u0438\u043D\u0430\u0434\u043B\u0435\u0436\u0430\u0442\u044C \u0438\u043C.", { title: "\u0412\u0435\u0440\u043D\u0443\u0442\u044C \u0438\u0441\u0442\u043E\u0440\u0438\u044E", btnYes: "\u0412\u0435\u0440\u043D\u0443\u0442\u044C", btnNo: "\u041E\u0442\u043C\u0435\u043D\u0430", height: 220 })) return;
+                if (!current()) return;
+                restore.disabled = true;
+                try {
+                  const restored = await claimUnassignedHistory(fs_default, path, viewer);
+                  if (current()) {
+                    if (restored) App_default.screen = new _History();
+                    else {
+                      restore.disabled = false;
+                      notice("\u0412\u0441\u0435 20 \u0432\u0438\u0434\u0438\u043C\u044B\u0445 \u0438\u0433\u0440 \u043D\u043E\u0432\u0435\u0435 \u044D\u0442\u0438\u0445 \u0437\u0430\u043F\u0438\u0441\u0435\u0439. \u0421\u0442\u0430\u0440\u044B\u0435 \u0438\u0433\u0440\u044B \u043D\u0435 \u0443\u0434\u0430\u043B\u0435\u043D\u044B.");
+                    }
+                  }
+                } catch {
+                  if (current()) {
+                    restore.disabled = false;
+                    notice("\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0432\u0435\u0440\u043D\u0443\u0442\u044C \u0438\u0441\u0442\u043E\u0440\u0438\u044E. \u0421\u0442\u0430\u0440\u044B\u0435 \u0444\u0430\u0439\u043B\u044B \u043D\u0435 \u0443\u0434\u0430\u043B\u0435\u043D\u044B.");
+                  }
+                }
+              };
             }
+            if (!records.length) notice("\u0417\u0434\u0435\u0441\u044C \u0431\u0443\u0434\u0443\u0442 \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u0438\u0435 \u0437\u0430\u0432\u0435\u0440\u0448\u0451\u043D\u043D\u044B\u0435 \u0438\u0433\u0440\u044B. \u0418\u0441\u0442\u043E\u0440\u0438\u044F \u0441\u043E\u0445\u0440\u0430\u043D\u044F\u0435\u0442\u0441\u044F \u043D\u0430 \u044D\u0442\u043E\u043C \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0435.");
+            for (let i = 0; i < records.length; i++) {
+              const room = records[i];
+              if (!room || !room.playersData || typeof room.playersData !== "object" || !Array.isArray(room.messages)) {
+                notice("\u041E\u0434\u043D\u0430 \u0441\u0442\u0430\u0440\u0430\u044F \u0437\u0430\u043F\u0438\u0441\u044C \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0430 \u0434\u043B\u044F \u043F\u0440\u043E\u0441\u043C\u043E\u0442\u0440\u0430. \u041E\u043D\u0430 \u043D\u0435 \u0443\u0434\u0430\u043B\u0435\u043D\u0430.");
+                continue;
+              }
+              try {
+                const me = historicalPlayer(room, viewer);
+                const role = room.playersData[me.id]?.role;
+                const m = Number(room.playersStat?.m), c = Number(room.playersStat?.c);
+                const result = room.outcome === "mafia" || room.outcome === "peaceful" || room.outcome === "draw" ? room.outcome : Number.isFinite(m) && Number.isFinite(c) ? m > c ? "mafia" : c > m ? "peaceful" : "draw" : null;
+                let status = 2, statusText = result === "draw" ? "\u041D\u0438\u0447\u044C\u044F" : "\u0418\u0442\u043E\u0433 \u043D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u0435\u043D";
+                if (typeof role === "number" && role > 0 && (result === "mafia" || result === "peaceful")) {
+                  status = result === "mafia" === isMafia(role) ? 0 : 1;
+                  statusText = status === 0 ? "\u041F\u043E\u0431\u0435\u0434\u0430" : "\u041F\u043E\u0440\u0430\u0436\u0435\u043D\u0438\u0435";
+                }
+                const elem2 = Rooms.getRoomElement({
+                  isHistory: true,
+                  created: room.createdAt,
+                  data: { ...room, replayViewerId: me.id, replayViewerName: me.name },
+                  historySource: room,
+                  status,
+                  statusText,
+                  [PacketDataKeys_default.OBJECT_ID]: String(i),
+                  [PacketDataKeys_default.TITLE]: room.title || "\u0421\u0442\u0430\u0440\u0430\u044F \u0438\u0433\u0440\u0430",
+                  [PacketDataKeys_default.MAX_PLAYERS]: room.maxPlayers || 8,
+                  [PacketDataKeys_default.MIN_PLAYERS]: room.minPlayers || 5,
+                  [PacketDataKeys_default.MIN_LEVEL]: room.minLevel || 1,
+                  [PacketDataKeys_default.PLAYERS_NUM]: Object.keys(room.playersData).length,
+                  [PacketDataKeys_default.ROOM_STATUS]: 2,
+                  [PacketDataKeys_default.SELECTED_ROLES]: room.selectedRoles || []
+                });
+                div2.appendChild(elem2.elem);
+              } catch {
+                notice("\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043E\u0442\u043A\u0440\u044B\u0442\u044C \u043E\u0434\u043D\u0443 \u0438\u0437 \u0441\u0442\u0430\u0440\u044B\u0445 \u0437\u0430\u043F\u0438\u0441\u0435\u0439. \u0424\u0430\u0439\u043B \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D.");
+              }
+            }
+          } catch {
+            if (current()) notice("\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u0440\u043E\u0447\u0438\u0442\u0430\u0442\u044C \u0438\u0441\u0442\u043E\u0440\u0438\u044E. \u0424\u0430\u0439\u043B\u044B \u043D\u0435 \u0443\u0434\u0430\u043B\u0435\u043D\u044B. \u041F\u043E\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u043E\u0442\u043A\u0440\u044B\u0442\u044C \u0440\u0430\u0437\u0434\u0435\u043B \u0441\u043D\u043E\u0432\u0430.");
           }
         }
       };
@@ -3710,6 +5549,27 @@
     const name2 = e.name.padEnd(cachedWidth, " ");
     return `${e.time}  ${e.level.padEnd(5, " ")}  ${name2}  ${e.message}`;
   }
+  function clipLogText(value2, limit) {
+    if (value2.length <= limit) return value2;
+    return new TextDecoder().decode(logEncoder.encode(value2.slice(0, limit - 1))) + "\u2026";
+  }
+  function appendBoundedLog(entry) {
+    entry.name = clipLogText(entry.name, 64);
+    entry.message = clipLogText(entry.message, 4096);
+    cachedWidth = Math.max(cachedWidth, entry.name.length);
+    const line = formatAligned(entry);
+    const bytes = logEncoder.encode(line).length + (64 - cachedWidth) + 1;
+    while (entries.length >= maxLogEntries || logBytes + bytes > maxLogBytes) {
+      logBytes -= logSizes.shift();
+      entries.shift();
+      logReport.shift();
+    }
+    entries.push(entry);
+    logReport.push(line);
+    logSizes.push(bytes);
+    logBytes += bytes;
+    renderConsole(entry);
+  }
   function push(level, name2, args) {
     if (levelPriority[level] < currentLevelPriority()) return;
     const message = formatMessage(args);
@@ -3719,11 +5579,7 @@
       name: name2,
       message
     };
-    entries.push(entry);
-    recalcLayout();
-    const line = formatAligned(entry);
-    logReport.push(line);
-    renderConsole(entry);
+    appendBoundedLog(entry);
   }
   function renderConsole(entry) {
     const name2 = entry.name.padEnd(cachedWidth, " ");
@@ -3758,11 +5614,7 @@
       name: kind === "JS" ? "Browser" : "Promise",
       message
     };
-    entries.push(entry);
-    recalcLayout();
-    const line = formatAligned(entry);
-    logReport.push(line);
-    renderConsole(entry);
+    appendBoundedLog(entry);
   }
   function installBrowserErrorHooks() {
     window.onerror = (message, source, lineno, colno, error2) => {
@@ -3779,7 +5631,7 @@
       pushSystemError("PROMISE", event.reason);
     };
   }
-  var logReport, currentLevel, levelPriority, entries, cachedWidth, colors, Logger, rootLogger;
+  var logReport, currentLevel, levelPriority, entries, cachedWidth, maxLogEntries, maxLogBytes, logEncoder, logSizes, logBytes, colors, Logger, rootLogger;
   var init_logger = __esm({
     "core/src/logger.ts"() {
       logReport = [];
@@ -3792,6 +5644,11 @@
       };
       entries = [];
       cachedWidth = 8;
+      maxLogEntries = 1e3;
+      maxLogBytes = 512 * 1024;
+      logEncoder = new TextEncoder();
+      logSizes = [];
+      logBytes = 0;
       colors = {
         DEBUG: "color:#888",
         INFO: "color:#2b7cff",
@@ -3802,6 +5659,7 @@
         constructor(name2) {
           this.name = name2;
         }
+        name;
         debug(...args) {
           push("DEBUG", this.name, args);
         }
@@ -5441,19 +7299,19 @@
           };
         })();
         var renderers = {};
-        var registerRenderer = function registerRenderer2(key2, value2) {
-          renderers[key2] = value2;
+        var registerRenderer = function registerRenderer2(key3, value2) {
+          renderers[key3] = value2;
         };
-        function getRenderer(key2) {
-          return renderers[key2];
+        function getRenderer(key3) {
+          return renderers[key3];
         }
         function getRegisteredRenderer() {
           if (renderers.canvas) {
             return "canvas";
           }
-          for (var key2 in renderers) {
-            if (renderers[key2]) {
-              return key2;
+          for (var key3 in renderers) {
+            if (renderers[key3]) {
+              return key3;
             }
           }
           return "";
@@ -14500,18 +16358,18 @@
           addTransformSequence: function addTransformSequence(transforms) {
             var i;
             var len = transforms.length;
-            var key2 = "_";
+            var key3 = "_";
             for (i = 0; i < len; i += 1) {
-              key2 += transforms[i].transform.key + "_";
+              key3 += transforms[i].transform.key + "_";
             }
-            var sequence = this.sequences[key2];
+            var sequence = this.sequences[key3];
             if (!sequence) {
               sequence = {
                 transforms: [].concat(transforms),
                 finalTransform: new Matrix(),
                 _mdf: false
               };
-              this.sequences[key2] = sequence;
+              this.sequences[key3] = sequence;
               this.sequenceList.push(sequence);
             }
             return sequence;
@@ -17260,12 +19118,12 @@
         function seedRandom(pool, math) {
           var global3 = this, width2 = 256, chunks = 6, digits = 52, rngname = "random", startdenom = math.pow(width2, chunks), significance = math.pow(2, digits), overflow = significance * 2, mask2 = width2 - 1, nodecrypto;
           function seedrandom(seed, options, callback) {
-            var key2 = [];
+            var key3 = [];
             options = options === true ? {
               entropy: true
             } : options || {};
-            var shortseed = mixkey(flatten(options.entropy ? [seed, tostring(pool)] : seed === null ? autoseed() : seed, 3), key2);
-            var arc4 = new ARC4(key2);
+            var shortseed = mixkey(flatten(options.entropy ? [seed, tostring(pool)] : seed === null ? autoseed() : seed, 3), key3);
+            var arc4 = new ARC4(key3);
             var prng = function prng2() {
               var n = arc4.g(chunks), d = startdenom, x = 0;
               while (n < significance) {
@@ -17304,16 +19162,16 @@
             })(prng, shortseed, "global" in options ? options.global : this == math, options.state);
           }
           math["seed" + rngname] = seedrandom;
-          function ARC4(key2) {
-            var t, keylen = key2.length, me = this, i = 0, j = me.i = me.j = 0, s = me.S = [];
+          function ARC4(key3) {
+            var t, keylen = key3.length, me = this, i = 0, j = me.i = me.j = 0, s = me.S = [];
             if (!keylen) {
-              key2 = [keylen++];
+              key3 = [keylen++];
             }
             while (i < width2) {
               s[i] = i++;
             }
             for (i = 0; i < width2; i++) {
-              s[i] = s[j = mask2 & j + key2[i % keylen] + (t = s[i])];
+              s[i] = s[j = mask2 & j + key3[i % keylen] + (t = s[i])];
               s[j] = t;
             }
             me.g = function(count) {
@@ -17345,12 +19203,12 @@
             }
             return result.length ? result : typ == "string" ? obj : obj + "\0";
           }
-          function mixkey(seed, key2) {
+          function mixkey(seed, key3) {
             var stringseed = seed + "", smear, j = 0;
             while (j < stringseed.length) {
-              key2[mask2 & j] = mask2 & (smear ^= key2[mask2 & j] * 19) + stringseed.charCodeAt(j++);
+              key3[mask2 & j] = mask2 & (smear ^= key3[mask2 & j] * 19) + stringseed.charCodeAt(j++);
             }
-            return tostring(key2);
+            return tostring(key3);
           }
           function autoseed() {
             try {
@@ -20449,6 +22307,15 @@
   });
 
   // game/src/utils/Decorations.ts
+  function getUsernameAnimationAsset(filename) {
+    if (typeof filename !== "string") return null;
+    if (Object.prototype.hasOwnProperty.call(usernameAnimations, filename)) return usernameAnimations[filename];
+    if (!additionalUsernameAnimations.has(filename)) return null;
+    return new URL("username_animations/" + filename, document.baseURI).href;
+  }
+  function usernameLottieInput(asset) {
+    return typeof asset === "string" ? { path: asset } : { animationData: JSON.parse(JSON.stringify(asset)) };
+  }
   function androidColorToCss(color) {
     if (!color) return "";
     if (/^#[0-9a-fA-F]{8}$/.test(color)) {
@@ -20478,6 +22345,7 @@
   function applyPhotoBorder(avatar, decorations, widthPx = 5) {
     const photoBorder = decorations?.["8"];
     avatar.style.boxSizing = "border-box";
+    avatar.toggleAttribute("data-bafia-photo-border", Boolean(photoBorder?.["1"]));
     if (photoBorder?.["1"]) {
       avatar.style.border = `${widthPx}px solid ${androidColorToCss(
         String(photoBorder["1"])
@@ -20486,6 +22354,101 @@
     }
     avatar.style.border = "none";
   }
+  function scheduleDecorationCheck() {
+    if (decorationCheck) return;
+    decorationCheck = window.setTimeout(() => {
+      decorationCheck = 0;
+      for (const [layer, player] of decorationPlayers) {
+        if (!layer.isConnected) player.destroy();
+      }
+    }, 0);
+  }
+  function releaseDecoration(layer) {
+    decorationPlayers.get(layer)?.destroy();
+  }
+  function trackDecoration(layer, player) {
+    if (!decorationPlayers.size) {
+      decorationObserver.observe(document.documentElement, { childList: true, subtree: true });
+    }
+    decorationPlayers.set(layer, player);
+    player.addEventListener("destroy", () => {
+      if (decorationPlayers.get(layer) !== player) return;
+      decorationPlayers.delete(layer);
+      if (!decorationPlayers.size) {
+        decorationObserver.disconnect();
+        window.clearTimeout(decorationCheck);
+        decorationCheck = 0;
+      }
+    });
+    if (!layer.isConnected) scheduleDecorationCheck();
+  }
+  function neutralAnimationTone(color) {
+    const hex = String(color ?? "");
+    if (!/^#(?:[0-9a-f]{6}|[0-9a-f]{8})$/i.test(hex)) return null;
+    const rgb = hex.slice(-6);
+    const channels = [0, 2, 4].map((i) => parseInt(rgb.slice(i, i + 2), 16));
+    const low = Math.min(...channels), high = Math.max(...channels);
+    return high - low <= 18 ? (high + low) / 2 : null;
+  }
+  function neutralAnimationShadow(color, background = void 0) {
+    const tone = neutralAnimationTone(color);
+    if (tone === null) return "none";
+    const hex = String(background ?? "");
+    if (/^#(?:[0-9a-f]{6}|[0-9a-f]{8})$/i.test(hex) && (hex.length === 7 || parseInt(hex.slice(1, 3), 16) >= 192)) {
+      const rgb = hex.slice(-6);
+      const [r, g, b] = [0, 2, 4].map((i) => parseInt(rgb.slice(i, i + 2), 16));
+      const bgTone = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      if (Math.abs(tone - bgTone) >= 75) return "none";
+      return bgTone < 128 ? "drop-shadow(0 0 0.45px rgba(255,255,255,.40))" : "drop-shadow(0 0 0.45px rgba(27,22,25,.38))";
+    }
+    return tone >= 105 ? "drop-shadow(0 0 0.45px rgba(27,22,25,.38))" : "none";
+  }
+  function applyNeutralAnimationContrast(wrapper, decorations) {
+    const layer = wrapper.querySelector('[data-bafia-username-animation="1"]');
+    if (!(layer instanceof HTMLElement)) return false;
+    if (layer.dataset.bafiaDirectTint === "1") {
+      layer.style.filter = "";
+      layer.style.clipPath = "";
+      return false;
+    }
+    const shadow = neutralAnimationShadow(decorations?.["0"]?.["1"], decorations?.["1"]?.["1"]);
+    layer.style.filter = shadow === "none" ? "" : shadow;
+    layer.style.clipPath = shadow === "none" ? "" : "inset(0 round " + (wrapper.style.borderRadius || "8px") + ")";
+    return shadow !== "none";
+  }
+  function directLightningTint(svg, asset, color) {
+    if (typeof asset !== "string" || !/(?:^|\/)lightning_[01]\.json$/i.test(asset)) return false;
+    const match = /^#([0-9a-f]{6})(?:ff)?$/i.exec(color);
+    if (!match) return false;
+    const root = Array.from(svg.children).find((el) => el.localName === "g");
+    if (!root) return false;
+    const rgb = "#" + match[1];
+    const paints = [];
+    const ids = /* @__PURE__ */ new Set();
+    for (const el of Array.from(root.querySelectorAll("[fill],[stroke]"))) {
+      for (const key3 of ["fill", "stroke"]) {
+        const value2 = el.getAttribute(key3);
+        if (!value2 || value2 === "none" || value2 === "transparent") continue;
+        const ref = /^url\(["']?(?:[^#]*#)([^)"']+)["']?\)$/.exec(value2);
+        if (ref) ids.add(ref[1]);
+        else if (/^(?:#(?:000|000000)|rgb\(\s*0\s*,\s*0\s*,\s*0\s*\)|black)$/i.test(value2)) paints.push([el, key3]);
+        else return false;
+      }
+    }
+    const stops = [];
+    const gradients = Array.from(svg.querySelectorAll("linearGradient,radialGradient"));
+    for (const id of ids) {
+      const gradient = gradients.find((el) => el.id === id);
+      if (!gradient) return false;
+      const own = Array.from(gradient.querySelectorAll("stop"));
+      if (!own.length) return false;
+      stops.push(...own);
+    }
+    if (!paints.length && !stops.length) return false;
+    for (const [el, key3] of paints) el.style.setProperty(key3, rgb, "important");
+    for (const el of stops) el.style.setProperty("stop-color", rgb, "important");
+    return true;
+  }
   function renderUsernameDecorations(wrapper, usernameElement, decorations, options = {}) {
     const usernameAnimation = decorations?.["0"];
     const usernameBackground = decorations?.["1"];
@@ -20493,8 +22456,12 @@
     const usernameText = decorations?.["3"];
     wrapper.querySelectorAll(
       '[data-bafia-username-animation="1"]'
-    ).forEach((node) => node.remove());
+    ).forEach((node) => {
+      if (node instanceof HTMLElement) releaseDecoration(node);
+      node.remove();
+    });
     wrapper.style.position = "relative";
+    wrapper.style.isolation = "isolate";
     wrapper.style.display = "inline-flex";
     wrapper.style.alignItems = "center";
     wrapper.style.justifyContent = "center";
@@ -20535,7 +22502,7 @@
     if (!filename) {
       return null;
     }
-    const animationData2 = usernameAnimations[filename];
+    const animationData2 = getUsernameAnimationAsset(filename);
     if (!animationData2) {
       console.warn(
         "Unknown username animation:",
@@ -20571,11 +22538,9 @@
       loop: true,
       autoplay: true,
       rendererSettings: {
-        preserveAspectRatio: "none"
+        preserveAspectRatio: USERNAME_ANIMATION_ASPECT
       },
-      animationData: JSON.parse(
-        JSON.stringify(animationData2)
-      )
+      ...usernameLottieInput(animationData2)
     });
     const speed = Number(
       usernameAnimation?.["3"] ?? 100
@@ -20583,6 +22548,7 @@
     const alpha = Number(
       usernameAnimation?.["0"] ?? 100
     ) / 100;
+    trackDecoration(animationLayer, animation);
     animation.setSpeed(speed);
     animationLayer.style.opacity = `${alpha}`;
     const animationColor = androidColorToCss(
@@ -20596,6 +22562,12 @@
         () => {
           const svg = animationLayer.querySelector("svg");
           if (!svg) return;
+          if (directLightningTint(svg, filename, animationColor)) {
+            animationLayer.style.filter = "";
+            animationLayer.style.clipPath = "";
+            animationLayer.dataset.bafiaDirectTint = "1";
+            return;
+          }
           const rootGroup = svg.querySelector("g");
           if (!rootGroup) return;
           const ns = "http://www.w3.org/2000/svg";
@@ -20673,9 +22645,10 @@
         }
       );
     }
+    applyNeutralAnimationContrast(wrapper, decorations);
     return animation;
   }
-  var import_lottie_web, usernameAnimations;
+  var import_lottie_web, usernameAnimations, additionalUsernameAnimations, USERNAME_ANIMATION_ASPECT, decorationPlayers, decorationCheck, decorationObserver;
   var init_Decorations = __esm({
     "game/src/utils/Decorations.ts"() {
       import_lottie_web = __toESM(require_lottie());
@@ -20705,6 +22678,21 @@
         "dots_1.json": dots_1_default,
         "sky_birds_0.json": sky_birds_0_default
       };
+      additionalUsernameAnimations = /* @__PURE__ */ new Set(["anime_0.json", "anime_1.json", "bats_0.json", "bats_1.json", "blots_0.json", "blots_1.json", "branches_0.json", "branches_1.json", "cats_0.json", "cats_1.json", "christmas_toys_0.json", "christmas_toys_1.json", "crosses_0.json", "crosses_1.json", "fireworks_0.json", "fireworks_1.json", "fish_0.json", "fish_1.json", "flame_0.json", "flame_1.json", "flashes_0.json", "flashes_1.json", "grass_0.json", "grass_1.json", "hearts_0.json", "hearts_1.json", "kawaii_kitty_0.json", "kawaii_kitty_1.json", "lightning_0.json", "lightning_1.json", "playing_cards_0.json", "playing_cards_1.json", "rain_0.json", "rain_1.json", "sea_waves_0.json", "sea_waves_1.json", "skulls_0.json", "skulls_1.json", "snowflakes_0.json", "snowflakes_1.json", "space_cat_0.json", "space_cat_1.json", "spiders_0.json", "spiders_1.json", "stars_0.json", "stars_1.json", "teddy_bears_0.json", "teddy_bears_1.json", "wind_0.json", "wind_1.json"]);
+      USERNAME_ANIMATION_ASPECT = "xMidYMid slice";
+      decorationPlayers = /* @__PURE__ */ new Map();
+      decorationCheck = 0;
+      decorationObserver = new MutationObserver((records) => {
+        for (const record of records) {
+          for (let i = 0; i < record.removedNodes.length; i++) {
+            const node = record.removedNodes[i];
+            if (node instanceof HTMLElement && !node.isConnected) {
+              scheduleDecorationCheck();
+              return;
+            }
+          }
+        }
+      });
     }
   });
 
@@ -20715,13 +22703,20 @@
   var Room;
   var init_Room = __esm({
     "game/src/screen/Room.ts"() {
+      init_ChatViewport();
+      init_KeyboardFocusAnchor();
+      init_ChatWindow();
+      init_HistoryStore();
       init_App();
+      init_RoomStallWatch();
       init_enums();
       init_PacketDataKeys();
       init_Screen();
       init_DOM();
       init_Rooms();
       init_MessageBox();
+      init_Box();
+      init_RoomCreation();
       init_TypeScript();
       init_ProfileInfo();
       init_Resources();
@@ -20730,16 +22725,15 @@
       init_mobile();
       init_md5();
       init_ContextMenu();
-
       init_History();
       init_CommandManager();
       init_Dashboard();
       init_logger();
       init_MessageStyleUI();
       init_Decorations();
-      Room = class extends Screen {
+      Room = class _Room extends Screen {
         constructor(roomObjectId, options = {}) {
-          super("Room");
+          super("Room", true);
           this.roomObjectId = roomObjectId;
           this.options = options;
           if (typeof options.sendRoomEnter != "boolean") options.sendRoomEnter = true;
@@ -20783,6 +22777,55 @@
           this.element.style.overflow = "hidden";
           this.element.style.boxSizing = "border-box";
           this.element.style.transformOrigin = "top left";
+          this.element.id = "bafia-room";
+          if (!isMobile()) this.element.classList.add("brc-compact");
+          const roomChatStyle = document.createElement("style");
+          roomChatStyle.textContent = `#bafia-room .brc-messages{box-sizing:border-box;overscroll-behavior:contain}
+#bafia-room .brc-row{flex:0 0 auto;min-width:0}
+#bafia-room.brc-registration-keyboard:not(.brc-active) .brc-roster-panel{display:none!important}
+#bafia-room .brc-avatar{margin:5px;display:block;object-fit:cover;box-sizing:border-box;cursor:pointer}
+#bafia-room .brc-phase-photo{position:relative;display:block;flex:0 0 var(--bct-room-avatar,35px);width:var(--bct-room-avatar,35px);height:var(--bct-room-avatar,35px);margin:5px}
+#bafia-room .brc-phase-photo>.brc-avatar{display:block;width:100%!important;height:100%!important;margin:0!important}
+#bafia-room .brc-phase-seal{position:absolute;display:grid;place-items:center;right:-2px;bottom:-2px;width:15px;height:15px;box-sizing:border-box;border:1px solid #c0c0c0;border-radius:50%;background:#113b81;color:#fff;pointer-events:none}
+#bafia-room .brc-phase-seal svg{width:10px;height:10px;display:block}
+#bafia-room .brc-column{min-width:0}
+#bafia-room .brc-nick{cursor:pointer}
+#bafia-room .brc-nick-wrap{flex:0 1 auto!important}
+#bafia-room .brc-nick-wrap:has(>[data-bafia-username-animation="1"]){max-width:100%!important}
+#bafia-room .brc-nick-text{min-width:0}
+#bafia-room :is(.brc-nick,.brc-nick-wrap,.brc-nick-text,.brc-waiting-name,.brc-waiting-wrap,.brc-waiting-nick){-webkit-text-size-adjust:100%;text-size-adjust:100%}
+#bafia-room .brc-bubble{max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}
+#bafia-room .brc-dead-label{font-size:12px;color:#545454;font-style:italic;margin-right:6px}
+#bafia-room .brc-bubble img{max-width:100%;object-fit:contain;vertical-align:middle}
+#bafia-room .brc-time{font:11px Arial,sans-serif;color:#545454;margin-left:6px;font-variant-numeric:tabular-nums}
+#bafia-room .brc-system{flex:0 0 auto;overflow-wrap:anywhere;text-align:center}
+#bafia-room .brc-system button{margin:2px;max-width:100%}
+#bafia-room .brc-composer{min-width:0}
+#bafia-room .brc-composer input.brc-input{box-sizing:border-box;font-size:16px}
+/* Compact active-game summary only while the native keyboard actually uses space. */
+#bafia-room.brc-game-keyboard.brc-active .brc-info-panel{height:42px!important;max-height:none!important;box-sizing:border-box;align-items:center;gap:5px;padding:4px 6px;overflow:hidden!important}
+#bafia-room.brc-game-keyboard.brc-active .brc-messages{transition:none!important}
+#bafia-room.brc-game-keyboard .brc-own-role{flex:0 1 auto;min-width:0;height:32px;flex-direction:row!important;justify-content:flex-start!important;padding:0!important;gap:5px}
+#bafia-room.brc-game-keyboard .brc-role-label{font-size:12px!important;font-weight:600;line-height:1.15;text-align:left!important;padding:0!important;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#bafia-room.brc-game-keyboard .brc-role-label :is(.brc-role-prefix,br),#bafia-room.brc-game-keyboard .brc-own-nick{display:none!important}
+#bafia-room.brc-game-keyboard .brc-role-image{order:-1;flex:0 0 23px;width:23px!important;height:32px!important;object-fit:contain}
+#bafia-room.brc-game-keyboard .brc-role-dead{width:23px!important;height:32px!important;left:0!important;top:0!important;object-fit:contain;pointer-events:none}
+#bafia-room.brc-game-keyboard .brc-role-vote{font-size:9px!important;left:13px!important;right:auto!important;bottom:0!important;padding:1px 2px!important}
+#bafia-room.brc-game-keyboard .brc-role-effects{flex:0 1 auto;min-width:0;width:auto!important;max-width:54px;height:32px!important;margin:0!important;overflow:auto;scrollbar-width:none}
+#bafia-room.brc-game-keyboard .brc-role-effects:empty{display:none!important}
+#bafia-room.brc-game-keyboard .brc-role-effects img{width:11px!important;height:15px!important;margin:0 1px!important;object-fit:contain}
+#bafia-room.brc-game-keyboard .brc-game-summary{flex:1 0 auto;min-width:0;width:auto!important;padding:0!important;justify-content:center!important}
+#bafia-room.brc-game-keyboard .brc-game-summary>:not(.brc-game-timer){display:none!important}
+#bafia-room.brc-game-keyboard .brc-game-timer{font-size:22px!important;line-height:1!important;margin:0!important;padding:0 2px!important;font-variant-numeric:tabular-nums}
+#bafia-room .brc-send-hit{display:contents}
+#bafia-room:not(.brc-compact) .brc-composer .brc-send-hit{display:flex;align-items:center;box-sizing:border-box;width:66px;height:48px;flex:0 0 66px;padding-inline:5px;touch-action:none;cursor:pointer}
+#bafia-room:not(.brc-compact) .brc-composer .brc-send{width:56px;height:48px;object-fit:contain;flex:0 0 56px}
+#bafia-room:not(.brc-compact) .brc-composer input.brc-input{height:48px;min-height:48px}
+#bafia-room:not(.brc-compact) .brc-composer .brc-emoji{width:48px;height:48px;flex:0 0 48px}
+#bafia-room:not(.brc-compact) .brc-composer button.brc-palette{width:48px!important;height:48px!important;flex:0 0 48px}
+#bafia-room.brc-compact .brc-composer input.brc-input{height:25px;min-height:25px;font-size:16px}
+`;
+          this.element.appendChild(roomChatStyle);
           if (options.isMM) {
             this.title = "\u0421\u043E\u0440\u0435\u0432\u043D\u043E\u0432\u0430\u0442\u0435\u043B\u044C\u043D\u044B\u0439 \u0440\u0435\u0436\u0438\u043C";
             App_default.title = "\u0421\u043E\u0440\u0435\u0432\u043D\u043E\u0432\u0430\u0442\u0435\u043B\u044C\u043D\u044B\u0439 \u0440\u0435\u0436\u0438\u043C";
@@ -20795,7 +22838,7 @@
           this.oldAppSettingsData = JSON.parse(JSON.stringify(App_default.settings.data));
           (async () => {
             this.element.style.transition = "background 1s";
-            this.element.style.background = `url(${await getBackgroundImg("day3")}) 0% 0% / cover`;
+            await this.setBackdrop("day3");
             this.clearMessages = App_default.settings.data.game.clearMessages;
           })();
           this.headerElem = document.createElement("div");
@@ -20858,6 +22901,8 @@
           });
           this.init();
         }
+        roomObjectId;
+        options;
         logger = new Logger(this.constructor.name);
         headerElem;
         loadingDivElem;
@@ -20875,6 +22920,240 @@
         infoElem;
         emojiPanel;
         input;
+        privateViewportHost;
+        restorePrivateViewportHost() {
+          const saved = this.privateViewportHost;
+          this.privateViewportHost = void 0;
+          if (saved) {
+            if (saved.height) saved.element.style.setProperty("height", saved.height, saved.priority);
+            else saved.element.style.removeProperty("height");
+          }
+        }
+        prepareOrientationLayout() {
+          if (!this.element.isConnected || this.lifecycleClosed || document.activeElement === this.input) return;
+          this.restorePrivateViewportHost();
+          this.element.style.transform = "none";
+          this.element.style.height = "100%";
+          this.element.style.maxHeight = "100%";
+          void this.element.offsetHeight;
+        }
+        dismissKeyboardForOrientation() {
+          if (!this.element.isConnected || this.lifecycleClosed) return;
+          if (document.activeElement === this.input) this.input.blur();
+        }
+        normalizePrivateViewportHost() {
+          if (!isIOS() || !this.element.isConnected || !(window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true)) return;
+          const active2 = document.activeElement;
+          if (active2 instanceof HTMLInputElement || active2 instanceof HTMLTextAreaElement || active2 instanceof HTMLElement && active2.isContentEditable) return;
+          const vv = window.visualViewport;
+          if (!vv || Math.abs(vv.offsetTop) > 1 || Math.abs(window.scrollY) > 1 || Math.abs(vv.height - window.innerHeight) > 6 || Math.abs(vv.scale - 1) > 0.02) return;
+          const win = App_default.element.closest(".win");
+          const host = win?.parentElement;
+          if (!(win instanceof HTMLElement) || !(host instanceof HTMLElement) || host.parentElement !== document.body || getComputedStyle(win).position !== "absolute" || !/^\d+(?:\.\d+)?px$/.test(win.style.height)) return;
+          if (this.privateViewportHost && this.privateViewportHost.element !== host) return;
+          const outer = host.getBoundingClientRect();
+          const before = win.getBoundingClientRect();
+          const beforeApp = App_default.element.getBoundingClientRect();
+          const scale2 = outer.height / host.offsetHeight;
+          if (!Number.isFinite(scale2) || scale2 < 0.25 || scale2 > 4 || before.height < 100 || Math.abs(before.height - window.innerHeight) > 8 || Math.abs(beforeApp.height - before.height) > 8) return;
+          if (!this.privateViewportHost && outer.height - before.height < 12) return;
+          if (Math.abs(outer.height - before.height) < 1.5) return;
+          const height2 = host.style.height, priority = host.style.getPropertyPriority("height");
+          host.style.setProperty("height", String(before.height / scale2) + "px", priority);
+          const after = win.getBoundingClientRect();
+          const afterApp = App_default.element.getBoundingClientRect();
+          const same = (a, b) => Math.abs(a.top - b.top) < 1.5 && Math.abs(a.left - b.left) < 1.5 && Math.abs(a.width - b.width) < 1.5 && Math.abs(a.height - b.height) < 1.5;
+          if (!same(before, after) || !same(beforeApp, afterApp) || Math.abs(host.getBoundingClientRect().height - before.height) > 2) {
+            if (height2) host.style.setProperty("height", height2, priority);
+            else host.style.removeProperty("height");
+            return;
+          }
+          if (!this.privateViewportHost) this.privateViewportHost = { element: host, height: height2, priority };
+        }
+        initialTouchFocusCleanup;
+        settleTouchFocus;
+        resetTouchFocus;
+        recoverStaleTouchFocus;
+        installInitialTouchFocus() {
+          this.initialTouchFocusCleanup?.();
+          const field = this.input;
+          if (!isIOS() || !field.isConnected || !(window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true)) return;
+          const anchor = keyboardFocusAnchor(field, () => !this.isHistory);
+          this.settleTouchFocus = anchor.settle;
+          this.resetTouchFocus = anchor.reset;
+          let tap = null;
+          const onEarlyFocus = (event) => {
+            if (tap) {
+              if (performance.now() - tap.time <= 450) anchor.prepare();
+              return;
+            }
+            const vv = window.visualViewport;
+            if (event.isTrusted && document.activeElement === field && field.selectionStart === field.selectionEnd && vv && Math.abs(vv.offsetTop) <= 1 && vv.height >= window.innerHeight - 48)
+              anchor.prepare();
+          };
+          field.addEventListener("focus", onEarlyFocus, true);
+          const onTouchStart = (event) => {
+            tap = null;
+            const recover = document.activeElement === field && this.recoverStaleTouchFocus?.() === true;
+            if (event.target !== field || !event.isTrusted || event.touches.length !== 1 || document.activeElement === field && !recover) return;
+            const point = event.touches[0];
+            tap = { id: point.identifier, x: point.clientX, y: point.clientY, time: performance.now(), recover };
+          };
+          const onTouchMove = (event) => {
+            if (!tap) return;
+            const point = event.touches[0];
+            if (event.touches.length !== 1 || point.identifier !== tap.id || Math.hypot(point.clientX - tap.x, point.clientY - tap.y) > 10) tap = null;
+          };
+          const onTouchCancel = () => {
+            tap = null;
+          };
+          const onTouchEnd = (event) => {
+            const token = tap;
+            tap = null;
+            if (!token || event.target !== field || !event.isTrusted || !event.cancelable || !field.isConnected || document.activeElement === field && !token.recover || field.disabled || field.readOnly || event.touches.length !== 0 || event.changedTouches.length !== 1) return;
+            const point = event.changedTouches[0];
+            if (point.identifier !== token.id || performance.now() - token.time > 450 || Math.hypot(point.clientX - token.x, point.clientY - token.y) > 10) return;
+            try {
+              if (document.activeElement === field) {
+                if (!token.recover || this.recoverStaleTouchFocus?.() !== true) return;
+                field.blur();
+              }
+              anchor.prepare();
+              field.focus({ preventScroll: true });
+              if (document.activeElement === field) event.preventDefault();
+            } catch {
+            } finally {
+              if (document.activeElement !== field) anchor.reset();
+            }
+          };
+          const passive = { capture: true, passive: true };
+          document.addEventListener("touchstart", onTouchStart, passive);
+          document.addEventListener("touchmove", onTouchMove, passive);
+          document.addEventListener("touchcancel", onTouchCancel, passive);
+          document.addEventListener("touchend", onTouchEnd, { capture: true, passive: false });
+          this.initialTouchFocusCleanup = () => {
+            field.removeEventListener("focus", onEarlyFocus, true);
+            anchor.dispose();
+            this.settleTouchFocus = void 0;
+            this.resetTouchFocus = void 0;
+            tap = null;
+            document.removeEventListener("touchstart", onTouchStart, true);
+            document.removeEventListener("touchmove", onTouchMove, true);
+            document.removeEventListener("touchcancel", onTouchCancel, true);
+            document.removeEventListener("touchend", onTouchEnd, true);
+            this.initialTouchFocusCleanup = void 0;
+          };
+        }
+        roomChatTone(color) {
+          return color === "#186400" ? "green" : color === "#940000" ? "red" : color === "#113B81" ? "night" : color === "#C46509" ? "day" : color === "#545454" ? "muted" : "neutral";
+        }
+        isRoomDeadMessage(m, live) {
+          const user = m[PacketDataKeys_default.USER];
+          if (!user || live && !this.isGame) return false;
+          const type = Number(m[PacketDataKeys_default.MESSAGE_TYPE]), id = user[PacketDataKeys_default.PLAYER_OBJECT_ID];
+          if (type === 12) return true;
+          if (live && user[PacketDataKeys_default.ALIVE] === false) return true;
+          if (!id) return false;
+          if (live && (this.playersData[id]?.alive === false || this.getPlayerDataFromPUO(id)?.alive === false)) return true;
+          return this.deadPlayers.has(id);
+        }
+        finishRoomBubble(msg, style, m, color, dead = false, lastWord = false) {
+          msg.className = "brc-bubble" + (style > 0 ? " brc-bubble-custom" : "") + (dead ? " brc-bubble-dead" : "") + (lastWord ? " brc-bubble-last-word" : "");
+          if (dead) {
+            const label = document.createElement("span");
+            label.className = "brc-dead-label";
+            label.textContent = lastWord ? "\u041F\u043E\u0441\u043B\u0435\u0434\u043D\u0435\u0435 \u0441\u043B\u043E\u0432\u043E:" : "\u041C\u0451\u0440\u0442\u0432\u044B\u0439:";
+            msg.prepend(label);
+          }
+          msg.dataset.tone = this.roomChatTone(color);
+          msg.style.color = color;
+          msg.style.fontSize = "16px";
+          msg.style.lineHeight = "1.25";
+          this.appendRoomChatTime(msg, m);
+        }
+        appendRoomChatTime(msg, m) {
+          const created = m[PacketDataKeys_default.CREATED];
+          const numeric = typeof created === "number" || typeof created === "string" && /^\d{10,13}$/.test(created) ? Number(created) : NaN;
+          const ms = numeric >= 1e9 && numeric < 1e10 ? numeric * 1e3 : numeric;
+          if (Number.isFinite(ms) && ms >= 9466848e5 && ms < 41024448e5) {
+            const date = new Date(ms);
+            const time3 = document.createElement("time");
+            time3.className = "brc-time";
+            time3.dateTime = date.toISOString();
+            time3.textContent = String(date.getHours()).padStart(2, "0") + ":" + String(date.getMinutes()).padStart(2, "0");
+            msg.appendChild(time3);
+          }
+        }
+        roomWatchdog = new RoomStallWatch((message) => App_default.logger.info("[\u0421\u0432\u044F\u0437\u044C \u043A\u043E\u043C\u043D\u0430\u0442\u044B] " + message));
+        roomReconnectInProgress = false;
+        roomRecoveryApplying = false;
+        roomRecoveryStopped = false;
+        // Start notifications and table snapshots are separate packets. A healthy
+        // transport/heartbeat is not proof that the initial active table arrived.
+        roomStartSync;
+        armRoomStartSync(now, socket) {
+          if (!socket || this.isHistory || this.status === 4 || this.element.classList.contains("brc-active")) return;
+          if (this.roomStartSync?.socket === socket) return;
+          this.roomStartSync = { socket, nextAt: now + 1200, attempts: 0 };
+        }
+        observeRoomStart(packet, now, socket) {
+          if (!packet || this.isHistory) return;
+          const type = packet[PacketDataKeys_default.TYPE];
+          const status = type === PacketDataKeys_default.GAME_STATUS ? packet[PacketDataKeys_default.GAME_STATUS]?.[PacketDataKeys_default.STATUS] : type === PacketDataKeys_default.ROOM_STATISTICS ? packet[PacketDataKeys_default.ROOM_STATISTICS]?.[PacketDataKeys_default.GAME_STATUS]?.[PacketDataKeys_default.STATUS] : void 0;
+          if (status === 0 || status === 1 || status === 2 || status === 4 || type === PacketDataKeys_default.GAME_FINISHED) {
+            this.roomStartSync = void 0;
+            return;
+          }
+          const message = type === PacketDataKeys_default.MESSAGE ? packet[PacketDataKeys_default.MESSAGE] : void 0;
+          const hasStartMessage = message && !message[PacketDataKeys_default.USER] && [4, 6, 7, 8, 9].includes(Number(message[PacketDataKeys_default.MESSAGE_TYPE]));
+          const hasPhase = type === PacketDataKeys_default.GAME_DAYTIME && [0, 1, 2, 3].includes(packet[PacketDataKeys_default.DAYTIME]);
+          if (status === 3 || hasStartMessage || hasPhase) this.armRoomStartSync(now, socket);
+          if (hasPhase && this.status === 3 && !this.element.classList.contains("brc-active")) {
+            this.gameDayTime = packet[PacketDataKeys_default.DAYTIME];
+          }
+        }
+        checkRoomStartSync(now, socket) {
+          if (this.lifecycleClosed || this.isHistory || this.status === 4 || this.element.classList.contains("brc-active")) {
+            this.roomStartSync = void 0;
+            return false;
+          }
+          if (!socket || this.roomStartSync && this.roomStartSync.socket !== socket) this.roomStartSync = void 0;
+          if (socket && this.status === 3) this.armRoomStartSync(now, socket);
+          const pending = this.roomStartSync;
+          if (!pending) return false;
+          if (this.roomRecoveryStopped || this.roomReconnectInProgress || !this.isInitialized || !this.admitted || !this.roomObjectId || !App_default.user.token || !this.tableReady() || document.visibilityState !== "visible" || navigator.onLine === false || App_default.server.roomRecoveryReadySocket !== socket) return true;
+          if (now < pending.nextAt) return true;
+          if (pending.attempts >= 2) return false;
+          pending.attempts++;
+          pending.nextAt = now + 4500;
+          try {
+            if (this.attachPlayer()) App_default.logger.info("[\u0421\u0442\u0430\u0440\u0442 \u0438\u0433\u0440\u044B] \u0417\u0430\u043F\u0440\u043E\u0448\u0435\u043D\u044B \u0434\u0430\u043D\u043D\u044B\u0435 \u0442\u0435\u043A\u0443\u0449\u0435\u0439 \u043A\u043E\u043C\u043D\u0430\u0442\u044B");
+          } catch {
+            App_default.logger.info("[\u0421\u0442\u0430\u0440\u0442 \u0438\u0433\u0440\u044B] \u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0437\u0430\u043F\u0440\u043E\u0441\u0438\u0442\u044C \u0434\u0430\u043D\u043D\u044B\u0435");
+          }
+          return true;
+        }
+        checkRoomRecovery() {
+          const server = App_default.server, socket = server.webSocket;
+          if (this.checkRoomStartSync(Date.now(), socket)) return;
+          const eligible = !this.roomRecoveryStopped && !this.roomReconnectInProgress && App_default.screen === this && server.isReconnectingEnabled && this.isInitialized && !this.isHistory && this.status === 3 && !!this.me() && !!App_default.user.token && document.visibilityState === "visible" && navigator.onLine !== false && server.roomRecoveryReadySocket === socket && socket?.readyState === WebSocket.OPEN;
+          const action = this.roomWatchdog.check(Date.now(), socket || null, !!eligible);
+          if (!action || !eligible) return;
+          try {
+            if (action === "reattach") {
+              server.send(PacketDataKeys_default.CREATE_PLAYER, {
+                [PacketDataKeys_default.USER_OBJECT_ID]: App_default.user.objectId,
+                [PacketDataKeys_default.TOKEN]: App_default.user.token,
+                [PacketDataKeys_default.ROOM_OBJECT_ID]: this.roomObjectId,
+                [PacketDataKeys_default.ROOM_MODEL_TYPE]: this.modelType
+              });
+            } else if (server.webSocket === socket && server.isReconnectingEnabled) {
+              socket.close();
+            }
+          } catch {
+            App_default.logger.info("[\u0421\u0432\u044F\u0437\u044C \u043A\u043E\u043C\u043D\u0430\u0442\u044B] \u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0432\u043E\u0441\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u044C \u043F\u043E\u0434\u043F\u0438\u0441\u043A\u0443");
+          }
+        }
         keyboardCleanup;
         keyboardInsetLogical = 0;
         rolesElem;
@@ -20899,10 +23178,14 @@
         selectedRoles = [];
         playerRoles = {};
         status = 0;
-        // 0 - регистрация, 2 - подготовка, 3 - игра, 4 - конец игры
+        // 0 - регистрация, 1 - отсчёт, 2 - подготовка, 3 - игра, 4 - конец игры
         get isGame() {
           return this.status == 3;
         }
+        get isWaitingRoom() {
+          return [0, 1, 2].includes(this.status);
+        }
+        knownMafiaRoles = /* @__PURE__ */ new Map();
         gameDayTime = 0;
         timer = 0;
         playersStat;
@@ -20913,7 +23196,7 @@
         playersData = {};
         players = [];
         messages = [];
-        joinLeaveMessages = {};
+        joinLeaveMessages = /* @__PURE__ */ Object.create(null);
         lastMessage;
         updateComposerAction;
         closeMessageStylePicker;
@@ -20928,6 +23211,10 @@
         preservePlayerOnDestroyOnce = false;
         endGameResult = null;
         endGameResultNotified = false;
+        endGameWinnerFromPacket = false;
+        endGameRewards = {};
+        endGameCard;
+        static createdRooms = /* @__PURE__ */ new Map();
         preservePlayerOnNextDestroy() {
           this.preservePlayerOnDestroyOnce = true;
         }
@@ -20986,59 +23273,138 @@
             this.loadingElem.style.transform = `rotateZ(${this.rotation % 360}deg)`;
           this.rotation += 30;
         }
+        tableSocket;
+        cardRevision = 0;
+        confirmedViewer = "";
+        confirmViewer(snapshot, reset) {
+          if (reset) this.confirmedViewer = "";
+          const id = this.viewerPlayerId();
+          const roster = snapshot?.[PacketDataKeys_default.PLAYERS];
+          if (id && Array.isArray(roster) && roster.some(
+            (row) => row?.[PacketDataKeys_default.PLAYER_USER]?.[PacketDataKeys_default.PLAYER_OBJECT_ID] === id
+          )) this.confirmedViewer = id;
+        }
+        liveParticipant() {
+          const id = this.viewerPlayerId();
+          return !!id && id === this.confirmedViewer && !this.isHistory && this.status === 3 && this.me()?.playerObjectId === id && this.me()?.alive === true;
+        }
+        canAct() {
+          return this.liveParticipant() && !this.roomRecoveryApplying && this.tableReady();
+        }
+        surrenderButton;
+        tableReady() {
+          const socket = App_default.server.webSocket;
+          return this.tableSocket === socket && this.currentLoad(socket) && App_default.server.canSend();
+        }
+        manualJoin = false;
+        entrySent = false;
+        admitted = false;
+        acceptsRoom(packet) {
+          const id = packet?.[PacketDataKeys_default.ROOM_OBJECT_ID] ?? packet?.[PacketDataKeys_default.ROOM]?.[PacketDataKeys_default.OBJECT_ID] ?? packet?.[PacketDataKeys_default.ROOM_STATISTICS]?.[PacketDataKeys_default.ROOM_OBJECT_ID];
+          return !this.roomObjectId || id == null || String(id) === String(this.roomObjectId);
+        }
+        joinProblem(text2) {
+          if (!this.lifecycleClosed) {
+            this.loadingDivElem.remove();
+            this.networkError(text2);
+          }
+          return false;
+        }
         async reconnect() {
-          super.reconnect();
-          if (this.isHistory) return true;
-          const self2 = this;
-          if (this.options.sendRoomEnter) App_default.server.send(PacketDataKeys_default.ROOM_ENTER, {
-            [PacketDataKeys_default.ROOM_PASS]: this.options.password ? md5salt(this.options.password) : "",
-            [PacketDataKeys_default.ROOM_OBJECT_ID]: this.roomObjectId
-          });
-          const joinResult = await this.waitAndGetStats();
-          if (joinResult === false)
-            return false;
-          let stats = joinResult;
-          const reconnectPlayersStatPromise = App_default.server.awaitPacket(
-            PacketDataKeys_default.PLAYERS_STAT,
-            1500
-          ).catch(() => null);
-          App_default.server.send(PacketDataKeys_default.CREATE_PLAYER, {
+          if (this.isHistory || !this.beginLoad()) return;
+          const socket = App_default.server.webSocket;
+          const current = () => this.currentLoad(socket);
+          if (!App_default.server.canSend()) {
+            this.loadSocket = void 0;
+            this.joinProblem("\u041D\u0435\u0442 \u0441\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u044F. \u041E\u0436\u0438\u0434\u0430\u0435\u043C \u0432\u043E\u0441\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F \u0441\u0432\u044F\u0437\u0438.");
+            return;
+          }
+          if (this.isInitialized && !this.manualJoin) {
+            if (this.isGame) this.roomWatchdog.beginReattach(Date.now(), socket);
+            if (!this.attachPlayer()) {
+              this.joinProblem("\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0432\u043E\u0441\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u044C \u0441\u0432\u044F\u0437\u044C \u0441 \u043A\u043E\u043C\u043D\u0430\u0442\u043E\u0439.");
+              return;
+            }
+            const snapshot = await this.readPacket(PacketDataKeys_default.ROOM_STATISTICS, 1e4, (p) => this.acceptsRoom(p));
+            if (current() && !snapshot) this.joinProblem("\u041A\u043E\u043C\u043D\u0430\u0442\u0430 \u043D\u0435 \u043E\u0442\u0432\u0435\u0442\u0438\u043B\u0430.");
+            return;
+          }
+          this.manualJoin = false;
+          this.roomReconnectInProgress = true;
+          this.roomWatchdog.reset();
+          try {
+            if (!this.admitted && !this.options.dontWaitForAnswer) {
+              if (this.entrySent) return this.joinProblem("\u0412\u0445\u043E\u0434 \u043D\u0435 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0451\u043D. \u0412\u0435\u0440\u043D\u0438\u0442\u0435\u0441\u044C \u043A \u0441\u043F\u0438\u0441\u043A\u0443 \u043A\u043E\u043C\u043D\u0430\u0442.");
+              this.entrySent = true;
+              if (this.options.sendRoomEnter && !App_default.server.send(PacketDataKeys_default.ROOM_ENTER, {
+                [PacketDataKeys_default.ROOM_PASS]: this.options.password ? md5salt(this.options.password) : "",
+                [PacketDataKeys_default.ROOM_OBJECT_ID]: this.roomObjectId
+              })) return this.joinProblem("\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043E\u0442\u043F\u0440\u0430\u0432\u0438\u0442\u044C \u0437\u0430\u043F\u0440\u043E\u0441 \u0432\u0445\u043E\u0434\u0430.");
+            }
+            const connected = await this.loadTable(socket);
+            if (connected && current() && !this.isInitialized) await this.finishInit();
+          } finally {
+            if (this.initialKnownRoles?.socket === socket) this.discardKnownRoleCapture();
+            if (this.loadSocket === socket) {
+              this.roomReconnectInProgress = false;
+              if (!this.lifecycleClosed && !this.isInitialized && !App_default.server.currentSocket(socket)) {
+                this.joinProblem("\u0421\u0432\u044F\u0437\u044C \u043F\u0440\u0435\u0440\u0432\u0430\u043B\u0430\u0441\u044C. \u041E\u0436\u0438\u0434\u0430\u0435\u043C \u0432\u043E\u0441\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F.");
+              }
+            }
+          }
+        }
+        attachPlayer() {
+          return App_default.server.send(PacketDataKeys_default.CREATE_PLAYER, {
             [PacketDataKeys_default.USER_OBJECT_ID]: App_default.user.objectId,
             [PacketDataKeys_default.TOKEN]: App_default.user.token,
             [PacketDataKeys_default.ROOM_OBJECT_ID]: this.roomObjectId,
             [PacketDataKeys_default.ROOM_MODEL_TYPE]: this.modelType
           });
-          if (!stats) {
-            stats = await App_default.server.awaitPacket(
-              PacketDataKeys_default.ROOM_STATISTICS
-            );
+        }
+        async manualRejoin() {
+          if (!this.isInitialized || this.isGame || this.isHistory || this.roomReconnectInProgress || !this.currentLoad(App_default.server.webSocket) || !App_default.server.canSend()) return false;
+          if (!App_default.server.send(PacketDataKeys_default.REMOVE_PLAYER, { [PacketDataKeys_default.ROOM_OBJECT_ID]: this.roomObjectId })) return false;
+          this.entrySent = this.admitted = false;
+          this.tableSocket = void 0;
+          this.manualJoin = true;
+          this.options.sendRoomEnter = true;
+          this.options.dontWaitForAnswer = false;
+          this.loadSocket = void 0;
+          await this.reconnect();
+          return true;
+        }
+        async loadTable(socket) {
+          const current = () => this.currentLoad(socket);
+          const self2 = this;
+          let stats;
+          if (!this.admitted && !this.options.dontWaitForAnswer) {
+            stats = await this.waitAndGetStats(socket);
+            if (!current() || stats === false) return false;
           }
-          const joinedStatus = Number(
-            stats?.[PacketDataKeys_default.ROOM_STATISTICS]?.[PacketDataKeys_default.GAME_STATUS]?.[PacketDataKeys_default.STATUS] ?? this.status
-          );
-          if (joinedStatus === 3 || joinedStatus === 4) {
-            const reconnectPlayersStat = await reconnectPlayersStatPromise;
-            if (reconnectPlayersStat) {
-              this.playersStat = reconnectPlayersStat;
-            }
-          } else {
-            void reconnectPlayersStatPromise.then(
-              (reconnectPlayersStat) => {
-                if (reconnectPlayersStat) {
-                  this.playersStat = reconnectPlayersStat;
-                }
-              }
-            );
-          }
+          this.admitted = true;
+          if (!this.roomObjectId) return this.joinProblem("\u0421\u0435\u0440\u0432\u0435\u0440 \u043D\u0435 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u043B \u043D\u043E\u043C\u0435\u0440 \u043A\u043E\u043C\u043D\u0430\u0442\u044B.");
+          const counters = this.readPacket(PacketDataKeys_default.PLAYERS_STAT, 1500, (p) => this.acceptsRoom(p));
+          this.beginKnownRoleCapture(socket, !!stats);
+          if (!this.attachPlayer()) return this.joinProblem("\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u044C\u0441\u044F \u043A \u043A\u043E\u043C\u043D\u0430\u0442\u0435.");
+          if (!stats) stats = await this.readPacket(PacketDataKeys_default.ROOM_STATISTICS, 1e4, (p) => this.acceptsRoom(p));
+          if (!current()) return false;
+          const snapshot = stats?.[PacketDataKeys_default.ROOM_STATISTICS];
+          if (!Array.isArray(snapshot?.[PacketDataKeys_default.PLAYERS])) return this.joinProblem("\u041D\u0435 \u043F\u043E\u043B\u0443\u0447\u0435\u043D\u044B \u0434\u0430\u043D\u043D\u044B\u0435 \u043A\u043E\u043C\u043D\u0430\u0442\u044B.");
+          const counterBaseline = this.playersStat;
+          const applyCounters = (data2) => {
+            if (data2 && current() && this.playersStat === counterBaseline) this.playersStat = data2;
+          };
+          void counters.then(applyCounters);
+          this.confirmViewer(snapshot, true);
+          this.tableSocket = socket;
+          this.knownMafiaRoles.clear();
           function preInit() {
             const rs = stats[PacketDataKeys_default.ROOM_STATISTICS];
             if (self2.messagesElem) {
-              self2.messages = [];
-              self2.messagesElem.innerHTML = "";
-              for (const m of rs[PacketDataKeys_default.MESSAGES])
-                wait(50).then(() => self2.addMessage(m, false));
+              self2.resetChat();
+              self2.addRoomChatHistory(rs[PacketDataKeys_default.MESSAGES] ?? []);
             } else {
-              self2.localFirstMessages = rs[PacketDataKeys_default.MESSAGES];
+              self2.localFirstMessages = rs[PacketDataKeys_default.MESSAGES] ?? [];
             }
             self2.players = rs[PacketDataKeys_default.PLAYERS];
             self2.updateRoomHeader(
@@ -21047,9 +23413,10 @@
             if (rs[PacketDataKeys_default.GAME_STATUS]) {
               self2.status = rs[PacketDataKeys_default.GAME_STATUS][PacketDataKeys_default.STATUS];
               self2.gameDayTime = rs[PacketDataKeys_default.GAME_STATUS][PacketDataKeys_default.DAYTIME];
+              self2.setRoomChatLivePhase(self2.gameDayTime);
               self2.timer = rs[PacketDataKeys_default.GAME_STATUS][PacketDataKeys_default.TIMER];
             }
-            if (self2.status == 3) {
+            if (self2.status == 3 || self2.status == 4) {
               if (rs[PacketDataKeys_default.PLAYERS]) {
                 let i = 0;
                 for (const pl of rs[PacketDataKeys_default.PLAYERS]) {
@@ -21059,13 +23426,15 @@
                   if (!self2.playersData[uo]) self2.playersData[uo] = {};
                   self2.playersData[uo].index = i;
                   self2.playersData[uo].username = username;
+                  self2.playersData[uo].playerObjectId = uo;
                   i++;
                 }
               }
               if (rs[PacketDataKeys_default.PLAYERS_DATA]) {
                 let i = 0;
                 for (const pl of rs[PacketDataKeys_default.PLAYERS_DATA]) {
-                  const uo = pl[PacketDataKeys_default.PLAYER_OBJECT_ID];
+                  const uo = self2.rolePlayerId(pl);
+                  if (!uo) continue;
                   const index2 = self2.playersData[uo] ? self2.playersData[uo].index : i;
                   const username = self2.playersData[uo] ? self2.playersData[uo].username : "no nickname";
                   self2.playersData[uo] = {
@@ -21088,33 +23457,33 @@
                 self2.playerRoles = rs.rls;
               }
             } else {
-              self2.infoElem.innerHTML = `\u0420\u0435\u0433\u0438\u0441\u0442\u0440\u0430\u0446\u0438\u044F`;
+              self2.updateWaitingStatus();
               self2.updatePlayersWaiting(rs[PacketDataKeys_default.PLAYERS]);
             }
+            self2.finishKnownRoleCapture();
           }
           if (this.isInitialized) preInit();
           else this.preInitCallback = preInit;
           return true;
         }
-        async waitAndGetStats() {
+        async waitAndGetStats(socket) {
           let stats;
           if (!this.options.dontWaitForAnswer) {
-            const rData = await App_default.server.awaitPacket(
-              [
-                PacketDataKeys_default.ROOM_ENTER,
-                PacketDataKeys_default.ROOM_PASSWORD_IS_WRONG_ERROR,
-                PacketDataKeys_default.GAME_STARTED,
-                PacketDataKeys_default.USER_IN_ANOTHER_ROOM,
-                PacketDataKeys_default.USER_USING_DOUBLE_ACCOUNT,
-                PacketDataKeys_default.USER_LEVEL_NOT_ENOUGH,
-                PacketDataKeys_default.USER_KICKED,
-                PacketDataKeys_default.ROOM_CREATED,
-                PacketDataKeys_default.MAXIMUM_PLAYERS,
-                PacketDataKeys_default.USER_IS_NOT_VIP,
-                PacketDataKeys_default.ROOM_STATISTICS
-              ],
-              2e3
-            );
+            const rData = await this.readPacket([
+              PacketDataKeys_default.ROOM_ENTER,
+              PacketDataKeys_default.ROOM_PASSWORD_IS_WRONG_ERROR,
+              PacketDataKeys_default.GAME_STARTED,
+              PacketDataKeys_default.USER_IN_ANOTHER_ROOM,
+              PacketDataKeys_default.USER_USING_DOUBLE_ACCOUNT,
+              PacketDataKeys_default.USER_LEVEL_NOT_ENOUGH,
+              PacketDataKeys_default.USER_KICKED,
+              PacketDataKeys_default.ROOM_CREATED,
+              PacketDataKeys_default.MAXIMUM_PLAYERS,
+              PacketDataKeys_default.USER_IS_NOT_VIP,
+              PacketDataKeys_default.ROOM_STATISTICS
+            ], 6e3, (p) => this.acceptsRoom(p));
+            if (!this.currentLoad(socket)) return false;
+            if (!rData) return this.joinProblem("\u0421\u0435\u0440\u0432\u0435\u0440 \u043D\u0435 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u043B \u0432\u0445\u043E\u0434 \u0432 \u043A\u043E\u043C\u043D\u0430\u0442\u0443.");
             const type = rData[PacketDataKeys_default.TYPE];
             if (type == PacketDataKeys_default.ROOM_PASSWORD_IS_WRONG_ERROR) {
               return this.abortRoomJoin(
@@ -21183,9 +23552,206 @@
               this.selectedRoles = roomData[PacketDataKeys_default.SELECTED_ROLES];
               this.status = roomData[PacketDataKeys_default.STATUS];
               this.gameDayTime = roomData[PacketDataKeys_default.DAYTIME];
+              if (type === PacketDataKeys_default.ROOM_CREATED && this.options.creationAccountId === App_default.user.objectId) this.rememberCreatedRoom();
             }
           }
           return stats;
+        }
+        initialKnownRoles;
+        cleanKnownRoleRows(rows) {
+          if (!Array.isArray(rows) || rows.length > 128) return null;
+          const id = (v) => typeof v === "string" && !!v.trim();
+          if (rows.some((r) => !r || typeof r !== "object" || Array.isArray(r) || !id(r[PacketDataKeys_default.PLAYER_OBJECT_ID]) && !id(r[PacketDataKeys_default.USER_OBJECT_ID]) || r[PacketDataKeys_default.PLAYER_OBJECT_ID] != null && !id(r[PacketDataKeys_default.PLAYER_OBJECT_ID]) || r[PacketDataKeys_default.USER_OBJECT_ID] != null && !id(r[PacketDataKeys_default.USER_OBJECT_ID]) || !Number.isInteger(r[PacketDataKeys_default.ROLE]) || r[PacketDataKeys_default.ROLE] < 0 || r[PacketDataKeys_default.ROLE] > 11)) return null;
+          return rows.map((r) => ({ [PacketDataKeys_default.PLAYER_OBJECT_ID]: r[PacketDataKeys_default.PLAYER_OBJECT_ID], [PacketDataKeys_default.USER_OBJECT_ID]: r[PacketDataKeys_default.USER_OBJECT_ID], [PacketDataKeys_default.ROLE]: r[PacketDataKeys_default.ROLE] }));
+        }
+        knownRolePlayerId(row) {
+          const pid = row[PacketDataKeys_default.PLAYER_OBJECT_ID], uid = row[PacketDataKeys_default.USER_OBJECT_ID];
+          const p = pid == null ? "" : this.rolePlayerId({ [PacketDataKeys_default.PLAYER_OBJECT_ID]: pid });
+          const u = uid == null ? "" : this.rolePlayerId({ [PacketDataKeys_default.USER_OBJECT_ID]: uid });
+          if (pid != null && !p || uid != null && !u || p && u && p !== u) return "";
+          const id = p || u;
+          return id && this.players.filter((entry) => entry?.[PacketDataKeys_default.PLAYER_USER]?.[PacketDataKeys_default.PLAYER_OBJECT_ID] === id).length === 1 ? id : "";
+        }
+        knownRoleReset(data2) {
+          const flag = data2?.rset;
+          if (flag === void 0 || flag === null || flag === false || flag === 0 || flag === "0" || flag === "false") return false;
+          if (flag === true || flag === 1 || flag === "1" || flag === "true") return true;
+          return null;
+        }
+        discardKnownRoleCapture() {
+          this.initialKnownRoles = void 0;
+          this.removeByKey("bafia-initial-known-roles");
+        }
+        beginKnownRoleCapture(socket, afterSnapshot) {
+          this.discardKnownRoleCapture();
+          const capture = { socket, account: String(App_default.user.objectId ?? ""), viewer: String(App_default.user.playerObjectId ?? ""), room: String(this.roomObjectId), afterSnapshot, ambiguousSnapshot: false, packets: [] };
+          this.initialKnownRoles = capture;
+          this.on("message", (data2) => {
+            if (this.initialKnownRoles !== capture || !this.currentLoad(socket) || !this.acceptsRoom(data2) || String(this.roomObjectId) !== capture.room || String(App_default.user.objectId ?? "") !== capture.account || String(App_default.user.playerObjectId ?? "") !== capture.viewer) return;
+            if (data2?.[PacketDataKeys_default.TYPE] === PacketDataKeys_default.ROOM_STATISTICS && Array.isArray(data2?.[PacketDataKeys_default.ROOM_STATISTICS]?.[PacketDataKeys_default.PLAYERS])) {
+              if (capture.afterSnapshot) {
+                capture.ambiguousSnapshot = true;
+                capture.packets.length = 0;
+              }
+              capture.afterSnapshot = true;
+            }
+            const type = data2?.[PacketDataKeys_default.TYPE];
+            if (type === PacketDataKeys_default.GAME_FINISHED || type === PacketDataKeys_default.GAME_STATUS && Number(data2?.[PacketDataKeys_default.GAME_STATUS]?.[PacketDataKeys_default.STATUS]) !== 3 || type === PacketDataKeys_default.ROOM_STATISTICS && data2?.[PacketDataKeys_default.ROOM_STATISTICS]?.[PacketDataKeys_default.GAME_STATUS]?.[PacketDataKeys_default.STATUS] != null && Number(data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.GAME_STATUS][PacketDataKeys_default.STATUS]) !== 3) {
+              capture.ambiguousSnapshot = true;
+              capture.packets.length = 0;
+              return;
+            }
+            if (capture.ambiguousSnapshot || ![PacketDataKeys_default.PLAYER_ROLES, PacketDataKeys_default.USER_DATA].includes(type)) return;
+            const incoming = type === PacketDataKeys_default.USER_DATA ? data2[PacketDataKeys_default.PLAYERS_DATA] : data2[PacketDataKeys_default.PLAYER_ROLES];
+            if (!Array.isArray(incoming)) return;
+            const selected = type === PacketDataKeys_default.USER_DATA ? incoming.filter((r) => r?.[PacketDataKeys_default.ROLE] != null) : incoming;
+            if (!selected.length && type === PacketDataKeys_default.USER_DATA) return;
+            const rows = this.cleanKnownRoleRows(selected), reset = type === PacketDataKeys_default.PLAYER_ROLES ? this.knownRoleReset(data2) : false;
+            if (rows === null || reset === null) return;
+            if (reset) capture.packets.length = 0;
+            capture.packets.push({ rows, reset, after: capture.afterSnapshot });
+            if (capture.packets.length > 32) capture.packets.shift();
+          }).key("bafia-initial-known-roles");
+        }
+        finishKnownRoleCapture() {
+          const c = this.initialKnownRoles;
+          this.discardKnownRoleCapture();
+          if (!c || !c.afterSnapshot || c.ambiguousSnapshot || !this.currentLoad(c.socket) || c.room !== String(this.roomObjectId) || c.account !== String(App_default.user.objectId ?? "") || c.viewer !== String(this.viewerPlayerId() ?? "") || !this.isGame || this.isHistory || !c.viewer || this.confirmedViewer !== c.viewer || !this.me()) return;
+          const snapshotRoles = new Set(Object.entries(this.playersData).filter(([, p]) => p.role != null).map(([id]) => id));
+          for (const p of c.packets) {
+            const identities = p.rows.map((row) => this.knownRolePlayerId(row));
+            if (identities.some((id) => !id) || new Set(identities).size !== identities.length) continue;
+            const ownIndex = identities.indexOf(c.viewer);
+            if (!p.after && ownIndex >= 0 && snapshotRoles.has(c.viewer) && p.rows[ownIndex][PacketDataKeys_default.ROLE] !== this.me().role) continue;
+            const rows = p.after ? p.rows : p.rows.filter((_, i) => !snapshotRoles.has(identities[i]));
+            this.applyKnownRolePacket(rows, p.after && p.reset);
+          }
+        }
+        applyKnownRolePacket(raw, reset) {
+          if (this.isHistory || !this.isGame || !this.currentLoad(App_default.server.webSocket) || !this.viewerPlayerId() || this.confirmedViewer !== this.viewerPlayerId() || !this.me()) return false;
+          const rows = this.cleanKnownRoleRows(raw);
+          if (rows === null) return false;
+          const ids = rows.map((row) => this.knownRolePlayerId(row));
+          if (ids.some((id) => !id) || new Set(ids).size !== ids.length) return false;
+          const viewer = this.viewerPlayerId(), me = this.me(), before = me.role, selfIndex = ids.indexOf(viewer), own = selfIndex < 0 ? void 0 : rows[selfIndex][PacketDataKeys_default.ROLE];
+          if (!(before > 0) && !(own > 0)) return false;
+          const roleChanged = own !== void 0 && before > 0 && own !== before;
+          if (reset || roleChanged) {
+            this.knownMafiaRoles.clear();
+            this.pendingRoleRows.length = 0;
+            for (const [id, p] of Object.entries(this.playersData)) if (id !== viewer) p.role = void 0;
+          }
+          let changed = reset || roleChanged;
+          if (selfIndex >= 0) {
+            me.role = own;
+            me.preRole = void 0;
+            changed = true;
+          }
+          if (!(me.role > 0)) return changed;
+          for (let i = 0; i < rows.length; i++) {
+            const id = ids[i];
+            if (id === viewer) continue;
+            const role = rows[i][PacketDataKeys_default.ROLE], p = this.playersData[id];
+            p.role = role;
+            p.preRole = void 0;
+            if (role === 0) this.knownMafiaRoles.delete(id);
+            changed = true;
+          }
+          return changed;
+        }
+        pendingRoleRows = [];
+        // Match role updates to the current roster, never to a name or a new phantom card.
+        rolePlayerId(row) {
+          if (!row || typeof row !== "object") return "";
+          const keys = [row[PacketDataKeys_default.PLAYER_OBJECT_ID], row[PacketDataKeys_default.USER_OBJECT_ID]].filter((id) => typeof id === "string" && id);
+          const matches = /* @__PURE__ */ new Set();
+          for (const id of keys) {
+            if (Object.prototype.hasOwnProperty.call(this.playersData, id)) matches.add(id);
+            for (const entry of this.players) {
+              const user = entry?.[PacketDataKeys_default.PLAYER_USER];
+              const pid = user?.[PacketDataKeys_default.PLAYER_OBJECT_ID];
+              if (typeof pid !== "string" || !Object.prototype.hasOwnProperty.call(this.playersData, pid)) continue;
+              if ([
+                pid,
+                entry?.[PacketDataKeys_default.OBJECT_ID],
+                entry?.[PacketDataKeys_default.USER_OBJECT_ID],
+                user?.[PacketDataKeys_default.OBJECT_ID],
+                user?.[PacketDataKeys_default.USER_OBJECT_ID]
+              ].includes(id)) matches.add(pid);
+            }
+          }
+          return matches.size === 1 ? [...matches][0] : "";
+        }
+        queueEarlyRoles(rows) {
+          if (!Array.isArray(rows) || ![2, 3].includes(this.status)) return;
+          for (const row of rows) {
+            const role = row?.[PacketDataKeys_default.ROLE];
+            if (!Number.isInteger(role) || role < 1 || role > 11) continue;
+            const pid = row?.[PacketDataKeys_default.PLAYER_OBJECT_ID], uid = row?.[PacketDataKeys_default.USER_OBJECT_ID];
+            if (![pid, uid].some((id) => typeof id === "string" && id)) continue;
+            this.pendingRoleRows.push({
+              [PacketDataKeys_default.PLAYER_OBJECT_ID]: pid,
+              [PacketDataKeys_default.USER_OBJECT_ID]: uid,
+              [PacketDataKeys_default.ROLE]: role
+            });
+          }
+          if (this.pendingRoleRows.length > 128) this.pendingRoleRows.splice(0, this.pendingRoleRows.length - 128);
+        }
+        restoreEarlyRoles() {
+          const rows = this.pendingRoleRows.splice(0);
+          if (!this.isGame || this.isHistory || this.confirmedViewer !== this.viewerPlayerId() || !this.me()) return;
+          const known = /* @__PURE__ */ new Map();
+          for (const row of rows) {
+            const pid = this.rolePlayerId(row);
+            if (pid) known.set(pid, row[PacketDataKeys_default.ROLE]);
+          }
+          const self2 = this.viewerPlayerId();
+          const me = this.me();
+          if (!(me.role > 0) && known.has(self2)) me.role = known.get(self2);
+          if (!isMafia(me.role ?? 0)) return;
+          for (const [pid, role] of known) {
+            const player = this.playersData[pid];
+            if (isMafia(role) && !(player.role > 0)) this.knownMafiaRoles.set(pid, role);
+          }
+        }
+        applyRoomRoleRows(rows, updateState) {
+          if (!Array.isArray(rows)) return false;
+          let changed = false;
+          for (const row of rows) {
+            const pid = this.rolePlayerId(row);
+            if (!pid) continue;
+            const player = this.playersData[pid];
+            if (updateState) {
+              const effects = row[PacketDataKeys_default.AFFECTED_BY_ROLES];
+              if (Array.isArray(effects) && effects.every(Number.isInteger)) player.affectedByRoles = effects;
+              for (const [key3, field] of [
+                [PacketDataKeys_default.ALIVE, "alive"],
+                [PacketDataKeys_default.IS_DAY_ACTION_USED, "isDayActionUsed"],
+                [PacketDataKeys_default.IS_NIGHT_ACTION_ALTERNATIVE, "isNightActionAlternative"],
+                [PacketDataKeys_default.IS_NIGHT_ACTION_USED, "isNightActionUsed"]
+              ]) if (typeof row[key3] === "boolean") player[field] = row[key3];
+              if (typeof row[PacketDataKeys_default.VOTE] === "number") player.vote = row[PacketDataKeys_default.VOTE];
+            }
+            const role = row[PacketDataKeys_default.ROLE];
+            if (Number.isInteger(role) && role >= -1 && role <= 11) player.role = role;
+            changed = true;
+          }
+          return changed;
+        }
+        handleRoomRoleRows(rows, updateState) {
+          if (updateState && this.status === 4) return;
+          if (!this.isGame && this.status !== 4) {
+            this.queueEarlyRoles(rows);
+            return;
+          }
+          if (this.isGame && !this.element.classList.contains("brc-active")) {
+            this.queueEarlyRoles(rows);
+            return;
+          }
+          if (this.applyRoomRoleRows(rows, updateState)) {
+            this.updatePlayersGame();
+            this.showEndGameResultIfReady();
+          }
         }
         getPlayerDataFromPUO(puo) {
           for (const uo in this.playersData) {
@@ -21195,24 +23761,33 @@
           }
           return null;
         }
+        viewerPlayerId() {
+          return this.isHistory ? String(this.options.data?.replayViewerId || "") : App_default.user.playerObjectId;
+        }
+        viewerUsername() {
+          return this.isHistory ? String(this.options.data?.replayViewerName || "") : App_default.user.username;
+        }
         me() {
-          return this.playersData[App_default.user.playerObjectId];
+          return this.playersData[this.viewerPlayerId()];
         }
         async init() {
-          const connected = await this.reconnect();
-          if (connected === false)
-            return;
+          if (this.isHistory) return this.finishInit();
+          return this.reconnect();
+        }
+        async finishInit() {
+          const socket = App_default.server.webSocket;
           this.loadingDivElem.remove();
-          void (async () => {
+          if (!this.isHistory) void (async () => {
             try {
               App_default.server.send("bpg", {
                 [PacketDataKeys_default.USER_OBJECT_ID]: App_default.user.objectId,
                 [PacketDataKeys_default.TOKEN]: App_default.user.token
               });
-              const backpackPacket = await App_default.server.awaitPacket(
+              const backpackPacket = await this.readPacket(
                 "bpg",
                 1800
               );
+              if (!this.currentLoad(socket) || !backpackPacket) return;
               this.roomOwnDecorations = decorationsFromActiveBackpack(
                 backpackPacket?.bp?.bads ?? []
               );
@@ -21226,6 +23801,10 @@
             }
           })();
           if (!this.isHistory) this.on("message", async (data2) => {
+            if (!this.acceptsRoom(data2) || !this.currentLoad(App_default.server.webSocket)) return;
+            this.observeRoomStart(data2, Date.now(), App_default.server.webSocket);
+            if (data2[PacketDataKeys_default.TYPE] === PacketDataKeys_default.GAME_DAYTIME && this.status === 3) this.setRoomChatLivePhase(data2[PacketDataKeys_default.DAYTIME]);
+            const recoverySnapshot = this.roomWatchdog.observe(data2, this.roomObjectId, Date.now(), App_default.server.webSocket) || data2?.[PacketDataKeys_default.TYPE] === PacketDataKeys_default.ROOM_STATISTICS && this.isGame && this.element.classList.contains("brc-active");
             if (data2[PacketDataKeys_default.TYPE] == PacketDataKeys_default.USER_USING_DOUBLE_ACCOUNT) {
               App_default.screen = new Rooms();
               MessageBox_default(`\u0412 \u0434\u0430\u043D\u043D\u043E\u0439 \u043A\u043E\u043C\u043D\u0430\u0442\u0435 \u0443\u0436\u0435 \u0435\u0441\u0442\u044C \u0438\u0433\u0440\u043E\u043A, \u043A\u043E\u0442\u043E\u0440\u044B\u0439 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D \u043A \u0442\u043E\u043C\u0443 \u0436\u0435 \u0438\u043D\u0442\u0435\u0440\u043D\u0435\u0442 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044E, \u0447\u0442\u043E \u0438 \u0432\u044B
@@ -21236,7 +23815,8 @@
               return;
             }
             if (data2[PacketDataKeys_default.TYPE] == PacketDataKeys_default.MESSAGE) {
-              this.addMessage(data2[PacketDataKeys_default.MESSAGE]);
+              this.addMessage(data2[PacketDataKeys_default.MESSAGE], false, true);
+              if (this.status === 4 && [16, 17, 22].includes(Number(data2[PacketDataKeys_default.MESSAGE]?.[PacketDataKeys_default.MESSAGE_TYPE]))) rememberFinishedHistory(this, App_default, fs_default);
             } else if (data2[PacketDataKeys_default.TYPE] == PacketDataKeys_default.USERS && !this.isGame) {
               this.players = Array.isArray(data2[PacketDataKeys_default.USERS]) ? data2[PacketDataKeys_default.USERS] : [];
               this.updatePlayersWaiting(this.players);
@@ -21305,128 +23885,145 @@
               });
               this.updatePlayersWaiting(this.players);
             } else if (typeof data2[PacketDataKeys_default.TIMER] == "number" && typeof data2[PacketDataKeys_default.TYPE] == "undefined" && !this.isGame) {
-              if (this.status == 2) {
-                this.infoElem.textContent = noXSS(`\u041F\u043E\u0434\u0433\u043E\u0442\u043E\u0432\u043A\u0430 \u0447\u0435\u0440\u0435\u0437 ${data2[PacketDataKeys_default.TIMER]}`);
-              } else {
-                this.infoElem.textContent = noXSS(`\u0418\u0433\u0440\u0430 \u043D\u0430\u0447\u043D\u0451\u0442\u0441\u044F \u0447\u0435\u0440\u0435\u0437 ${data2[PacketDataKeys_default.TIMER]}`);
-              }
+              this.updateWaitingStatus(data2[PacketDataKeys_default.TIMER], true);
             } else if (data2[PacketDataKeys_default.TYPE] == PacketDataKeys_default.PLAYERS_STAT) {
               this.playersStat = data2;
             } else if (data2[PacketDataKeys_default.TYPE] == PacketDataKeys_default.GAME_STATUS) {
+              const priorStatus = this.status;
               this.status = data2[PacketDataKeys_default.GAME_STATUS][PacketDataKeys_default.STATUS];
-              this.timer = data2[PacketDataKeys_default.GAME_STATUS][PacketDataKeys_default.TIMER];
-              if (this.status == 0) {
-                this.infoElem.textContent = noXSS(`\u0420\u0435\u0433\u0438\u0441\u0442\u0440\u0430\u0446\u0438\u044F`);
+              const startPhase = data2[PacketDataKeys_default.GAME_STATUS][PacketDataKeys_default.DAYTIME];
+              this.setRoomChatLivePhase(startPhase);
+              if (this.status === 3 && priorStatus !== 3 && [0, 1, 2, 3].includes(startPhase)) this.gameDayTime = startPhase;
+              if (this.status === 3 && priorStatus !== 3) {
+                resetFinishedHistory(this);
+                this.resetEndGameResult();
               }
+              if (this.status !== 3) {
+                this.knownMafiaRoles.clear();
+                if (this.status !== 2) this.pendingRoleRows.length = 0;
+              }
+              this.timer = data2[PacketDataKeys_default.GAME_STATUS][PacketDataKeys_default.TIMER];
+              this.updateWaitingStatus();
               this.syncInviteFriendsButton();
               if (this.status == 2 || this.status == 3 || this.status == 4) {
                 this.inviteFriendsOverlay?.remove();
                 this.inviteFriendsOverlay = void 0;
               }
               if (this.status == 4) {
+                rememberFinishedHistory(this, App_default, fs_default);
                 this.updatePlayersGame();
                 this.showEndGameResultIfReady();
               }
             } else if (data2[PacketDataKeys_default.TYPE] == PacketDataKeys_default.ROOM_STATISTICS) {
-              if (data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.GAME_STATUS]) {
-                this.status = data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.GAME_STATUS][PacketDataKeys_default.STATUS];
-                this.timer = data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.GAME_STATUS][PacketDataKeys_default.TIMER];
-              }
-              if (data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.PLAYER_ROLES]) {
-                this.playerRoles = data2[PacketDataKeys_default.ROOM_STATISTICS].rls;
-              }
-              if (this.status == 3 || this.status == 4) {
-                if (data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.PLAYERS]) {
-                  let i = 0;
-                  for (const pl of data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.PLAYERS]) {
-                    const u = pl[PacketDataKeys_default.PLAYER_USER];
-                    const uo = pl[PacketDataKeys_default.OBJECT_ID];
-                    const puo = u[PacketDataKeys_default.PLAYER_OBJECT_ID];
-                    const username = u[PacketDataKeys_default.USERNAME];
-                    if (!this.playersData[puo]) this.playersData[puo] = {};
-                    this.playersData[puo].index = i;
-                    this.playersData[puo].username = username;
-                    this.playersData[puo].playerObjectId = puo;
-                    i++;
+              if (this.roomReconnectInProgress) return;
+              this.clearNetworkError();
+              const restoredChat = this.tableSocket !== App_default.server.webSocket;
+              this.confirmViewer(data2[PacketDataKeys_default.ROOM_STATISTICS], restoredChat);
+              this.tableSocket = App_default.server.webSocket;
+              this.roomRecoveryApplying = recoverySnapshot;
+              try {
+                if (data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.GAME_STATUS]) {
+                  const previousStatus = this.status;
+                  const state = data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.GAME_STATUS];
+                  const phase = state[PacketDataKeys_default.DAYTIME];
+                  if ((recoverySnapshot || !this.element.classList.contains("brc-active") || previousStatus !== 3 && state[PacketDataKeys_default.STATUS] === 3) && [0, 1, 2, 3].includes(phase)) this.gameDayTime = phase;
+                  this.status = data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.GAME_STATUS][PacketDataKeys_default.STATUS];
+                  if (this.status !== 3) this.roomChatPhase = 0;
+                  if (this.status === 3 && previousStatus !== 3) {
+                    resetFinishedHistory(this);
+                    this.resetEndGameResult();
                   }
+                  if (this.status !== 3) {
+                    this.knownMafiaRoles.clear();
+                    if (this.status !== 2) this.pendingRoleRows.length = 0;
+                  }
+                  this.timer = data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.GAME_STATUS][PacketDataKeys_default.TIMER];
+                  if (this.status == 2 || this.status != previousStatus) this.updateWaitingStatus();
                 }
-                if (data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.PLAYERS_DATA]) {
-                  for (const pl of data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.PLAYERS_DATA]) {
-                    const puo = pl[PacketDataKeys_default.PLAYER_OBJECT_ID];
-                    const pu = this.getPlayerDataFromPUO(puo);
-                    if (pu) {
-                      pu.affectedByRoles = pl[PacketDataKeys_default.AFFECTED_BY_ROLES];
-                      if (typeof pl[PacketDataKeys_default.ALIVE] == "boolean") pu.alive = pl[PacketDataKeys_default.ALIVE];
-                      pu.isDayActionUsed = pl[PacketDataKeys_default.IS_DAY_ACTION_USED];
-                      pu.isNightActionAlternative = pl[PacketDataKeys_default.IS_NIGHT_ACTION_ALTERNATIVE];
-                      pu.isNightActionUsed = pl[PacketDataKeys_default.IS_NIGHT_ACTION_USED];
-                      if (typeof pl[PacketDataKeys_default.ROLE] == "number") pu.role = pl[PacketDataKeys_default.ROLE];
-                      if (typeof pl[PacketDataKeys_default.VOTE] == "number") pu.vote = pl[PacketDataKeys_default.VOTE];
+                if (data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.PLAYER_ROLES]) {
+                  this.playerRoles = data2[PacketDataKeys_default.ROOM_STATISTICS].rls;
+                }
+                if (this.status == 3 || this.status == 4) {
+                  if (Array.isArray(data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.PLAYERS])) {
+                    this.players = data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.PLAYERS];
+                    let i = 0;
+                    for (const pl of data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.PLAYERS]) {
+                      const u = pl[PacketDataKeys_default.PLAYER_USER];
+                      const uo = pl[PacketDataKeys_default.OBJECT_ID];
+                      const puo = u[PacketDataKeys_default.PLAYER_OBJECT_ID];
+                      const username = u[PacketDataKeys_default.USERNAME];
+                      if (!this.playersData[puo]) this.playersData[puo] = {};
+                      this.playersData[puo].index = i;
+                      this.playersData[puo].username = username;
+                      this.playersData[puo].playerObjectId = puo;
+                      i++;
                     }
                   }
+                  this.applyRoomRoleRows(data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.PLAYERS_DATA], true);
+                  this.restoreEarlyRoles();
                   this.updatePlayersGame();
                 }
-              }
-              if (this.isGame) {
-                if (this.clearMessages) {
-                  this.messages = [];
-                  this.lastMessage = {};
-                  this.messagesElem.innerHTML = "";
+                if (this.isGame) {
+                  if (this.clearMessages && !recoverySnapshot) {
+                    this.resetChat();
+                  }
+                  const roomSnapshotMessages = data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.MESSAGES] ?? [];
+                  this.addRoomChatHistory(roomSnapshotMessages, recoverySnapshot);
+                  this.setRoomChatLivePhase(data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.GAME_STATUS]?.[PacketDataKeys_default.DAYTIME]);
+                  this.initGame();
+                  if (this.status == 3)
+                    this.updatePlayersGame();
+                } else {
+                  if (restoredChat || this.status === 4) {
+                    const history2 = data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.MESSAGES] ?? [];
+                    this.addRoomChatHistory(history2, true);
+                  }
+                  this.updatePlayersWaiting(data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.PLAYERS]);
                 }
-                for (const m of data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.MESSAGES]) this.addMessage(m, false);
-                this.initGame();
-                if (this.status == 3)
-                  this.updatePlayersGame();
-              } else {
-                this.updatePlayersWaiting(data2[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.PLAYERS]);
-              }
-              if (this.status == 4) {
-                if (App_default.settings.data.game.saveHistory) {
-                  if (!await fs_default.existsFile(`${App_default.config.path}/history.json`))
-                    await fs_default.writeFile(`${App_default.config.path}/history.json`, JSON.stringify({ rooms: [] }));
-                  const history2 = JSON.parse(await fs_default.readFile(`${App_default.config.path}/history.json`));
-                  history2.rooms.unshift({
-                    messages: this.messages,
-                    playersStat: this.playersStat,
-                    playersData: this.playersData,
-                    modelType: this.modelType,
-                    title: this.title,
-                    maxPlayers: this.maxPlayers,
-                    minPlayers: this.minPlayers,
-                    minLevel: this.minLevel,
-                    isVipEnabled: this.isVipEnabled,
-                    selectedRoles: this.selectedRoles,
-                    gameDayTime: this.gameDayTime,
-                    isMM: this.options.isMM,
-                    createdAt: Date.now()
-                  });
-                  await fs_default.writeFile(`${App_default.config.path}/history.json`, JSON.stringify(history2));
-                  App_default.logger.info(`Saved`);
+                if (this.status === 4) {
+                  rememberFinishedHistory(this, App_default, fs_default);
+                  this.showEndGameResultIfReady();
                 }
+              } finally {
+                this.roomRecoveryApplying = false;
               }
             } else if (data2[PacketDataKeys_default.TYPE] == PacketDataKeys_default.ROLES) {
-              for (const pl of data2[PacketDataKeys_default.ROLES]) {
-                const uo = pl[PacketDataKeys_default.USER_OBJECT_ID];
-                const role = pl[PacketDataKeys_default.ROLE];
-                if (this.playersData[uo])
-                  this.playersData[uo].role = role;
-                else
-                  this.playersData[uo] = { role };
+              this.handleRoomRoleRows(data2[PacketDataKeys_default.ROLES], false);
+            } else if (data2[PacketDataKeys_default.TYPE] == PacketDataKeys_default.USER_DATA) {
+              this.handleRoomRoleRows(data2[PacketDataKeys_default.PLAYERS_DATA], true);
+            } else if (data2[PacketDataKeys_default.TYPE] == PacketDataKeys_default.GAME_FINISHED) {
+              if (this.status !== 3 && this.status !== 4) return;
+              if (this.isEndGameParticipant()) this.captureEndGamePacket(data2);
+              this.status = 4;
+              this.roomChatPhase = 0;
+              rememberFinishedHistory(this, App_default, fs_default);
+              if (this.status !== 3) {
+                this.knownMafiaRoles.clear();
+                if (this.status !== 2) this.pendingRoleRows.length = 0;
               }
               this.updatePlayersGame();
-            } else if (data2[PacketDataKeys_default.TYPE] == PacketDataKeys_default.GAME_FINISHED) {
-              this.status = 4;
-              this.updatePlayersGame();
               this.showEndGameResultIfReady();
-              window.setTimeout(
-                () => this.showEndGameResultIfReady(),
-                250
-              );
-              window.setTimeout(
-                () => this.showEndGameResultIfReady(),
-                800
-              );
+              this.setTimeout("bafia-result-check", () => this.showEndGameResultIfReady(), 250);
+              this.setTimeout("bafia-result-recheck", () => this.showEndGameResultIfReady(), 800);
             } else if (data2[PacketDataKeys_default.TYPE] == PacketDataKeys_default.PLAYER_ROLES) {
+              if (this.initialKnownRoles) return;
+              if (this.status === 3) {
+                const reset = this.knownRoleReset(data2);
+                if (reset !== null && this.applyKnownRolePacket(data2[PacketDataKeys_default.PLAYER_ROLES], reset)) {
+                  this.updatePlayersGame();
+                  this.showEndGameResultIfReady();
+                }
+                return;
+              }
+              if (this.status === 2) {
+                const rows = this.cleanKnownRoleRows(data2[PacketDataKeys_default.PLAYER_ROLES]), reset = this.knownRoleReset(data2);
+                if (rows !== null && reset !== null) {
+                  if (reset) this.pendingRoleRows.length = 0;
+                  this.queueEarlyRoles(rows);
+                }
+                return;
+              }
+              if (this.status !== 4) return;
               for (const pl of data2[PacketDataKeys_default.PLAYER_ROLES]) {
                 const puo = String(
                   pl[PacketDataKeys_default.PLAYER_OBJECT_ID] ?? pl[PacketDataKeys_default.USER_OBJECT_ID] ?? ""
@@ -21443,6 +24040,7 @@
                   player.preRole = void 0;
                 }
               }
+              rememberFinishedHistory(this, App_default, fs_default);
               this.updatePlayersGame();
               this.showEndGameResultIfReady();
             } else if (data2[PacketDataKeys_default.TYPE] == data2[PacketDataKeys_default.KICK_USER]) {
@@ -21484,7 +24082,7 @@
           this.infoElem.className = "black";
           this.infoElem.style.textAlign = "center";
           this.infoElem.style.margin = "5px 0";
-          this.infoElem.innerHTML = `\u0420\u0435\u0433\u0438\u0441\u0442\u0440\u0430\u0446\u0438\u044F`;
+          this.updateWaitingStatus();
           this.element.appendChild(this.infoElem);
           this.playersListElem = document.createElement("div");
           this.playersListElem.style.overflow = "hidden";
@@ -21493,6 +24091,7 @@
           this.playersListElem.style.outline = "2px solid #c0c0c0";
           this.playersListElem.style.borderRadius = "7px";
           this.playersListElem.style.background = "rgba(255,255,255,.52)";
+          this.playersListElem.classList.add("brc-roster-panel");
           this.element.appendChild(this.playersListElem);
           const miniSettingsPLElem = document.createElement("div");
           miniSettingsPLElem.style.width = "100%";
@@ -21640,6 +24239,7 @@
               display: "none"
             }
           });
+          this.gameInfoElem.classList.add("brc-info-panel");
           this.element.appendChild(this.gameInfoElem);
           this.messagesElem = createElement("div", {
             css: {
@@ -21656,8 +24256,10 @@
               justifyContent: "flex-start"
             }
           });
+          this.messagesElem.className = "brc-messages";
           this.element.appendChild(this.messagesElem);
-          for (const m of this.localFirstMessages) wait(50).then(() => this.addMessage(m, false));
+          this.addRoomChatHistory(this.localFirstMessages);
+          this.localFirstMessages = [];
           const footer = createElement("div", {
             css: {
               position: "relative",
@@ -21668,6 +24270,8 @@
             },
             appendTo: this.element
           });
+          footer.className = "brc-footer";
+          if (this.isHistory) footer.style.setProperty("display", "none", "important");
           const footer2 = createElement("div", {
             css: {
               display: "flex",
@@ -21677,9 +24281,10 @@
             },
             appendTo: footer
           });
+          footer2.className = "brc-composer";
           let lastValue = "";
           this.input = document.createElement("input");
-          this.input.className = "input-chat";
+          this.input.className = "input-chat brc-input";
           this.input.type = `text`;
           this.input.placeholder = `\u0421\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0435`;
           this.input.style.fontSize = "16px";
@@ -21691,10 +24296,14 @@
             if (this.input.value == "")
               return;
             const msg = this.input.value;
-            this.input.value = "";
-            this.sendMessage(msg, {
+            if (!this.sendMessage(msg, {
               messageStyle: canUseMessageStyle() ? selectedMessageStyle : 0
-            });
+            })) {
+              this.input.title = "\u0421\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0435 \u043D\u0435 \u043E\u0442\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u043E. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0441\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u0435.";
+              return;
+            }
+            this.input.title = "";
+            this.input.value = "";
             this.updateComposerAction?.();
           };
           this.input.addEventListener("keydown", (e) => {
@@ -21747,6 +24356,7 @@
             },
             appendTo: footer
           });
+          this.emojiPanel.className = "brc-emoji-panel";
           for (const e of ["sm1", "sm2", "sm3", "sm4", "sm5", "sm6"]) {
             const img = createElement("img", {
               width: 46,
@@ -21785,6 +24395,8 @@
             },
             appendTo: footer2
           });
+          emojiBtn.className = "brc-emoji";
+          emojiBtn.alt = "\u042D\u043C\u043E\u0434\u0437\u0438";
           emojiBtn.draggable = false;
           getTexture("emoji/sm1.png").then((src) => emojiBtn.src = src);
           emojiBtn.onpointerdown = (event) => {
@@ -21800,15 +24412,25 @@
           emojiBtn.onclick = (event) => {
             event.preventDefault();
           };
-          this.on("keydown", (e) => e.key == "Enter" && this.input.focus());
+          this.on("keydown", (e) => {
+            if (e.key === "Enter" && !(isIOS() && isMobile()) && document.activeElement !== this.input) this.input.focus({ preventScroll: true });
+          });
           footer2.appendChild(this.input);
+          const sendHit = document.createElement("span");
+          sendHit.className = "brc-send-hit";
+          footer2.appendChild(sendHit);
           const sendBtn = createElement("img", {
             width: isMobile() ? 40 : 25,
             height: isMobile() ? 40 : 25,
             css: {},
-            appendTo: footer2
+            appendTo: sendHit
           });
+          sendBtn.className = "brc-send";
           getTexture("ui/6p.png").then((e) => sendBtn.src = e);
+          sendBtn.alt = "\u041E\u0442\u043F\u0440\u0430\u0432\u0438\u0442\u044C";
+          sendBtn.setAttribute("aria-label", "\u041E\u0442\u043F\u0440\u0430\u0432\u0438\u0442\u044C \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0435");
+          sendBtn.setAttribute("role", "button");
+          sendBtn.tabIndex = 0;
           sendBtn.draggable = false;
           sendBtn.style.flexShrink = "0";
           sendBtn.style.touchAction = "none";
@@ -21820,13 +24442,14 @@
             if (sendTouchLocked)
               return;
             sendTouchLocked = true;
+            const wasFocused = document.activeElement === this.input;
             sendCurrentMessage();
-            requestAnimationFrame(() => {
-              if (document.activeElement !== this.input) {
-                this.input.focus({
-                  preventScroll: true
-                });
-              }
+            if (isIOS() && isMobile()) {
+              if (wasFocused && document.activeElement !== this.input && this.input.isConnected)
+                this.input.focus({ preventScroll: true });
+            } else requestAnimationFrame(() => {
+              if (this.input.isConnected && document.activeElement !== this.input)
+                this.input.focus({ preventScroll: true });
             });
             window.setTimeout(
               () => {
@@ -21835,7 +24458,7 @@
               220
             );
           };
-          sendBtn.addEventListener(
+          sendHit.addEventListener(
             "touchstart",
             sendFromArrow,
             {
@@ -21843,7 +24466,7 @@
               passive: false
             }
           );
-          sendBtn.addEventListener(
+          sendHit.addEventListener(
             "pointerdown",
             (event) => {
               if (event.pointerType === "touch")
@@ -21854,7 +24477,7 @@
               capture: true
             }
           );
-          sendBtn.addEventListener(
+          sendHit.addEventListener(
             "click",
             (event) => {
               event.preventDefault();
@@ -21864,7 +24487,13 @@
               capture: true
             }
           );
+          sendBtn.addEventListener("keydown", (event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              sendFromArrow(event);
+            }
+          });
           const paletteBtn = makeMessageStylePaletteButton();
+          paletteBtn.classList.add("brc-palette");
           footer2.appendChild(paletteBtn);
           const openStylePicker = (event) => {
             event.preventDefault();
@@ -21897,6 +24526,7 @@
           this.updateComposerAction = () => {
             const showPalette = canUseMessageStyle() && this.input.value.length === 0;
             sendBtn.style.display = showPalette ? "none" : "block";
+            sendHit.style.display = showPalette ? "none" : "";
             paletteBtn.style.display = showPalette ? "flex" : "none";
           };
           this.updateComposerAction();
@@ -21904,22 +24534,43 @@
           const isStandaloneMode = window.matchMedia(
             "(display-mode: standalone)"
           ).matches || navigator.standalone === true;
+          const fitted = isStandaloneMode && isIOS() && isMobile() && App_default.win.isMaximum && !App_default.win.hasTitleBar && !this.isHistory ? chatViewport(this.element, this.input, App_default.element) : void 0;
           let keyboardFocused = false;
           let viewportRaf = 0;
           let baselineRefreshTimer = 0;
           let keyboardOpenTransitionTimer = 0;
           let stableKeyboardInset = 0;
           let restoringKeyboardScroll = false;
+          const keyboardSettleTimers = /* @__PURE__ */ new Set();
+          const clearKeyboardSettle = () => {
+            for (const id of keyboardSettleTimers) window.clearTimeout(id);
+            keyboardSettleTimers.clear();
+          };
+          const scheduleKeyboardSettle = (fn, delay) => {
+            const id = window.setTimeout(() => {
+              keyboardSettleTimers.delete(id);
+              if (!this.lifecycleClosed && this.element.isConnected) fn();
+            }, delay);
+            keyboardSettleTimers.add(id);
+          };
+          const launcherScroller = App_default.element.parentElement?.classList.contains("content") ? App_default.element.parentElement : null;
+          let keyboardEndTop = null;
+          const rememberChatEnd = () => {
+            const list = this.messagesElem;
+            keyboardEndTop = list.scrollHeight - list.clientHeight - list.scrollTop <= 2 ? list.scrollTop : null;
+          };
           const pinMessagesToBottom = () => {
-            const maxScroll = Math.max(
-              0,
-              this.messagesElem.scrollHeight - this.messagesElem.clientHeight
-            );
-            this.messagesElem.scrollTop = maxScroll;
+            const list = this.messagesElem;
+            if (!keyboardFocused || !list.isConnected || list.scrollTop !== keyboardEndTop) return;
+            const end = list.scrollHeight - list.clientHeight;
+            if (end - list.scrollTop <= 2) return;
+            list.scrollTop = end;
+            keyboardEndTop = list.scrollTop;
           };
           const iosAccessoryGapLogical = () => {
             if (!isIOS())
               return 0;
+            if (isStandaloneMode && !this.isHistory && this.isWaitingRoom) return 0;
             const visualGapPx = isStandaloneMode ? 20 : 30;
             const zoom = Number(App_default.zoom);
             const safeZoom = Number.isFinite(zoom) && zoom > 0.05 ? zoom : 1;
@@ -21939,13 +24590,21 @@
             return offsetTop + height2;
           };
           let closedVisibleBottom = readVisibleBottom();
+          let closedViewportWidth = window.innerWidth;
+          const dismissalGuard = keyboardDismissalGuard(this.input, () => isStandaloneMode && isIOS() && isMobile() && !this.isHistory);
+          this.recoverStaleTouchFocus = dismissalGuard.canRecoverOnTap;
           const refreshClosedBaseline = () => {
-            if (keyboardFocused)
-              return;
+            if (keyboardFocused || document.activeElement === this.input) return;
             const value2 = readVisibleBottom();
-            if (Number.isFinite(value2) && value2 > 300) {
-              closedVisibleBottom = value2;
+            if (!Number.isFinite(value2) || value2 <= 300) return;
+            if (isMobile() && viewport) {
+              if (Math.abs(Number(viewport.offsetTop) || 0) > 1 || Math.abs(window.scrollY || 0) > 1 || Math.abs(document.scrollingElement?.scrollTop || 0) > 1) return;
+              const width2 = window.innerWidth;
+              const rotated = Math.abs(width2 - closedViewportWidth) > 20;
+              if (value2 < window.innerHeight - 48 || !rotated && value2 < closedVisibleBottom - 48) return;
+              closedViewportWidth = width2;
             }
+            closedVisibleBottom = value2;
           };
           const startKeyboardOpenTransition = () => {
             if (isStandaloneMode)
@@ -21982,23 +24641,27 @@
             }
             document.documentElement.scrollTop = 0;
             document.body.scrollTop = 0;
+            if (launcherScroller) launcherScroller.scrollTop = 0;
           };
           const normalLayout = () => {
-            this.element.style.height = App_default.height + "px";
-            this.element.style.maxHeight = App_default.height + "px";
+            if (keyboardFocused && viewport || !this.element.isConnected) return;
+            this.element.style.height = (fitted ? App_default.element.clientHeight : App_default.height) + "px";
+            this.element.style.maxHeight = (fitted ? App_default.element.clientHeight : App_default.height) + "px";
             this.element.style.transform = "translate3d(0, 0, 0)";
             this.element.style.willChange = "";
             this.keyboardInsetLogical = 0;
             this.#changeHeightMessagesElem();
             resetDocumentOrigin();
+            this.normalizePrivateViewportHost();
           };
           const applyStableKeyboardInset = () => {
-            this.element.style.height = App_default.height + "px";
-            this.element.style.maxHeight = App_default.height + "px";
+            this.element.style.height = (fitted ? App_default.element.clientHeight : App_default.height) + "px";
+            this.element.style.maxHeight = (fitted ? App_default.element.clientHeight : App_default.height) + "px";
             this.element.style.transform = "translate3d(0, 0, 0)";
             this.element.style.willChange = "";
             this.keyboardInsetLogical = Math.ceil(stableKeyboardInset);
             this.#changeHeightMessagesElem();
+            this.settleTouchFocus?.();
           };
           const restoreKeyboardScrollOrigin = () => {
             if (!keyboardFocused || restoringKeyboardScroll) {
@@ -22007,7 +24670,8 @@
             const scrollingElement = document.scrollingElement;
             const currentScroll = Math.max(
               window.scrollY || 0,
-              scrollingElement?.scrollTop || 0
+              scrollingElement?.scrollTop || 0,
+              launcherScroller?.scrollTop || 0
             );
             if (currentScroll <= 0)
               return;
@@ -22016,14 +24680,33 @@
               scrollingElement.scrollTop = 0;
             document.documentElement.scrollTop = 0;
             document.body.scrollTop = 0;
+            if (launcherScroller) launcherScroller.scrollTop = 0;
             window.scrollTo(0, 0);
             queueMicrotask(() => {
               restoringKeyboardScroll = false;
             });
           };
           const keyboardLayout = () => {
+            if (keyboardFocused && document.activeElement !== this.input) {
+              onKeyboardBlur();
+              return;
+            }
+            dismissalGuard.observe(closedVisibleBottom);
             if (!keyboardFocused || !viewport) {
               normalLayout();
+              return;
+            }
+            if (fitted?.apply(closedVisibleBottom)) {
+              cancelAnimationFrame(viewportRaf);
+              restoreKeyboardScrollOrigin();
+              this.keyboardInsetLogical = 0;
+              this.#changeHeightMessagesElem();
+              viewportRaf = requestAnimationFrame(() => {
+                if (!keyboardFocused) return;
+                this.settleTouchFocus?.();
+                dismissalGuard.observe(closedVisibleBottom);
+                pinMessagesToBottom();
+              });
               return;
             }
             const offsetTop = Math.max(
@@ -22062,7 +24745,7 @@
                 0,
                 closedVisibleBottom - visibleHeight
               );
-              const accessoryGap = isStandaloneMode || keyboardInset > 90 ? iosAccessoryGapLogical() : 0;
+              const accessoryGap = isStandaloneMode ? iosAccessoryGapLogical() * Math.min(1, keyboardInset / 90) : keyboardInset > 90 ? iosAccessoryGapLogical() : 0;
               stableKeyboardInset = Math.max(
                 0,
                 Math.min(
@@ -22077,8 +24760,18 @@
             });
           };
           const onViewportChange = () => {
-            if (!keyboardFocused)
+            if (keyboardFocused && document.activeElement !== this.input) {
+              onKeyboardBlur();
               return;
+            }
+            if (fitted && keyboardFocused) {
+              keyboardLayout();
+              return;
+            }
+            if (!keyboardFocused) {
+              refreshClosedBaseline();
+              return;
+            }
             if ((window.scrollY || 0) > 1 || (Number(viewport?.offsetTop) || 0) > 1) {
               restoreKeyboardScrollOrigin();
               applyStableKeyboardInset();
@@ -22086,9 +24779,11 @@
             }
             keyboardLayout();
           };
-          const onKeyboardWindowScroll = () => {
+          const onKeyboardWindowScroll = (event) => {
             if (!keyboardFocused)
               return;
+            if (event.target === this.messagesElem && this.messagesElem.scrollTop !== keyboardEndTop)
+              rememberChatEnd();
             restoreKeyboardScrollOrigin();
           };
           window.addEventListener(
@@ -22110,49 +24805,54 @@
           this.input.addEventListener(
             "focus",
             () => {
+              clearKeyboardSettle();
+              window.clearTimeout(baselineRefreshTimer);
+              cancelAnimationFrame(viewportRaf);
               refreshClosedBaseline();
               keyboardFocused = true;
+              rememberChatEnd();
+              dismissalGuard.reset();
               stableKeyboardInset = 0;
               startKeyboardOpenTransition();
               keyboardLayout();
-              window.setTimeout(keyboardLayout, 60);
-              window.setTimeout(keyboardLayout, 180);
-              window.setTimeout(keyboardLayout, 320);
+              scheduleKeyboardSettle(keyboardLayout, 60);
+              scheduleKeyboardSettle(keyboardLayout, 180);
+              scheduleKeyboardSettle(keyboardLayout, 320);
             }
           );
-          this.input.addEventListener(
-            "blur",
-            () => {
-              keyboardFocused = false;
-              stableKeyboardInset = 0;
-              restoringKeyboardScroll = false;
-              stopKeyboardOpenTransition();
-              this.emojiPanel.style.display = "none";
-              normalLayout();
-              window.clearTimeout(
-                baselineRefreshTimer
-              );
-              for (const delay of [
-                50,
-                140,
-                280,
-                480,
-                750
-              ]) {
-                window.setTimeout(
-                  normalLayout,
-                  delay
-                );
-              }
-              baselineRefreshTimer = window.setTimeout(
-                () => {
-                  refreshClosedBaseline();
-                  normalLayout();
-                },
-                850
-              );
+          const onKeyboardBlur = () => {
+            clearKeyboardSettle();
+            cancelAnimationFrame(viewportRaf);
+            fitted?.reset();
+            this.resetTouchFocus?.();
+            keyboardFocused = false;
+            stableKeyboardInset = 0;
+            dismissalGuard.reset();
+            restoringKeyboardScroll = false;
+            stopKeyboardOpenTransition();
+            this.emojiPanel.style.display = "none";
+            normalLayout();
+            window.clearTimeout(
+              baselineRefreshTimer
+            );
+            for (const delay of [
+              50,
+              140,
+              280,
+              480,
+              750
+            ]) {
+              scheduleKeyboardSettle(normalLayout, delay);
             }
-          );
+            baselineRefreshTimer = window.setTimeout(
+              () => {
+                refreshClosedBaseline();
+                normalLayout();
+              },
+              850
+            );
+          };
+          this.input.addEventListener("blur", onKeyboardBlur);
           const onKeyboardResize = () => {
             if (keyboardFocused) {
               keyboardLayout();
@@ -22172,6 +24872,7 @@
             onKeyboardResize
           ).key("room-chat-keyboard");
           const onVisibilityChange = () => {
+            if (keyboardFocused && document.visibilityState === "visible") keyboardLayout();
             if (document.visibilityState === "visible" && !keyboardFocused) {
               normalLayout();
               window.clearTimeout(
@@ -22187,7 +24888,15 @@
             "visibilitychange",
             onVisibilityChange
           );
+          window.addEventListener("pageshow", onVisibilityChange);
           this.keyboardCleanup = () => {
+            window.removeEventListener("pageshow", onVisibilityChange);
+            this.input.removeEventListener("blur", onKeyboardBlur);
+            this.recoverStaleTouchFocus = void 0;
+            fitted?.reset();
+            dismissalGuard.reset();
+            clearKeyboardSettle();
+            this.initialTouchFocusCleanup?.();
             cancelAnimationFrame(viewportRaf);
             window.clearTimeout(
               baselineRefreshTimer
@@ -22218,6 +24927,7 @@
             resetDocumentOrigin();
             this.keyboardCleanup = void 0;
           };
+          this.installInitialTouchFocus();
           normalLayout();
           refreshClosedBaseline();
           requestAnimationFrame(() => {
@@ -22229,31 +24939,79 @@
           }).key("waiting");
           this.isInitialized = true;
           this.preInitCallback();
+          if (!this.isHistory) this.setInterval("bafia-room-liveness", () => this.checkRoomRecovery(), 1e3);
           if (this.isGame) this.initGame();
-          this.setTimeout("scroll messages", () => {
-            const maxScroll = Math.max(
-              0,
-              this.messagesElem.scrollHeight - this.messagesElem.clientHeight
-            );
-            this.messagesElem.scrollTop = maxScroll;
-          }, 500);
+          this.showEndGameResultIfReady();
         }
         #changeHeightMessagesElem() {
+          const compactGame = this.isGame && !this.isHistory && isMobile() && document.activeElement === this.input && (this.element.hasAttribute("data-chat-window") || this.keyboardInsetLogical > 24);
+          const wasCompact = this.element.classList.contains("brc-game-keyboard");
+          this.element.classList.toggle("brc-game-keyboard", compactGame);
+          if (wasCompact && !compactGame && this.deadImgElem && this.yourRoleElem)
+            this.deadImgElem.style.top = this.yourRoleElem.clientHeight + 1 + "px";
+          if (this.element.hasAttribute("data-chat-window")) {
+            const room = this.element;
+            room.toggleAttribute("data-chat-short", room.clientHeight < 350);
+            const footer = room.querySelector(".brc-footer");
+            room.classList.toggle("brc-registration-keyboard", this.isWaitingRoom);
+            if (this.isGame) {
+              const height2 = Math.max(48, room.clientHeight - 116) + "px";
+              this.playersListElem.style.height = height2;
+              this.resizablePLElem.style.height = height2;
+            }
+            const bounds = room.getBoundingClientRect();
+            const scale2 = bounds.height / room.clientHeight;
+            if (footer && scale2 > 0) {
+              const remaining = bounds.bottom - 2 - this.messagesElem.getBoundingClientRect().top - footer.getBoundingClientRect().height;
+              const margin = parseFloat(getComputedStyle(this.messagesElem).marginBottom) || 0;
+              this.messagesElem.style.height = Math.max(0, Math.floor(remaining / scale2 - margin)) + "px";
+              return;
+            }
+          }
           const keyboardInset = this.keyboardInsetLogical;
+          const hideRoster = isMobile() && !this.isHistory && this.isWaitingRoom && keyboardInset > 24 && document.activeElement === this.input;
+          this.element.classList.toggle("brc-registration-keyboard", hideRoster);
           if (this.isGame) {
-            this.messagesElem.style.height = Math.max(
+            const footer = this.element.querySelector(".brc-footer");
+            if (compactGame && footer && this.messagesElem.offsetParent === this.element) {
+              const margin = parseFloat(getComputedStyle(this.messagesElem).marginBottom) || 0;
+              this.messagesElem.style.height = Math.max(0, Math.floor(App_default.height - keyboardInset - this.messagesElem.offsetTop - footer.offsetHeight - margin - 2)) + "px";
+            } else this.messagesElem.style.height = Math.max(
               120,
-              App_default.height - (isMobile() ? 245 : 225) - keyboardInset
+              App_default.height - (isMobile() ? 251 : 232) - keyboardInset
             ) + "px";
             this.playersListElem.style.height = Math.max(
               120,
-              App_default.height - (isMobile() ? 110 : 90) - keyboardInset
+              App_default.height - (isMobile() ? 116 : 97) - keyboardInset
             ) + "px";
             this.resizablePLElem.style.height = Math.max(
               120,
-              App_default.height - (isMobile() ? 110 : 90) - keyboardInset
+              App_default.height - (isMobile() ? 116 : 97) - keyboardInset
             ) + "px";
           } else {
+            const roster = this.gamePlayersListElem;
+            const footer = this.element.querySelector(".brc-footer");
+            if (isMobile() && this.isWaitingRoom && App_default.width > App_default.height && keyboardInset === 0 && roster && footer && this.messagesElem.offsetParent === this.element) {
+              const base = 166;
+              roster.dataset.brcLandscape = "1";
+              roster.style.height = base + "px";
+              const margin = Number.parseFloat(getComputedStyle(this.messagesElem).marginBottom) || 0;
+              const remaining = () => Math.floor(App_default.height - this.messagesElem.offsetTop - footer.offsetHeight - margin);
+              const space = remaining();
+              if (space < 72) roster.style.height = Math.max(64, base - (72 - space)) + "px";
+              this.messagesElem.style.height = Math.max(48, remaining()) + "px";
+              return;
+            }
+            if (roster?.dataset.brcLandscape === "1") {
+              delete roster.dataset.brcLandscape;
+              if (this.isWaitingRoom) roster.style.height = "166px";
+            }
+            if (hideRoster) {
+              const margin = Number.parseFloat(getComputedStyle(this.messagesElem).marginBottom) || 0;
+              const available = footer && this.messagesElem.offsetParent === this.element ? Math.floor(App_default.height - keyboardInset - this.messagesElem.offsetTop - footer.offsetHeight - margin) : App_default.height - keyboardInset - 130;
+              this.messagesElem.style.height = Math.max(48, available) + "px";
+              return;
+            }
             const waitingRosterHeight = Number.parseFloat(
               this.gamePlayersListElem?.style.height || ""
             ) || 155;
@@ -22268,6 +25026,9 @@
           }
         }
         async initGame() {
+          this.removeByKey("bafia-room-active-game");
+          this.element.classList.add("brc-active");
+          this.roomStartSync = void 0;
           this.updateComposerAction?.();
           this.closeMessageStylePicker?.();
           this.logger.info("\u0437\u0430\u043F\u0443\u0441\u043A \u0438\u0433\u0440\u044B..");
@@ -22307,10 +25068,10 @@
           if (!isMobile()) this.rangeZoomElem.style.display = "block";
           this.resizablePLElem.style.display = "block";
           this.#changeHeightMessagesElem();
-          this.changeDayTime();
+          this.changeDayTime(!this.roomRecoveryApplying);
           this.on("resize", () => {
             this.#changeHeightMessagesElem();
-          });
+          }).key("bafia-room-active-game");
           if (this.playerRoles) {
             this.rolesElem.innerHTML = "";
             for (const r in this.playerRoles) {
@@ -22325,14 +25086,14 @@
               this.rolesElem.appendChild(img);
             }
           }
-          const yourRoleMsg = `\u0412\u044B<br/>${RuRoles[this.me()?.role - 1]}`;
+          const yourRoleMsg = this.isHistory && !this.me() ? "\u0418\u0441\u0442\u043E\u0440\u0438\u044F<br/>\u0420\u043E\u043B\u044C \u043D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u043D\u0430" : `<span class="brc-role-prefix">\u0412\u044B</span><br/>${RuRoles[this.me()?.role - 1] ?? "\u0420\u043E\u043B\u044C \u043D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u043D\u0430"}`;
           let mafia, mir, giveUpButton;
           {
             this.gameInfoElem.innerHTML = "";
             this.gameInfoElem.style.display = "flex";
             {
               const nick = createElement("span", {
-                html: (App_default.settings.data.game.showIndexPl ? `<span style="color: #ab1457; font-weight: bold">${(this.me()?.index ?? 0) + 1}</span> ` : "") + noXSS(App_default.user.username),
+                html: (App_default.settings.data.game.showIndexPl ? `<span style="color: #ab1457; font-weight: bold">${(this.me()?.index ?? 0) + 1}</span> ` : "") + noXSS(this.viewerUsername()),
                 className: "black",
                 css: {
                   fontSize: "smaller",
@@ -22346,6 +25107,7 @@
                 height: 70
               });
               getRoleImg(this.me()?.role ?? 1).then((e) => myRoleImg.src = e);
+              if (this.isHistory && !this.me()) myRoleImg.style.visibility = "hidden";
               myRoleImg.onmousedown = (e) => e.preventDefault();
               this.deadImgElem = createElement("img", {
                 width: 50,
@@ -22370,6 +25132,7 @@
                   display: "none"
                 }
               });
+              this.localAffectedByRoles = [];
               this.affectedByRolesElem = createElement("div", {
                 css: {
                   width: "125px",
@@ -22401,6 +25164,14 @@
                   padding: "1px"
                 }
               });
+              this.meElem.classList.add("brc-own-role");
+              this.yourRoleElem.classList.add("brc-role-label");
+              myRoleImg.classList.add("brc-role-image");
+              myRoleImg.alt = RuRoles[(this.me()?.role ?? 0) - 1] ?? "\u0420\u043E\u043B\u044C \u043D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u043D\u0430";
+              this.deadImgElem.classList.add("brc-role-dead");
+              this.myVoteElem.classList.add("brc-role-vote");
+              this.affectedByRolesElem.classList.add("brc-role-effects");
+              nick.classList.add("brc-own-nick");
               this.meElem.appendChild(this.yourRoleElem);
               this.meElem.appendChild(myRoleImg);
               this.meElem.appendChild(this.deadImgElem);
@@ -22411,8 +25182,8 @@
             }
             {
               const playersStat = this.playersStat ?? {};
-              const statValue = (key2) => {
-                const value2 = Number(playersStat[key2]);
+              const statValue = (key3) => {
+                const value2 = Number(playersStat[key3]);
                 return Number.isFinite(value2) ? value2 : "\u2014";
               };
               const div2 = createElement("div", {
@@ -22446,7 +25217,7 @@
                   transition: "color 3s"
                 }
               });
-              giveUpButton = createElement("button", {
+              giveUpButton = this.surrenderButton = createElement("button", {
                 text: "\u0421\u0434\u0430\u0442\u044C\u0441\u044F",
                 css: {
                   marginTop: "-5px",
@@ -22455,12 +25226,16 @@
               });
               {
                 const role = this.me()?.role ?? 1;
-                if (this.players.length > 7 && this.me()?.alive && (playersStat[PacketDataKeys_default.MAFIA_ALIVE] == 1 && isMafia(role) || (playersStat[PacketDataKeys_default.CIVILIAN_ALIVE] == 1 && !isMafia(role) || playersStat[PacketDataKeys_default.MAFIA_ALIVE] == 1 && playersStat[PacketDataKeys_default.CIVILIAN_ALIVE] == 1))) {
+                if (this.players.length > 7 && this.liveParticipant() && (playersStat[PacketDataKeys_default.MAFIA_ALIVE] == 1 && isMafia(role) || (playersStat[PacketDataKeys_default.CIVILIAN_ALIVE] == 1 && !isMafia(role) || playersStat[PacketDataKeys_default.MAFIA_ALIVE] == 1 && playersStat[PacketDataKeys_default.CIVILIAN_ALIVE] == 1))) {
                   this.timerEl.style.marginTop = "0";
                   giveUpButton.style.display = "block";
                 }
               }
-              giveUpButton.onclick = () => App_default.server.send(PacketDataKeys_default.GIVE_UP, { [PacketDataKeys_default.ROOM_OBJECT_ID]: this.roomObjectId });
+              giveUpButton.onclick = () => {
+                if (this.canAct() && this.gameInfoElem.contains(giveUpButton)) App_default.server.send(PacketDataKeys_default.GIVE_UP, { [PacketDataKeys_default.ROOM_OBJECT_ID]: this.roomObjectId });
+              };
+              div2.classList.add("brc-game-summary");
+              this.timerEl.classList.add("brc-game-timer");
               div2.appendChild(mafia);
               div2.appendChild(mir);
               div2.appendChild(this.timerEl);
@@ -22468,16 +25243,18 @@
               this.gameInfoElem.appendChild(div2);
             }
           }
-          if (!this.me()?.alive) {
+          if (this.element.classList.contains("brc-game-keyboard")) this.#changeHeightMessagesElem();
+          if (this.me() && !this.me()?.alive) {
             this.deadImgElem.style.top = this.yourRoleElem.clientHeight + 1 + "px";
             this.deadImgElem.style.display = "flex";
           }
           this.on("message", (data2) => {
-            if (!this.isGame) return;
+            if (this.isHistory || !this.isGame || !this.acceptsRoom(data2) || !this.currentLoad(App_default.server.webSocket)) return;
             if (data2[PacketDataKeys_default.TYPE] == PacketDataKeys_default.GAME_DAYTIME) {
+              const phaseChanged = this.gameDayTime !== data2[PacketDataKeys_default.DAYTIME];
               this.gameDayTime = data2[PacketDataKeys_default.DAYTIME];
               this.changeTimer(data2[PacketDataKeys_default.TIMER]);
-              this.changeDayTime();
+              this.changeDayTime(phaseChanged);
               this.updatePlayersGame();
             } else if (typeof data2[PacketDataKeys_default.TIMER] == "number") {
               this.timer = data2[PacketDataKeys_default.TIMER];
@@ -22492,25 +25269,13 @@
               );
               wait(500).then(() => {
                 const role = this.me()?.role ?? 1;
-                if (this.players.length > 7 && this.me()?.alive && (data2[PacketDataKeys_default.MAFIA_ALIVE] == 1 && isMafia(role) || (data2[PacketDataKeys_default.CIVILIAN_ALIVE] == 1 && !isMafia(role) || data2[PacketDataKeys_default.MAFIA_ALIVE] == 1 && data2[PacketDataKeys_default.CIVILIAN_ALIVE] == 1))) {
+                if (this.players.length > 7 && this.liveParticipant() && (data2[PacketDataKeys_default.MAFIA_ALIVE] == 1 && isMafia(role) || (data2[PacketDataKeys_default.CIVILIAN_ALIVE] == 1 && !isMafia(role) || data2[PacketDataKeys_default.MAFIA_ALIVE] == 1 && data2[PacketDataKeys_default.CIVILIAN_ALIVE] == 1))) {
                   giveUpButton.style.display = "block";
                   this.timerEl.style.marginTop = "0";
                 }
               });
-            } else if (data2[PacketDataKeys_default.TYPE] == PacketDataKeys_default.USER_DATA) {
-              for (const pl of data2[PacketDataKeys_default.PLAYERS_DATA]) {
-                const uo = pl[PacketDataKeys_default.PLAYER_OBJECT_ID];
-                if (pl[PacketDataKeys_default.AFFECTED_BY_ROLES]) this.playersData[uo].affectedByRoles = pl[PacketDataKeys_default.AFFECTED_BY_ROLES];
-                if (typeof pl[PacketDataKeys_default.ALIVE] == "boolean") this.playersData[uo].alive = pl[PacketDataKeys_default.ALIVE];
-                if (typeof pl[PacketDataKeys_default.IS_DAY_ACTION_USED] == "boolean") this.playersData[uo].isDayActionUsed = pl[PacketDataKeys_default.IS_DAY_ACTION_USED];
-                if (typeof pl[PacketDataKeys_default.IS_NIGHT_ACTION_ALTERNATIVE] == "boolean") this.playersData[uo].isNightActionAlternative = pl[PacketDataKeys_default.IS_NIGHT_ACTION_ALTERNATIVE];
-                if (typeof pl[PacketDataKeys_default.IS_NIGHT_ACTION_USED] == "boolean") this.playersData[uo].isNightActionUsed = pl[PacketDataKeys_default.IS_NIGHT_ACTION_USED];
-                if (typeof pl[PacketDataKeys_default.ROLE] == "number") this.playersData[uo].role = pl[PacketDataKeys_default.ROLE];
-                if (typeof pl[PacketDataKeys_default.VOTE] == "number") this.playersData[uo].vote = pl[PacketDataKeys_default.VOTE];
-              }
-              this.updatePlayersGame();
             }
-          });
+          }).key("bafia-room-active-game");
           this.updatePlayersGame();
         }
         changeTimer(t = this.timer) {
@@ -22526,34 +25291,50 @@
             this.timerEl.style.color = "black";
           }
         }
-        async changeDayTime() {
-          if (this.gameDayTime < 2) {
-            this.element.style.background = `url(${await getBackgroundImg("night3")}) 0% 0% / cover`;
-            this.playersListElem.style.outline = "2px solid rgb(128 128 128)";
-            this.playersListElem.style.background = "rgb(255 255 255 / 30%)";
-            this.gameInfoElem.style.outline = "2px solid rgb(128 128 128)";
-            this.gameInfoElem.style.background = "rgb(255 255 255 / 30%)";
-            this.messagesElem.style.outline = "2px solid rgb(128 128 128)";
-            this.messagesElem.style.background = "rgb(255 255 255 / 30%)";
-          } else {
-            this.element.style.background = `url(${await getBackgroundImg("day3")}) 0% 0% / cover`;
-            this.playersListElem.style.outline = "2px solid #c0c0c0";
-            this.playersListElem.style.background = "rgba(255,255,255,.5)";
-            this.gameInfoElem.style.outline = "2px solid #c0c0c0";
-            this.gameInfoElem.style.background = "rgba(255,255,255,.5)";
-            this.messagesElem.style.outline = "2px solid #c0c0c0";
-            this.messagesElem.style.background = "rgba(255,255,255,.5)";
+        async changeDayTime(resetAutoAction = true) {
+          if (resetAutoAction) for (const uo in this.playersData) this.playersData[uo].didAutoClick = false;
+          const night = this.gameDayTime < 2;
+          this.element.classList.toggle("brc-night", night);
+          for (const panel of [this.playersListElem, this.gameInfoElem, this.messagesElem]) {
+            panel.style.outline = night ? "2px solid rgb(128 128 128)" : "2px solid #c0c0c0";
+            panel.style.background = night ? "rgb(255 255 255 / 30%)" : "rgba(255,255,255,.5)";
           }
-          for (const uo in this.playersData) {
-            this.playersData[uo].didAutoClick = false;
+          await this.setBackdrop(night ? "night3" : "day3");
+        }
+        rememberVisibleMafiaRoles(entries2) {
+          if (!this.isGame || this.isHistory) {
+            this.knownMafiaRoles.clear();
+            return;
           }
+          const viewerRole = this.me()?.role;
+          if (typeof viewerRole === "number" && viewerRole > 0 && !isMafia(viewerRole)) {
+            this.knownMafiaRoles.clear();
+            return;
+          }
+          for (const [key3, player] of entries2) {
+            const id = String(player.playerObjectId ?? key3), role = player.role;
+            if (typeof role === "number" && role > 0 && !isMafia(role)) this.knownMafiaRoles.delete(id);
+            if (this.gameDayTime < 2 && isMafia(viewerRole ?? 0) && isMafia(role ?? 0)) this.knownMafiaRoles.set(id, role);
+          }
+        }
+        roleForCard(key3, player) {
+          const role = player.role ?? 0;
+          if (role > 0 || !this.isGame || this.isHistory || !isMafia(this.me()?.role ?? 0) || this.confirmedViewer !== this.viewerPlayerId()) return role;
+          return this.knownMafiaRoles.get(String(player.playerObjectId ?? key3)) ?? role;
         }
         updatePlayersGame() {
           const self2 = this;
           const entries2 = Object.entries(this.playersData).sort(([, a], [, b]) => (a.index ?? 0) - (b.index ?? 0));
-          this.gamePlayersListElem.innerHTML = "";
+          const roster = this.gamePlayersListElem;
+          const previous = new Map(Array.from(roster.children).filter((el) => el.dataset.roomActionKey).map((el) => [el.dataset.roomActionKey, el]));
+          const cards = [];
+          const autoActions = [];
+          if (this.surrenderButton && !this.liveParticipant()) this.surrenderButton.style.display = "none";
+          const revision = ++this.cardRevision;
+          this.rememberVisibleMafiaRoles(entries2);
           for (const [uo, pl] of entries2) {
-            if (pl.username == App_default.user.username) {
+            const displayRole = this.roleForCard(uo, pl);
+            if (uo === this.viewerPlayerId()) {
               if (this.status == 4 && this.deadImgElem && this.yourRoleElem) {
                 if (pl.alive == false) {
                   this.deadImgElem.style.top = this.yourRoleElem.clientHeight + 1 + "px";
@@ -22565,7 +25346,7 @@
               if (this.status != 4 && this.deadImgElem && this.deadImgElem.style.display == "none" && this.yourRoleElem && pl.alive == false) {
                 this.deadImgElem.style.top = this.yourRoleElem.clientHeight + 1 + "px";
                 this.deadImgElem.style.display = "flex";
-                if (App_default.settings.data.game.showYouDiedMessage) MessageBox_default(`\u0412\u044B \u0443\u043C\u0435\u0440\u043B\u0438`);
+                if (!this.isHistory && App_default.settings.data.game.showYouDiedMessage) MessageBox_default(`\u0412\u044B \u0443\u043C\u0435\u0440\u043B\u0438`);
               }
               if (this.myVoteElem) {
                 if (typeof this.playersData[uo].vote == "number" && this.playersData[uo].vote > 0) {
@@ -22616,7 +25397,7 @@
               }
             }
             const username = pl.username ?? "?";
-            const div2 = createElement("div", {
+            let div2 = createElement("div", {
               css: {
                 margin: "3px",
                 width: isMobile() ? "58px" : "50px",
@@ -22633,7 +25414,7 @@
             nick.style.fontSize = "12px";
             nick.style.marginTop = "-2px";
             const roleImg = document.createElement("img");
-            getRoleImg(pl.role ?? 0).then((e) => roleImg.src = e);
+            getRoleImg(displayRole).then((e) => roleImg.src = e);
             roleImg.width = isMobile() ? 58 : 50;
             roleImg.height = isMobile() ? 82 : 70;
             roleImg.oncontextmenu = contextMenuCallback;
@@ -22647,11 +25428,12 @@
               deadImg.style.position = "absolute";
               deadImg.style.left = "0";
               deadImg.onmousedown = (e) => e.preventDefault();
+              keepChatInputFocus(deadImg, this.input);
               deadImg.onclick = () => this.addNickToInput(username);
               deadImg.oncontextmenu = contextMenuCallback;
               div2.appendChild(deadImg);
             }
-            if (!pl.role && typeof pl.preRole == "number" && pl.preRole > -1) {
+            if (!displayRole && typeof pl.preRole == "number" && pl.preRole > -1) {
               const roleImg2 = document.createElement("img");
               getTexture(`roles/a${pl.preRole}.png`).then((e) => roleImg2.src = e).catch(console.error);
               roleImg2.width = isMobile() ? 58 : 50;
@@ -22659,6 +25441,7 @@
               roleImg2.style.position = "absolute";
               roleImg2.style.left = "0";
               roleImg2.onmousedown = (e) => e.preventDefault();
+              keepChatInputFocus(roleImg2, this.input);
               roleImg2.onclick = () => this.addNickToInput(username);
               roleImg2.oncontextmenu = contextMenuCallback;
               div2.appendChild(roleImg2);
@@ -22676,6 +25459,8 @@
               text2.textContent = noXSS(vote + "");
               div2.appendChild(text2);
             }
+            let hit;
+            let stableKey = "";
             let action = "";
             let isActionUsed = this.gameDayTime < 2 ? this.me()?.isNightActionUsed : this.me()?.isDayActionUsed;
             when(this.me()?.role).case(2 /* DOCTOR */, () => this.gameDayTime == 1 && (() => {
@@ -22685,7 +25470,7 @@
               if (this.playersData[uo].affectedByRoles?.includes(3)) action = "";
             })()).case(4 /* MAFIA */, () => this.gameDayTime == 1 && (() => {
               action = "kill";
-              if (isMafia(this.playersData[uo].role ?? 1)) action = "";
+              if (isMafia(displayRole)) action = "";
             })()).case(5 /* LOVER */, () => this.gameDayTime == 0 && (() => {
               action = "_5";
             })()).case(6 /* TERRORIST */, () => this.gameDayTime == 3 && (() => {
@@ -22703,7 +25488,7 @@
             })());
             if (action == "" && this.gameDayTime == 3) action = "kill";
             if (this.gameDayTime == 1 && this.me()?.affectedByRoles?.includes(9) && !this.me()?.isNightActionUsed) isActionUsed = false;
-            if (action != "" && this.status == 3 && !isActionUsed && this.me()?.alive && this.playersData[uo].alive) {
+            if (!this.isHistory && action != "" && this.liveParticipant() && !isActionUsed && this.playersData[uo].alive) {
               const actionImg = document.createElement("img");
               getTexture(`roles/${action}.png`).then((e) => actionImg.src = e);
               actionImg.width = isMobile() ? 58 : 50;
@@ -22715,7 +25500,38 @@
               actionImg.style.animationDelay = ".3s";
               actionImg.onmousedown = (e) => e.preventDefault();
               actionImg.oncontextmenu = contextMenuCallback;
-              actionImg.onclick = roleImg.onclick = () => {
+              const actor = this.viewerPlayerId(), phase = this.gameDayTime, role = this.me()?.role;
+              stableKey = JSON.stringify([actor, phase, role, uo, pl.index, action, isMobile(), this.canAct()]);
+              const oldCard = previous.get(stableKey);
+              hit = oldCard?.lastElementChild;
+              if (!hit || hit.dataset.roomActionSurface !== "1") {
+                hit = document.createElement("div");
+                hit.dataset.roomActionSurface = "1";
+                Object.assign(hit.style, {
+                  position: "absolute",
+                  top: "0",
+                  left: "0",
+                  width: "100%",
+                  height: roleImg.height + "px",
+                  cursor: "pointer"
+                });
+              }
+              const surface = hit;
+              hit.onmousedown = (e) => e.preventDefault();
+              hit.onpointerdown = () => {
+                delete surface.dataset.roomActionCancelled;
+              };
+              hit.onpointercancel = () => {
+                surface.dataset.roomActionCancelled = "1";
+              };
+              hit.oncontextmenu = (e) => {
+                surface.dataset.roomActionCancelled = "1";
+                contextMenuCallback(e);
+              };
+              hit.onclick = (event) => {
+                if (event.detail && surface.dataset.roomActionCancelled) return;
+                const me = this.me();
+                if (!this.canAct() || actor !== this.viewerPlayerId() || phase !== this.gameDayTime || role !== me?.role || (phase < 2 ? me?.isNightActionUsed : me?.isDayActionUsed) || !this.playersData[uo]?.alive || revision !== this.cardRevision || !roster.contains(surface)) return;
                 App_default.server.send(PacketDataKeys_default.ROLE_ACTION, {
                   [PacketDataKeys_default.PLAYER_OBJECT_ID]: uo,
                   [PacketDataKeys_default.ROOM_OBJECT_ID]: this.roomObjectId,
@@ -22724,40 +25540,216 @@
                 this.updatePlayersGame();
               };
               div2.appendChild(actionImg);
-              if (this.playersData[uo].autoClick && !this.playersData[uo].didAutoClick) {
-                this.playersData[uo].didAutoClick = true;
-                actionImg.click();
-              }
+              if (this.tableReady() && !this.roomRecoveryApplying && pl.autoClick && !pl.didAutoClick)
+                autoActions.push({ uo, hit });
             } else {
+              keepChatInputFocus(roleImg, this.input);
               roleImg.onclick = () => this.addNickToInput(username);
             }
             div2.appendChild(nick);
-            this.gamePlayersListElem.appendChild(div2);
+            if (hit) {
+              const oldCard = previous.get(stableKey);
+              if (oldCard && hit.parentElement === oldCard) {
+                for (const child of Array.from(oldCard.children)) if (child !== hit) child.remove();
+                while (div2.firstChild) oldCard.insertBefore(div2.firstChild, hit);
+                div2 = oldCard;
+              } else {
+                div2.appendChild(hit);
+              }
+              div2.dataset.roomActionKey = stableKey;
+            }
+            cards.push(div2);
+          }
+          const retained = new Set(cards);
+          for (const child of Array.from(roster.children)) if (!retained.has(child)) child.remove();
+          cards.forEach((card, index2) => {
+            if (roster.children[index2] !== card) roster.insertBefore(card, roster.children[index2] ?? null);
+          });
+          for (const { uo, hit } of autoActions) {
+            const pl = this.playersData[uo];
+            if (!pl || pl.didAutoClick || !pl.autoClick) continue;
+            pl.didAutoClick = true;
+            hit.click();
+            if (revision !== this.cardRevision) return;
           }
         }
-        addMessage(m, deleteFirst = false) {
-          const childrenBefore = this.messagesElem.children.length;
-          const wasNearBottom = this.messagesElem.scrollHeight - this.messagesElem.clientHeight - this.messagesElem.scrollTop < 90;
-          const text2 = m[PacketDataKeys_default.TEXT];
-          const type = m[PacketDataKeys_default.MESSAGE_TYPE];
+        chatWindow;
+        chatAuthors = new ChatAuthors();
+        chatFlags = [];
+        // These markers are captured with each packet, never inferred from the current
+        // screen colour when the virtualised history is repainted.
+        roomChatPhase = 0;
+        // 0 unknown/lobby, 1 night, 2 voting, 3 day
+        roomChatPhaseAfter(phase, m) {
+          if (!m || m[PacketDataKeys_default.USER]) return phase;
+          switch (Number(m[PacketDataKeys_default.MESSAGE_TYPE])) {
+            case 4:
+            case 16:
+            case 17:
+            case 22:
+              return 0;
+            case 6:
+            case 7:
+              return 1;
+            case 9:
+              return 2;
+            case 8:
+              return 3;
+            default:
+              return phase;
+          }
+        }
+        setRoomChatLivePhase(daytime) {
+          if (this.status !== 3) this.roomChatPhase = 0;
+          else if (daytime === 0 || daytime === 1) this.roomChatPhase = 1;
+          else if (daytime === 2) this.roomChatPhase = 3;
+          else if (daytime === 3) this.roomChatPhase = 2;
+        }
+        // A recovery snapshot can contain old gaps from another phase. Classify the
+        // complete ordered snapshot first, rather than applying the latest phase.
+        addRoomChatHistory(snapshot, missingOnly = false) {
+          if (!Array.isArray(snapshot)) return;
+          const wanted = missingOnly ? new Set(missingRoomSnapshotMessages(this.messages, snapshot)) : null;
+          let phase = 0;
+          for (const m of snapshot) {
+            phase = this.roomChatPhaseAfter(phase, m);
+            if (!wanted || wanted.has(m)) this.addMessage(m, false, false, phase);
+          }
+        }
+        roomPhaseIcon() {
+          const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+          svg.setAttribute("viewBox", "0 0 24 24");
+          svg.setAttribute("fill", "none");
+          svg.setAttribute("stroke", "currentColor");
+          svg.setAttribute("stroke-width", "2.3");
+          svg.setAttribute("stroke-linecap", "round");
+          svg.setAttribute("stroke-linejoin", "round");
+          svg.setAttribute("aria-hidden", "true");
+          const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+          path.setAttribute("d", "M21 14A9 9 0 1 1 10 3 7.5 7.5 0 0 0 21 14Z");
+          svg.appendChild(path);
+          return svg;
+        }
+        roomChatAvatarWithPhase(avatar, phase) {
+          if (phase !== 1) return avatar;
+          const wrap2 = document.createElement("span");
+          wrap2.className = "brc-phase-photo";
+          wrap2.dataset.phase = "night";
+          const badge = document.createElement("span");
+          badge.className = "brc-phase-seal";
+          badge.setAttribute("role", "img");
+          badge.setAttribute("aria-label", "\u041D\u043E\u0447\u043D\u043E\u0435 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0435");
+          badge.title = "\u041D\u043E\u0447\u044C";
+          badge.appendChild(this.roomPhaseIcon());
+          wrap2.append(avatar, badge);
+          return wrap2;
+        }
+        deadPlayers = /* @__PURE__ */ new Set();
+        waitingLastWord = /* @__PURE__ */ new Set();
+        kickIndex = -1;
+        kickSeconds = 0;
+        kickVoted = false;
+        kickTimer;
+        resetChat() {
+          this.chatWindow?.destroy();
+          this.chatWindow = void 0;
+          this.messagesElem.replaceChildren();
+          this.messages = [];
+          this.chatMessageIds.clear();
+          this.chatFlags.length = 0;
+          this.roomChatPhase = 0;
+          this.deadPlayers.clear();
+          this.waitingLastWord.clear();
+          this.stopChatVote();
+        }
+        stopChatVote() {
+          this.removeByKey("kick");
+          this.kickTimer?.parentElement?.querySelectorAll("button").forEach((button) => button.disabled = true);
+          this.kickIndex = -1;
+          this.kickTimer = void 0;
+        }
+        trackChatVote(m, index2) {
+          this.stopChatVote();
+          const id = m[PacketDataKeys_default.USERNAME]?.[0]?.[PacketDataKeys_default.PLAYER_OBJECT_ID];
+          if (!id || this.isHistory) return;
+          this.kickIndex = index2;
+          this.kickSeconds = this.kicks[id] ?? 10;
+          this.kickVoted = false;
+          this.on("message", (data2) => {
+            if (data2[PacketDataKeys_default.TYPE] !== PacketDataKeys_default.KICK_TIMER) return;
+            this.kickSeconds = data2[PacketDataKeys_default.TIMER];
+            if (this.kickTimer) this.kickTimer.textContent = String(this.kickSeconds);
+            if (this.kickSeconds < 1) {
+              delete this.kicks[id];
+              this.stopChatVote();
+            }
+          }).key("kick");
+        }
+        chatMessageIds = /* @__PURE__ */ new Set();
+        addMessage(m, _deleteFirst = false, live = false, historicalPhase) {
+          if (this.lifecycleClosed || !m) return;
+          const messageId = m[PacketDataKeys_default.OBJECT_ID];
+          if (typeof messageId === "string" && messageId) {
+            if (this.chatMessageIds.has(messageId)) return;
+            this.chatMessageIds.add(messageId);
+          }
+          const user = m[PacketDataKeys_default.USER];
+          const id = user?.[PacketDataKeys_default.PLAYER_OBJECT_ID];
+          const type = Number(m[PacketDataKeys_default.MESSAGE_TYPE]);
+          const index2 = this.messages.push(this.chatAuthors.compact(m, PacketDataKeys_default.USER)) - 1;
+          const dead = this.isRoomDeadMessage(m, live);
+          const chat = id && ![2, 3, 4, 6, 7, 8, 9, 10, 13, 14, 15, 16, 17, 19, 20, 21, 22, 24, 25, 28].includes(type) && (m[PacketDataKeys_default.TEXT] || m[PacketDataKeys_default.MESSAGE_STICKER]);
+          const lastWord = chat && this.waitingLastWord.delete(id);
+          if (historicalPhase === void 0) this.roomChatPhase = this.roomChatPhaseAfter(this.roomChatPhase, m);
+          const recordedPhase = historicalPhase ?? this.roomChatPhase;
+          this.chatFlags.push((dead ? 1 : 0) | (lastWord && dead ? 2 : 0) | recordedPhase << 2);
+          if (type === 4) this.deadPlayers.clear();
+          if (!user && [4, 16, 17, 22].includes(type)) this.waitingLastWord.clear();
+          if (type === 13 && id) {
+            this.deadPlayers.add(id);
+            this.waitingLastWord.add(id);
+          }
+          if (type === 24) this.trackChatVote(m, index2);
+          if (type === 25) this.stopChatVote();
+          if (!user && !this.endGameWinnerFromPacket) {
+            if (type === 16) this.endGameResult = "peaceful";
+            else if (type === 17) this.endGameResult = "mafia";
+            else if (type === 22) this.endGameResult = "draw";
+            if (this.status == 4 && this.endGameResult) this.showEndGameResultIfReady();
+          }
+          if (!this.chatWindow) {
+            this.chatWindow = new ChatWindow(this.messagesElem, (i, target, interrupted) => {
+              if (interrupted) this.lastMessage = {};
+              this.paintMessage(this.messages[i], i, target);
+            }, () => {
+              this.lastMessage = {};
+              this.joinLeaveMessages = /* @__PURE__ */ Object.create(null);
+              this.kickTimer = void 0;
+            }, () => {
+              for (const key3 of Object.keys(this.joinLeaveMessages)) {
+                if (!this.joinLeaveMessages[key3].isConnected) delete this.joinLeaveMessages[key3];
+              }
+              if (!this.kickTimer?.isConnected) this.kickTimer = void 0;
+            });
+          }
+          const presence = [2, 3].includes(Number(m[PacketDataKeys_default.MESSAGE_TYPE]));
+          this.chatWindow.append(
+            live && !!id && id === this.viewerPlayerId(),
+            presence ? m[PacketDataKeys_default.USER]?.[PacketDataKeys_default.USERNAME] : void 0
+          );
+        }
+        paintMessage(m, index2, target) {
+          const text2 = String(m[PacketDataKeys_default.TEXT] ?? "");
+          const type = Number(m[PacketDataKeys_default.MESSAGE_TYPE]);
           const sticker = m[PacketDataKeys_default.MESSAGE_STICKER];
           const messageStyle = normalizeMessageStyle(m[PacketDataKeys_default.MESSAGE_STYLE]);
           const user = m[PacketDataKeys_default.USER];
           const objectId = m[PacketDataKeys_default.OBJECT_ID] ?? "";
           const playerObjectId = user ? user[PacketDataKeys_default.PLAYER_OBJECT_ID] : "";
-          this.messages.push(m);
-          if (!user) {
-            if (type == 16) {
-              this.endGameResult = "peaceful";
-            } else if (type == 17) {
-              this.endGameResult = "mafia";
-            } else if (type == 22) {
-              this.endGameResult = "draw";
-            }
-            if (this.status == 4 && this.endGameResult) {
-              this.showEndGameResultIfReady();
-            }
-          }
+          const dead = !!(this.chatFlags[index2] & 1);
+          const lastWord = !!(this.chatFlags[index2] & 2);
+          const phase = this.chatFlags[index2] >> 2 & 3;
+          const speechPhase = dead || [19, 22, 28].includes(Number(type)) ? 0 : (Number(type) === 10 || Number(type) === 14) && phase !== 1 ? 2 : phase;
           if ((user ? type != 2 && type != 3 && type != 13 && type != 24 && type != 25 : user) || type == 11 || type == 26 || type == 29) {
             const username = user ? user[PacketDataKeys_default.USERNAME] : type == 26 ? "\u0418\u043D\u0444\u043E\u0440\u043C\u0430\u0442\u043E\u0440" : type == 29 ? "\u0411\u0430\u0440\u043C\u0435\u043D" : type == 11 ? "\u041C\u0430\u0444\u0438\u044F" : "???";
             let msgText = text2 || "", color = "black";
@@ -22778,11 +25770,11 @@
               msgText = `\u0412\u0417\u041E\u0420\u0412\u0410\u041B \u0438\u0433\u0440\u043E\u043A\u0430 [${text2}], \u043D\u043E \u0438\u0433\u0440\u043E\u043A \u0431\u044B\u043B \u043F\u043E\u0434 \u0437\u0430\u0449\u0438\u0442\u043E\u0439 \u0442\u0435\u043B\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u0435\u043B\u044F \u0438 \u043E\u0441\u0442\u0430\u043B\u0441\u044F \u0436\u0438\u0432!`;
               color = "#940000";
             }
-            if (this.lastMessage && this.lastMessage.divM && this.lastMessage.username == username) {
+            if (this.lastMessage && this.lastMessage.divM && (this.lastMessage.divM.isConnected || target.contains(this.lastMessage.divM)) && this.lastMessage.username == username && this.lastMessage.phase === speechPhase) {
               const msg = document.createElement("span");
               let cleanText = noXSS(msgText);
-              if (msgText.includes(`[${App_default.user.username}]`))
-                cleanText = cleanText.replaceAll(`${App_default.user.username}`, `<span style="${App_default.settings.data.hideUsername ? "filter: blur(5px)" : "color: #ab1457; font-weight: bold"}">${App_default.user.username}</span>`);
+              if (this.viewerUsername() && msgText.includes(`[${this.viewerUsername()}]`))
+                cleanText = cleanText.replaceAll("[" + noXSS(this.viewerUsername()) + "]", () => `[<span style="${App_default.settings.data.hideUsername ? "filter: blur(5px)" : "color: #ab1457; font-weight: bold"}">${noXSS(this.viewerUsername())}</span>]`);
               processEmojis(
                 msg,
                 cleanText
@@ -22797,18 +25789,23 @@
                 msg,
                 messageStyle
               );
+              msg.dataset.chatIndex = String(index2);
+              this.finishRoomBubble(msg, messageStyle, m, color, dead, lastWord);
               this.lastMessage.divM.appendChild(
                 msg
               );
             } else {
               const div2 = document.createElement("div");
+              div2.className = "brc-row";
               div2.style.display = "flex";
               div2.style.textAlign = "left";
               div2.style.width = "100%";
               div2.style.boxSizing = "border-box";
               div2.style.alignItems = "flex-start";
               const avatar = document.createElement("img");
-              getAvatarImg(user ?? username).then((e) => avatar.src = e);
+              bindChatAvatar(avatar, user ?? username);
+              avatar.className = "brc-avatar";
+              avatar.alt = "";
               avatar.style.borderRadius = "100%";
               avatar.width = 35;
               avatar.height = 35;
@@ -22817,6 +25814,7 @@
               avatar.onmousedown = (e) => e.preventDefault();
               avatar.onclick = () => ProfileInfo(playerObjectId);
               const divM = document.createElement("div");
+              divM.className = "brc-column";
               divM.style.display = "flex";
               divM.style.flexDirection = "column";
               divM.style.justifyContent = "center";
@@ -22824,13 +25822,14 @@
               divM.style.flex = "1 1 0";
               divM.style.minWidth = "0";
               divM.style.width = "0";
-              const userDecorations = this.isGame ? {} : user?.dcrs && typeof user.dcrs === "object" ? user.dcrs : username === App_default.user.username ? this.roomOwnDecorations : {};
+              const userDecorations = this.isGame ? {} : user?.dcrs && typeof user.dcrs === "object" ? user.dcrs : username === this.viewerUsername() ? this.roomOwnDecorations : {};
               applyPhotoBorder(
                 avatar,
                 userDecorations,
                 3
               );
               const nick = document.createElement("div");
+              nick.className = "brc-nick";
               nick.style.display = "flex";
               nick.style.alignItems = "center";
               nick.style.gap = "5px";
@@ -22840,9 +25839,10 @@
               nick.style.position = "relative";
               nick.style.zIndex = "0";
               nick.style.isolation = "isolate";
-              if (this.isGame && App_default.settings.data.game.showIndexPlChat) {
+              const visibleIndex = this.playersData[playerObjectId]?.index;
+              if (this.isGame && App_default.settings.data.game.showIndexPlChat && typeof visibleIndex === "number" && Number.isInteger(visibleIndex)) {
                 const e = createElement("span", {
-                  text: (this.playersData[objectId]?.index ?? 0) + 1 + " ",
+                  text: visibleIndex + 1 + " ",
                   css: {
                     color: "#ab1457",
                     fontWeight: "bold",
@@ -22852,12 +25852,14 @@
                 nick.appendChild(e);
               }
               const nickWrap = document.createElement("span");
+              nickWrap.className = "brc-nick-wrap";
               nickWrap.style.display = "inline-flex";
               nickWrap.style.alignItems = "center";
               nickWrap.style.maxWidth = "100%";
               nickWrap.style.minWidth = "0";
               const nickText = document.createElement("span");
               nickText.textContent = username;
+              nickText.className = "brc-nick-text";
               nickText.style.fontSize = "17px";
               nickText.style.fontWeight = "700";
               nickText.style.lineHeight = "1.1";
@@ -22872,18 +25874,14 @@
                 nickText,
                 userDecorations,
                 {
-                  /*
-                    Use the same Android-like username geometry as Dashboard.
-                    The animation should stay a wide pill instead of collapsing
-                    tightly around the text in Room chat.
-                  */
                   backgroundPadding: "2px 9px",
                   animationPadding: isMobile() ? "2px 16px" : "3px 18px",
                   animationMinHeight: isMobile() ? "34px" : "38px",
-                  animationMinWidth: isMobile() ? "135px" : "152px",
+                  animationMinWidth: "min(" + (isMobile() ? 135 : 152) + "px, 100%)",
                   borderRadius: "9px"
                 }
               );
+              applyNeutralAnimationContrast(nickWrap, userDecorations);
               const vipVariant = String(
                 user?.[PacketDataKeys_default.VIP] ?? ""
               ).trim();
@@ -22894,14 +25892,15 @@
                 vip.style.flexShrink = "0";
                 nick.appendChild(vip);
               }
-              if (username == App_default.user.username && App_default.settings.data.hideUsername) {
+              if (username == this.viewerUsername() && App_default.settings.data.hideUsername) {
                 nick.style.filter = "blur(5px)";
               }
+              keepChatInputFocus(nick, this.input);
               nick.onclick = () => this.addNickToInput(username);
               const msg = document.createElement("span");
               let cleanText = noXSS(msgText);
-              if (msgText.includes(`[${App_default.user.username}]`))
-                cleanText = cleanText.replaceAll(`${App_default.user.username}`, `<span style="${App_default.settings.data.hideUsername ? "filter: blur(5px)" : "color: #ab1457; font-weight: bold"}">${App_default.user.username}</span>`);
+              if (this.viewerUsername() && msgText.includes(`[${this.viewerUsername()}]`))
+                cleanText = cleanText.replaceAll("[" + noXSS(this.viewerUsername()) + "]", () => `[<span style="${App_default.settings.data.hideUsername ? "filter: blur(5px)" : "color: #ab1457; font-weight: bold"}">${noXSS(this.viewerUsername())}</span>]`);
               processEmojis(msg, cleanText);
               msg.style.color = color;
               msg.style.fontSize = "16px";
@@ -22913,20 +25912,23 @@
                 msg,
                 messageStyle
               );
-              div2.appendChild(avatar);
+              msg.dataset.chatIndex = String(index2);
+              this.finishRoomBubble(msg, messageStyle, m, color, dead, lastWord);
+              div2.appendChild(this.roomChatAvatarWithPhase(avatar, speechPhase));
               div2.appendChild(divM);
               divM.appendChild(nick);
               divM.appendChild(msg);
-              this.messagesElem.appendChild(div2);
+              target.appendChild(div2);
               this.lastMessage = {
                 username,
+                phase: speechPhase,
                 divM
               };
             }
           } else {
             const div2 = document.createElement("div");
             const username = user?.[PacketDataKeys_default.USERNAME];
-            let msg = text2, color = "black", xssAllowed = false, nickElement = `<span style="${username == App_default.user.username && App_default.settings.data.hideUsername ? "filter: blur(5px)" : ""}">${username}</span>`, nick1Element = text2 && text2.split("#").length > 1 ? `<span style="${text2.split("#")[0] == App_default.user.username && App_default.settings.data.hideUsername ? "filter: blur(5px)" : ""}">${text2.split("#")[0]}</span>` : "", nick2Element = text2 && text2.split("#").length > 1 ? `<span style="${text2.split("#")[2] == App_default.user.username && App_default.settings.data.hideUsername ? "filter: blur(5px)" : ""}">${text2.split("#")[2]}</span>` : "", nick3Element = m[PacketDataKeys_default.USERNAME] ? `<span style="${m[PacketDataKeys_default.USERNAME]["0"][PacketDataKeys_default.USERNAME] == App_default.user.username && App_default.settings.data.hideUsername ? "filter: blur(5px)" : ""}">${m[PacketDataKeys_default.USERNAME]["0"][PacketDataKeys_default.USERNAME]}</span>` : "";
+            let msg = text2, color = "black", xssAllowed = false, nickElement = `<span style="${username == this.viewerUsername() && App_default.settings.data.hideUsername ? "filter: blur(5px)" : ""}">${noXSS(String(username ?? ""))}</span>`, nick1Element = text2 && text2.split("#").length > 1 ? `<span style="${text2.split("#")[0] == this.viewerUsername() && App_default.settings.data.hideUsername ? "filter: blur(5px)" : ""}">${noXSS(text2.split("#")[0])}</span>` : "", nick2Element = text2 && text2.split("#").length > 1 ? `<span style="${text2.split("#")[2] == this.viewerUsername() && App_default.settings.data.hideUsername ? "filter: blur(5px)" : ""}">${noXSS(text2.split("#")[2] ?? "")}</span>` : "", nick3Element = m[PacketDataKeys_default.USERNAME] ? `<span style="${m[PacketDataKeys_default.USERNAME]["0"]?.[PacketDataKeys_default.USERNAME] == this.viewerUsername() && App_default.settings.data.hideUsername ? "filter: blur(5px)" : ""}">${noXSS(String(m[PacketDataKeys_default.USERNAME]["0"]?.[PacketDataKeys_default.USERNAME] ?? ""))}</span>` : "";
             if (type == 2) {
               msg = `\u0418\u0433\u0440\u043E\u043A ${nickElement} \u0432\u043E\u0448\u0451\u043B`;
               color = "#186400";
@@ -22987,13 +25989,17 @@
             }
             div2.innerHTML = (xssAllowed ? msg : noXSS(msg)).replaceAll(`
 `, "<br/>");
+            div2.dataset.chatIndex = String(index2);
+            div2.className = "brc-system";
+            div2.dataset.tone = this.roomChatTone(color);
+            div2.dataset.event = String(type);
             div2.style.color = color;
             div2.style.userSelect = "text";
             div2.style.margin = "3px";
-            this.messagesElem.appendChild(div2);
+            target.appendChild(div2);
             this.lastMessage = {};
-            if (type == 24 && m[PacketDataKeys_default.USERNAME]) {
-              const t = this.kicks[m[PacketDataKeys_default.USERNAME]["0"][PacketDataKeys_default.PLAYER_OBJECT_ID]] ?? 10;
+            if (type == 24 && m[PacketDataKeys_default.USERNAME] && index2 === this.kickIndex) {
+              const t = this.kickSeconds;
               const timer = document.createElement("p");
               timer.style.margin = "5px";
               timer.textContent = `${t}`;
@@ -23001,10 +26007,11 @@
               const btnYes = document.createElement("button");
               btnYes.textContent = `\u0412\u044B\u0433\u043D\u0430\u0442\u044C`;
               btnYes.onclick = () => {
-                App_default.server.send(PacketDataKeys_default.KICK_USER_VOTE, {
+                if (this.kickIndex !== index2 || this.kickVoted || !this.tableReady() || !App_default.server.send(PacketDataKeys_default.KICK_USER_VOTE, {
                   [PacketDataKeys_default.ROOM_OBJECT_ID]: this.roomObjectId,
                   [PacketDataKeys_default.VOTE]: true
-                });
+                })) return;
+                this.kickVoted = true;
                 btnYes.disabled = true;
                 btnNo.disabled = true;
               };
@@ -23012,24 +26019,17 @@
               const btnNo = document.createElement("button");
               btnNo.textContent = `\u041D\u0435 \u0432\u044B\u0433\u043E\u043D\u044F\u0442\u044C`;
               btnNo.onclick = () => {
-                App_default.server.send(PacketDataKeys_default.KICK_USER_VOTE, {
+                if (this.kickIndex !== index2 || this.kickVoted || !this.tableReady() || !App_default.server.send(PacketDataKeys_default.KICK_USER_VOTE, {
                   [PacketDataKeys_default.ROOM_OBJECT_ID]: this.roomObjectId,
                   [PacketDataKeys_default.VOTE]: false
-                });
+                })) return;
+                this.kickVoted = true;
                 btnYes.disabled = true;
                 btnNo.disabled = true;
               };
               div2.appendChild(btnNo);
-              this.on("message", (data2) => {
-                if (data2[PacketDataKeys_default.TYPE] == PacketDataKeys_default.KICK_TIMER) {
-                  const t2 = data2[PacketDataKeys_default.TIMER];
-                  timer.textContent = t2;
-                  if (t2 < 1) {
-                    delete this.kicks[m[PacketDataKeys_default.USERNAME][0][PacketDataKeys_default.PLAYER_OBJECT_ID]];
-                    this.removeByKey("kick");
-                  }
-                }
-              }).key("kick");
+              btnYes.disabled = btnNo.disabled = index2 !== this.kickIndex || this.kickVoted;
+              if (index2 === this.kickIndex) this.kickTimer = timer;
             }
             if (type == 2 || type == 3) {
               if (this.joinLeaveMessages[username])
@@ -23037,27 +26037,8 @@
               this.joinLeaveMessages[username] = div2;
             }
           }
-          const appendedTopLevel = this.messagesElem.children.length > childrenBefore;
-          if (deleteFirst && appendedTopLevel && this.messagesElem.firstElementChild) {
-            this.messagesElem.removeChild(
-              this.messagesElem.firstElementChild
-            );
-          }
-          const isMe = playerObjectId === App_default.user.playerObjectId;
-          if (isMe || wasNearBottom) {
-            const pinToBottom = () => {
-              const maxScroll = Math.max(
-                0,
-                this.messagesElem.scrollHeight - this.messagesElem.clientHeight
-              );
-              this.messagesElem.scrollTop = maxScroll;
-            };
-            pinToBottom();
-            requestAnimationFrame(pinToBottom);
-          }
         }
         addNickToInput(username) {
-          const isFocused = document.activeElement == this.input;
           if (this.input.value.includes(`[${username}]`)) {
             const posStart = this.input.value.indexOf(`[${username}]`);
             const posEnd = this.input.value.lastIndexOf(`[${username}]`);
@@ -23071,26 +26052,23 @@
             }
           } else {
             if (["", " "].includes(this.input.value.substring((this.input.selectionStart ?? 1) - 1)))
-              insertAtCaret(this.input, `[${username}] `);
+              insertAtCaret(this.input, `[${username}] `, false);
             else
-              insertAtCaret(this.input, ` [${username}] `);
+              insertAtCaret(this.input, ` [${username}] `, false);
           }
           this.input.dispatchEvent(
             new Event("input", { bubbles: true })
           );
-          if (isFocused && document.activeElement !== this.input) {
-            this.input.focus({
-              preventScroll: true
-            });
-          }
         }
         sendMessage(message, options = {}) {
+          if (!this.tableReady()) return false;
+          if (this.isHistory) return;
           if (message.startsWith(App_default.settings.data.game.barmanEffect)) {
             const symbols = "?!&@#%^~<>*";
             message = Array.from({ length: [...message].length - 1 }, () => symbols[Math.random() * symbols.length | 0]).join("");
           }
-          if (CommandManager_default.executeCommand(message)) return;
-          App_default.server.send(PacketDataKeys_default.ROOM_MESSAGE_CREATE, {
+          if (CommandManager_default.executeCommand(message)) return true;
+          return App_default.server.send(PacketDataKeys_default.ROOM_MESSAGE_CREATE, {
             [PacketDataKeys_default.MESSAGE]: {
               [PacketDataKeys_default.MESSAGE_STYLE]: options.messageStyle ?? 0,
               [PacketDataKeys_default.MESSAGE_STICKER]: options.messageSticker ?? false,
@@ -23101,6 +26079,8 @@
           });
         }
         async openInviteFriends() {
+          const inviteSocket = App_default.server.webSocket;
+          const currentInvite = () => this.currentLoad(inviteSocket) && this.inviteFriendsOverlay === overlay;
           if (!this.shouldShowInviteFriendsButton()) {
             return;
           }
@@ -23226,7 +26206,7 @@
                 [PacketDataKeys_default.ROOM_MODEL_TYPE]: this.modelType
               }
             );
-            invitePacket = await App_default.server.awaitPacket(
+            invitePacket = await this.readPacket(
               [
                 PacketDataKeys_default.FRIENDS_IN_INVITE_LIST,
                 PacketDataKeys_default.GET_FRIENDS_IN_INVITE_LIST
@@ -23235,6 +26215,7 @@
             );
           } catch {
           }
+          if (!currentInvite()) return;
           let friendRows = extractFriends(invitePacket);
           if (friendRows === null) {
             try {
@@ -23245,7 +26226,8 @@
                   [PacketDataKeys_default.TOKEN]: App_default.user.token
                 }
               );
-              const fallback = await App_default.server.awaitPacket(
+              if (!currentInvite()) return;
+              const fallback = await this.readPacket(
                 PacketDataKeys_default.FRIENDSHIP_LIST,
                 1700
               );
@@ -23416,6 +26398,7 @@
             const setInvited = (invited) => {
               invite.disabled = invited;
               invite.textContent = invited ? "\u2713 \u041E\u0442\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u043E" : "\u{1F465}\uFF0B \u041F\u0440\u0438\u0433\u043B\u0430\u0441\u0438\u0442\u044C";
+              invite.classList.toggle("bfa-primary", !invited);
               invite.style.background = invited ? "#8d8581" : "#d93d47";
               invite.style.opacity = invited ? ".82" : "1";
             };
@@ -23454,7 +26437,7 @@
               );
               let answer = null;
               try {
-                answer = await App_default.server.awaitPacket(
+                answer = await this.readPacket(
                   [
                     PacketDataKeys_default.USER_IS_NOT_VIP_TO_INVITE_FRIENDS_IN_ROOM,
                     PacketDataKeys_default.FRIEND_IS_INVITED,
@@ -23464,6 +26447,7 @@
                 );
               } catch {
               }
+              if (!currentInvite()) return;
               if (answer?.[PacketDataKeys_default.TYPE] === PacketDataKeys_default.USER_IS_NOT_VIP_TO_INVITE_FRIENDS_IN_ROOM) {
                 invite.disabled = false;
                 setInvited(false);
@@ -23477,6 +26461,7 @@
                 await new Promise(
                   (resolve) => setTimeout(resolve, delay)
                 );
+                if (!currentInvite()) return;
                 try {
                   App_default.server.send(
                     PacketDataKeys_default.GET_FRIENDS_IN_INVITE_LIST,
@@ -23487,13 +26472,14 @@
                       [PacketDataKeys_default.ROOM_MODEL_TYPE]: this.modelType
                     }
                   );
-                  const checkPacket = await App_default.server.awaitPacket(
+                  const checkPacket = await this.readPacket(
                     [
                       PacketDataKeys_default.FRIENDS_IN_INVITE_LIST,
                       PacketDataKeys_default.GET_FRIENDS_IN_INVITE_LIST
                     ],
                     1200
                   );
+                  if (!currentInvite()) return;
                   const checkRows = extractFriends(checkPacket) ?? [];
                   const target = checkRows.find((entry) => {
                     const user = entry?.[PacketDataKeys_default.FRIEND] ?? entry?.[PacketDataKeys_default.USER] ?? entry ?? {};
@@ -23526,43 +26512,241 @@
             body.appendChild(row);
           }
         }
+        // Only the official per-game reward packet supplies earned amounts. Never
+        // subtract account balances or infer rewards from a win/loss message.
+        captureEndGamePacket(packet) {
+          const team = packet.t;
+          if (team === 0 || team === 1 || team === 2) {
+            this.endGameResult = team === 0 ? "draw" : team === 1 ? "peaceful" : "mafia";
+            this.endGameWinnerFromPacket = true;
+          }
+          const amount = (value2) => typeof value2 === "number" && Number.isSafeInteger(value2) ? value2 : void 0;
+          const rewards = this.endGameRewards;
+          rewards.experience ??= amount(packet.ex);
+          rewards.silver ??= amount(packet.scns);
+          rewards.rating ??= amount(packet.mmscr);
+          const item = packet.rwdi;
+          const decoration = packet.rwdd;
+          const validItem = (value2) => value2 && typeof value2.bio === "string" && value2.bio.trim() !== "";
+          const isMap = (value2) => !!value2 && typeof value2 === "object" && !Array.isArray(value2);
+          if (validItem(item) && isMap(item.itmps) && (item.itmt === 0 || item.itmt === "0" || item.itmt === "Vip")) rewards.item ??= "VIP";
+          const decorationLabels = ["\u0410\u043D\u0438\u043C\u0430\u0446\u0438\u044F \u043D\u0438\u043A\u043D\u0435\u0439\u043C\u0430", "\u0424\u043E\u043D \u043D\u0438\u043A\u043D\u0435\u0439\u043C\u0430", "\u0422\u0435\u043D\u044C \u043D\u0438\u043A\u043D\u0435\u0439\u043C\u0430", "\u0426\u0432\u0435\u0442 \u043D\u0438\u043A\u043D\u0435\u0439\u043C\u0430", "\u0410\u043D\u0438\u043C\u0430\u0446\u0438\u044F \u043F\u0440\u043E\u0444\u0438\u043B\u044F", "\u0426\u0432\u0435\u0442 \u043F\u0440\u043E\u0444\u0438\u043B\u044F", "\u0424\u043E\u043D \u043F\u0440\u043E\u0444\u0438\u043B\u044F", "\u0410\u043D\u0438\u043C\u0438\u0440\u043E\u0432\u0430\u043D\u043D\u0430\u044F \u0440\u0430\u043C\u043A\u0430", "\u0420\u0430\u043C\u043A\u0430 \u0444\u043E\u0442\u043E\u0433\u0440\u0430\u0444\u0438\u0438"];
+          const decorationNames = ["UsernameAnimation", "UsernameBackground", "UsernameShadow", "UsernameText", "ProfileAnimation", "ProfileMainColor", "ProfileBackground", "PhotoBorderAnimation", "PhotoBorder"];
+          if (validItem(decoration) && isMap(decoration.dp)) {
+            const index2 = typeof decoration.dt === "number" ? decoration.dt : typeof decoration.dt === "string" && /^[0-8]$/.test(decoration.dt) ? Number(decoration.dt) : decorationNames.indexOf(decoration.dt);
+            if (Number.isInteger(index2) && index2 >= 0 && index2 < decorationLabels.length) rewards.decoration ??= decorationLabels[index2];
+          }
+        }
+        resetEndGameResult() {
+          this.endGameCard?.box.destroy();
+          this.endGameCard = void 0;
+          this.endGameResult = null;
+          this.endGameResultNotified = false;
+          this.endGameWinnerFromPacket = false;
+          this.endGameRewards = {};
+          this.removeTimeout("bafia-result-check");
+          this.removeTimeout("bafia-result-recheck");
+        }
+        rememberCreatedRoom() {
+          const account = App_default.user.objectId;
+          if (!account || this.options.creationAccountId !== account || !this.roomObjectId || this.modelType !== 0) return;
+          this.options.creationAccountId = void 0;
+          _Room.createdRooms.set(String(this.roomObjectId), String(account));
+          if (_Room.createdRooms.size > 32) _Room.createdRooms.delete(_Room.createdRooms.keys().next().value);
+        }
+        isEndGameParticipant() {
+          const id = this.viewerPlayerId();
+          return !this.isHistory && !!id && this.confirmedViewer === id;
+        }
+        canCreateNextRoom() {
+          const account = App_default.user.objectId;
+          return this.status === 4 && !this.isHistory && !this.options.isMM && this.modelType === 0 && this.isEndGameParticipant() && !!account && !!this.roomObjectId && _Room.createdRooms.get(String(this.roomObjectId)) === String(account);
+        }
         showEndGameResultIfReady() {
-          if (this.isHistory || this.endGameResultNotified || !this.endGameResult) {
-            return;
-          }
-          if (this.endGameResult === "draw") {
-            this.endGameResultNotified = true;
-            MessageBox_default(
-              `\u{1F91D} \u041D\u0418\u0427\u042C\u042F!
-
-\u0418\u0433\u0440\u0430 \u0437\u0430\u0432\u0435\u0440\u0448\u0438\u043B\u0430\u0441\u044C \u0431\u0435\u0437 \u043F\u043E\u0431\u0435\u0434\u0438\u0442\u0435\u043B\u044F.`
-            );
-            return;
-          }
+          if (this.lifecycleClosed || App_default.screen !== this || !this.isInitialized || this.isHistory || this.status !== 4 || !this.endGameResult) return;
+          const participant = this.isEndGameParticipant();
           const myRole = this.me()?.role;
-          if (typeof myRole !== "number") {
+          const draw = this.endGameResult === "draw";
+          if (!participant) {
+            this.endGameCard?.create.remove();
             return;
           }
-          const myTeamIsMafia = isMafia(myRole);
+          if (!draw && (typeof myRole !== "number" || !Number.isInteger(myRole) || myRole < 1 || myRole > 11)) return;
           const mafiaWon = this.endGameResult === "mafia";
-          const didWin = mafiaWon ? myTeamIsMafia : !myTeamIsMafia;
-          this.endGameResultNotified = true;
-          if (didWin) {
-            MessageBox_default(
-              mafiaWon ? `\u{1F3C6} \u041F\u041E\u0411\u0415\u0414\u0410!
-
-\u041C\u0430\u0444\u0438\u044F \u043F\u043E\u0431\u0435\u0434\u0438\u043B\u0430.` : `\u{1F3C6} \u041F\u041E\u0411\u0415\u0414\u0410!
-
-\u041C\u0438\u0440\u043D\u044B\u0435 \u0436\u0438\u0442\u0435\u043B\u0438 \u043F\u043E\u0431\u0435\u0434\u0438\u043B\u0438.`
-            );
+          const outcome = draw ? "draw" : isMafia(myRole) === mafiaWon ? "win" : "loss";
+          if (!this.endGameCard && this.endGameResultNotified) return;
+          if (!this.endGameCard) {
+            this.input?.blur();
+            this.emojiPanel?.style.setProperty("display", "none");
+            this.closeMessageStylePicker?.();
+            const box = new Box({ title: "\u0418\u0442\u043E\u0433\u0438 \u043F\u0430\u0440\u0442\u0438\u0438", width: 340, height: 300 });
+            box.element.classList.add("bafia-game-result");
+            box.element.id = "bafia-match-result";
+            box.element.setAttribute("role", "dialog");
+            box.element.setAttribute("aria-modal", "true");
+            box.element.setAttribute("aria-label", "\u0418\u0442\u043E\u0433\u0438 \u043F\u0430\u0440\u0442\u0438\u0438");
+            box.element.style.width = "min(340px, calc(100% - 20px))";
+            box.element.style.height = "auto";
+            box.element.style.maxHeight = "calc(100% - 18px)";
+            box.element.style.overflowY = "auto";
+            const style = document.createElement("style");
+            style.textContent = `
+.bafia-game-result .bgr-content{display:grid;gap:9px;padding:12px;box-sizing:border-box;color:#121212;text-align:center}
+.bafia-game-result .bgr-content[data-outcome="win"] .bgr-title{color:#186400}
+.bafia-game-result .bgr-content[data-outcome="loss"] .bgr-title{color:#940000}
+.bafia-game-result .bgr-emblem{display:none}
+.bafia-game-result .bgr-head{display:grid;justify-items:center;gap:5px}
+.bafia-game-result .bgr-title{font-size:22px;margin:0}
+.bafia-game-result .bgr-sub,.bafia-game-result .bgr-caption,.bafia-game-result .bgr-note{margin:0;line-height:1.25}
+.bafia-game-result .bgr-rewards{display:grid;gap:8px}
+.bafia-game-result .bgr-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.bafia-game-result .bgr-metric{display:grid;padding:5px;border:1px solid #918782;border-radius:5px;gap:3px;min-width:0}
+.bafia-game-result .bgr-metric[data-wide=true]{grid-column:1/-1}
+.bafia-game-result .bgr-metric strong{font-size:17px;font-variant-numeric:tabular-nums}
+.bafia-game-result .bgr-item{display:flex;gap:7px;align-items:center;justify-content:center}
+.bafia-game-result .bgr-item svg{width:20px;height:20px;flex:none}
+.bafia-game-result .bgr-item small{display:block}
+.bafia-game-result .bgr-note{font-size:12px}
+.bafia-game-result .bgr-actions{display:flex;gap:6px;justify-content:center}
+#bafia-match-result .bgr-actions button{flex:1 1 auto;min-height:44px;min-width:0;padding:5px 8px;white-space:normal}
+`;
+            box.content.style.height = "auto";
+            const content2 = document.createElement("div");
+            content2.className = "bgr-content";
+            const header = document.createElement("div");
+            header.className = "bgr-head";
+            const emblem = document.createElement("div");
+            emblem.className = "bgr-emblem";
+            emblem.setAttribute("aria-hidden", "true");
+            const title = document.createElement("h2");
+            title.className = "bgr-title";
+            const subtitle = document.createElement("p");
+            subtitle.className = "bgr-sub";
+            header.append(emblem, title, subtitle);
+            const rewards = document.createElement("div");
+            rewards.className = "bgr-rewards";
+            rewards.setAttribute("aria-live", "polite");
+            const notice = document.createElement("p");
+            notice.className = "bgr-note";
+            notice.setAttribute("role", "status");
+            notice.hidden = true;
+            const actions = document.createElement("div");
+            actions.className = "bgr-actions";
+            const close = document.createElement("button");
+            close.type = "button";
+            close.textContent = "\u0417\u0430\u043A\u0440\u044B\u0442\u044C";
+            const create = document.createElement("button");
+            create.type = "button";
+            create.className = "bgr-create";
+            create.textContent = "\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u043D\u043E\u0432\u0443\u044E";
+            actions.append(close);
+            content2.append(header, rewards, notice, actions);
+            box.content.append(style, content2);
+            let closing = false;
+            const markClosing = () => {
+              closing = true;
+              close.disabled = true;
+              create.disabled = true;
+            };
+            box.on("close", markClosing);
+            box.on("destroy", () => {
+              markClosing();
+              if (this.endGameCard?.box === box) this.endGameCard = void 0;
+            });
+            close.onclick = () => {
+              if (!closing) {
+                markClosing();
+                void box.close();
+              }
+            };
+            create.onclick = () => {
+              if (closing || this.lifecycleClosed || App_default.screen !== this || !this.canCreateNextRoom()) return;
+              if (!this.tableReady()) {
+                notice.textContent = "\u041D\u0435\u0442 \u0441\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u044F. \u041F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u0435 \u043F\u043E\u0441\u043B\u0435 \u0432\u043E\u0441\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F \u0441\u0432\u044F\u0437\u0438.";
+                notice.hidden = false;
+                return;
+              }
+              markClosing();
+              box.destroy();
+              App_default.screen = new RoomCreation();
+            };
+            this.endGameCard = { box, content: content2, emblem, title, subtitle, rewards, actions, create };
+            this.endGameResultNotified = true;
+          }
+          const card = this.endGameCard;
+          if (card.content.dataset.outcome !== outcome) {
+            card.content.dataset.outcome = outcome;
+            const paths = {
+              win: '<path d="M8 4h8v6a4 4 0 0 1-8 0V4Zm0 2H4v2a4 4 0 0 0 4 4m8-6h4v2a4 4 0 0 1-4 4m-4 2v4m-4 2h8"/>',
+              loss: '<path d="M12 3 4 6v5c0 5 4 8.5 8 10 4-1.5 8-5 8-10V6l-8-3Zm-3 6 6 6m0-6-6 6"/>',
+              draw: '<path d="M12 3v16m-7 2h14M5 6h14M5 6l-3 7h6L5 6Zm14 0-3 7h6l-3-7Z"/>'
+            };
+            card.emblem.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">' + paths[outcome] + "</svg>";
+            card.title.textContent = outcome === "win" ? "\u041F\u043E\u0431\u0435\u0434\u0430" : outcome === "loss" ? "\u041F\u043E\u0440\u0430\u0436\u0435\u043D\u0438\u0435" : "\u041D\u0438\u0447\u044C\u044F";
+            card.subtitle.textContent = draw ? "\u0418\u0433\u0440\u0430 \u0437\u0430\u0432\u0435\u0440\u0448\u0438\u043B\u0430\u0441\u044C \u0431\u0435\u0437 \u043F\u043E\u0431\u0435\u0434\u0438\u0442\u0435\u043B\u044F" : mafiaWon ? "\u041C\u0430\u0444\u0438\u044F \u043F\u043E\u0431\u0435\u0434\u0438\u043B\u0430" : "\u041C\u0438\u0440\u043D\u044B\u0435 \u0436\u0438\u0442\u0435\u043B\u0438 \u043F\u043E\u0431\u0435\u0434\u0438\u043B\u0438";
+          }
+          if (this.canCreateNextRoom()) {
+            if (!card.create.isConnected) card.actions.appendChild(card.create);
+          } else card.create.remove();
+          card.rewards.replaceChildren();
+          if (participant) {
+            const reward = this.endGameRewards;
+            const caption = document.createElement("p");
+            caption.className = "bgr-caption";
+            caption.textContent = "\u0412\u0430\u0448\u0438 \u043D\u0430\u0433\u0440\u0430\u0434\u044B \u0437\u0430 \u043F\u0430\u0440\u0442\u0438\u044E";
+            const metrics = document.createElement("div");
+            metrics.className = "bgr-metrics";
+            const metric = (label, value2, wide = false) => {
+              const tile = document.createElement("div");
+              tile.className = "bgr-metric";
+              if (wide) tile.dataset.wide = "true";
+              const key3 = document.createElement("span");
+              key3.textContent = label;
+              const number = document.createElement("strong");
+              number.textContent = value2 === void 0 ? "\u2014" : (value2 > 0 ? "+" : value2 < 0 ? "\u2212" : "") + Math.abs(value2).toLocaleString("ru-RU");
+              tile.dataset.sign = value2 === void 0 ? "missing" : String(Math.sign(value2));
+              tile.append(key3, number);
+              metrics.appendChild(tile);
+            };
+            metric("\u041E\u043F\u044B\u0442", reward.experience);
+            metric("\u0421\u0435\u0440\u0435\u0431\u0440\u043E", reward.silver);
+            const ranked = this.modelType === 1 || this.options.isMM === true;
+            if (ranked) metric("\u0420\u0435\u0439\u0442\u0438\u043D\u0433", reward.rating, true);
+            card.rewards.append(caption, metrics);
+            if (reward.experience === void 0 || reward.silver === void 0 || ranked && reward.rating === void 0) {
+              const note = document.createElement("p");
+              note.className = "bgr-note";
+              note.textContent = "\u2014 \u043D\u0435\u0442 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0451\u043D\u043D\u044B\u0445 \u0434\u0430\u043D\u043D\u044B\u0445 \u043E\u0442 \u0441\u0435\u0440\u0432\u0435\u0440\u0430";
+              card.rewards.appendChild(note);
+            }
+            if (ranked) for (const label of [reward.item, reward.decoration]) {
+              if (!label) continue;
+              const item = document.createElement("div");
+              item.className = "bgr-item";
+              item.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h18v4H3zM5 12v9h14v-9M12 8v13M12 8C5 8 5 2 9 3c2 0 3 5 3 5Zm0 0c7 0 7-6 3-5-2 0-3 5-3 5Z"/></svg>';
+              const details = document.createElement("div");
+              const name2 = document.createElement("strong");
+              name2.textContent = label;
+              const dest = document.createElement("small");
+              dest.textContent = "\u041F\u043E\u043B\u0443\u0447\u0435\u043D\u043E \u0432 \u0440\u044E\u043A\u0437\u0430\u043A";
+              details.append(name2, dest);
+              item.appendChild(details);
+              card.rewards.appendChild(item);
+            }
+          }
+        }
+        updateWaitingStatus(seconds = this.timer, countdown = false) {
+          const status = Number(this.status);
+          if (!this.infoElem || status === 4) return;
+          const hasTime = typeof seconds === "number" && Number.isFinite(seconds) && seconds > 0;
+          if (status === 3) {
+            this.infoElem.textContent = "\u0418\u0433\u0440\u0430 \u043D\u0430\u0447\u0430\u043B\u0430\u0441\u044C";
+          } else if (status === 2) {
+            this.infoElem.textContent = hasTime ? `\u041F\u043E\u0434\u0433\u043E\u0442\u043E\u0432\u043A\u0430 \xB7 ${seconds} \u0441` : "\u041F\u043E\u0434\u0433\u043E\u0442\u043E\u0432\u043A\u0430";
+          } else if (countdown && hasTime) {
+            this.infoElem.textContent = `\u0418\u0433\u0440\u0430 \u043D\u0430\u0447\u043D\u0451\u0442\u0441\u044F \u0447\u0435\u0440\u0435\u0437 ${seconds}`;
           } else {
-            MessageBox_default(
-              mafiaWon ? `\u{1F480} \u041F\u041E\u0420\u0410\u0416\u0415\u041D\u0418\u0415
-
-\u041C\u0430\u0444\u0438\u044F \u043F\u043E\u0431\u0435\u0434\u0438\u043B\u0430.` : `\u{1F480} \u041F\u041E\u0420\u0410\u0416\u0415\u041D\u0418\u0415
-
-\u041C\u0438\u0440\u043D\u044B\u0435 \u0436\u0438\u0442\u0435\u043B\u0438 \u043F\u043E\u0431\u0435\u0434\u0438\u043B\u0438.`
-            );
+            this.infoElem.textContent = "\u0420\u0435\u0433\u0438\u0441\u0442\u0440\u0430\u0446\u0438\u044F";
           }
         }
         updatePlayersWaiting(players) {
@@ -23571,16 +26755,16 @@
           const seenPlayerIds = /* @__PURE__ */ new Set();
           const normalizedPlayers = sourcePlayers.filter((player) => {
             const user = player?.[PacketDataKeys_default.PLAYER_USER];
-            const key2 = String(
+            const key3 = String(
               user?.[PacketDataKeys_default.PLAYER_OBJECT_ID] ?? player?.[PacketDataKeys_default.PLAYER_OBJECT_ID] ?? player?.[PacketDataKeys_default.OBJECT_ID] ?? ""
             );
-            if (!key2) {
+            if (!key3) {
               return true;
             }
-            if (seenPlayerIds.has(key2)) {
+            if (seenPlayerIds.has(key3)) {
               return false;
             }
-            seenPlayerIds.add(key2);
+            seenPlayerIds.add(key3);
             return true;
           });
           this.players = normalizedPlayers;
@@ -23653,7 +26837,7 @@
               const requestedPhoto = avatarPhoto;
               getAvatarImg(
                 playerUser,
-                { foreground: true }
+                { foreground: true, target: avatar }
               ).then((src) => {
                 if (!src || avatar.dataset.bafiaAvatarId !== requestedIdentity || avatar.dataset.bafiaAvatarPhoto !== requestedPhoto) {
                   return;
@@ -23676,20 +26860,25 @@
               2
             );
             const nameRow = document.createElement("div");
+            nameRow.classList.add("brc-waiting-name");
             nameRow.style.display = "flex";
             nameRow.style.alignItems = "center";
             nameRow.style.gap = "5px";
             nameRow.style.minWidth = "0";
+            nameRow.style.flex = "1 1 0";
+            nameRow.style.maxWidth = "100%";
             nameRow.style.position = "relative";
             nameRow.style.zIndex = "0";
             nameRow.style.isolation = "isolate";
             const nickWrap = document.createElement("span");
+            nickWrap.classList.add("brc-waiting-wrap");
             nickWrap.style.display = "inline-flex";
             nickWrap.style.alignItems = "center";
             nickWrap.style.minWidth = "0";
             const nickText = document.createElement("span");
             nickText.textContent = username;
             nickText.className = "black";
+            nickText.classList.add("brc-waiting-nick");
             nickText.style.fontSize = isMobile() ? "16px" : "17px";
             nickText.style.fontWeight = "700";
             nickText.style.lineHeight = "1.05";
@@ -23706,18 +26895,16 @@
               nickText,
               userDecorations,
               {
-                /*
-                  Same Android-like geometry already used on Dashboard.
-                  This keeps the waiting-room animation wide instead of
-                  squeezing it tightly around the nickname.
-                */
                 backgroundPadding: "2px 9px",
                 animationPadding: isMobile() ? "2px 11px" : "3px 14px",
                 animationMinHeight: isMobile() ? "34px" : "38px",
-                animationMinWidth: isMobile() ? "104px" : "120px",
+                animationMinWidth: "min(" + (isMobile() ? 104 : 120) + "px, 100%)",
                 borderRadius: "9px"
               }
             );
+            applyNeutralAnimationContrast(nickWrap, userDecorations);
+            nickWrap.style.flexShrink = "1";
+            nickWrap.style.maxWidth = "100%";
             const vipVariant = String(
               playerUser?.[PacketDataKeys_default.VIP] ?? ""
             ).trim();
@@ -23726,7 +26913,9 @@
               vip.textContent = vipVariant === "1" ? "\u{1F451}" : vipVariant;
               vip.style.flexShrink = "0";
               nameRow.appendChild(vip);
+              if (nickWrap.style.minWidth) nickWrap.style.minWidth = "max(0px, min(" + (isMobile() ? 104 : 120) + "px, calc(100% - 32px)))";
             }
+            keepChatInputFocus(nameRow, this.input);
             nameRow.onclick = () => this.addNickToInput(username);
             div2.appendChild(avatar);
             div2.appendChild(nameRow);
@@ -23742,6 +26931,11 @@
           return pl;
         }
         destroy() {
+          if (this.lifecycleClosed) return;
+          this.endGameCard?.box.destroy();
+          this.chatWindow?.destroy();
+          this.roomRecoveryStopped = true;
+          this.roomWatchdog.reset();
           const preservePlayer = this.preservePlayerOnDestroyOnce;
           this.preservePlayerOnDestroyOnce = false;
           this.closeMessageStylePicker?.();
@@ -23749,12 +26943,17 @@
           this.updateComposerAction = void 0;
           this.input?.blur();
           this.keyboardCleanup?.();
-          if (!preservePlayer) {
+          if (!preservePlayer && !this.isHistory && this.roomObjectId && (this.entrySent || this.admitted)) {
             App_default.server.send(PacketDataKeys_default.REMOVE_PLAYER, {
               [PacketDataKeys_default.ROOM_OBJECT_ID]: this.roomObjectId
             });
           }
-          super.destroy();
+          try {
+            this.initialTouchFocusCleanup?.();
+            super.destroy();
+          } finally {
+            this.restorePrivateViewportHost();
+          }
         }
       };
     }
@@ -23801,641 +27000,6 @@
       init_fs();
       init_App();
       init_Box();
-    }
-  });
-
-  // game/src/screen/RoomCreation.ts
-  var RoomCreation;
-  var init_RoomCreation = __esm({
-    "game/src/screen/RoomCreation.ts"() {
-      init_PacketDataKeys();
-      init_md5();
-      init_mobile();
-      init_utils();
-      init_App();
-      init_enums();
-      init_Resources();
-      init_Room();
-      init_Rooms();
-      init_Screen();
-      RoomCreation = class extends Screen {
-        data;
-        keyboardCleanup;
-        constructor() {
-          super("RoomCreation");
-          App_default.title = "\u0421\u043E\u0437\u0434\u0430\u043D\u0438\u0435 \u043A\u043E\u043C\u043D\u0430\u0442\u044B";
-          this.element.style.position = "relative";
-          this.element.style.width = "100%";
-          this.element.style.height = App_default.height + "px";
-          this.element.style.maxHeight = App_default.height + "px";
-          this.element.style.display = "flex";
-          this.element.style.flexDirection = "column";
-          this.element.style.overflow = "hidden";
-          this.element.style.boxSizing = "border-box";
-          this.element.style.transformOrigin = "top left";
-          (async () => this.element.style.background = `url(${await getBackgroundImg("menu3")}) 0% 0% / cover`)();
-          const header = document.createElement("div");
-          header.className = "header";
-          header.style.flexShrink = "0";
-          this.element.appendChild(header);
-          const back = document.createElement("button");
-          back.className = "back";
-          back.onclick = () => this.emit("back");
-          header.appendChild(back);
-          const backImg = document.createElement("img");
-          backImg.width = 24;
-          getTexture(`ui/Jb.png`).then((e) => backImg.src = e);
-          back.appendChild(backImg);
-          const title = document.createElement("label");
-          title.textContent = "\u0421\u043E\u0437\u0434\u0430\u043D\u0438\u0435 \u043A\u043E\u043C\u043D\u0430\u0442\u044B";
-          header.appendChild(title);
-          this.on("back", () => {
-            const active2 = document.activeElement;
-            if (active2 && typeof active2.blur === "function") {
-              active2.blur();
-            }
-            this.keyboardCleanup?.();
-            App_default.screen = new Rooms();
-          });
-          this.data = App_default.settings.data.roomCreate;
-          this.init();
-        }
-        createRoom(data2) {
-          App_default.server.send(PacketDataKeys_default.ROOM_CREATE, {
-            [PacketDataKeys_default.TOKEN]: App_default.user.token,
-            [PacketDataKeys_default.USER_OBJECT_ID]: App_default.user.objectId,
-            [PacketDataKeys_default.ROOM]: {
-              [PacketDataKeys_default.TITLE]: data2.title,
-              [PacketDataKeys_default.DAYTIME]: 0,
-              [PacketDataKeys_default.MIN_PLAYERS]: data2.minPlayers,
-              [PacketDataKeys_default.MAX_PLAYERS]: data2.maxPlayers,
-              [PacketDataKeys_default.MIN_LEVEL]: data2.minLevel,
-              [PacketDataKeys_default.SELECTED_ROLES]: data2.selectedRoles,
-              [PacketDataKeys_default.PASSWORD]: data2.password ? md5salt(data2.password) : "",
-              [PacketDataKeys_default.VIP_ENABLED]: data2.vip
-            }
-          });
-          App_default.screen = new Room("", {
-            sendRoomEnter: false
-          });
-        }
-        setupIOSKeyboard(form, inputs) {
-          if (!isMobile() || !isIOS()) {
-            return;
-          }
-          const viewport = window.visualViewport;
-          if (!viewport)
-            return;
-          const isStandaloneMode = window.matchMedia(
-            "(display-mode: standalone)"
-          ).matches || navigator.standalone === true;
-          let keyboardFocused = false;
-          let activeInput = null;
-          let viewportRaf = 0;
-          let baselineRefreshTimer = 0;
-          let keyboardOpenTransitionTimer = 0;
-          let blurTimer = 0;
-          let stableKeyboardInset = 0;
-          let restoringKeyboardScroll = false;
-          const appZoom = () => {
-            const zoom = Number(App_default.zoom);
-            return Number.isFinite(zoom) && zoom > 0.05 ? zoom : 1;
-          };
-          const iosAccessoryGapLogical = () => {
-            const visualGapPx = isStandaloneMode ? 20 : 30;
-            return visualGapPx / appZoom();
-          };
-          const readVisibleBottom = () => {
-            const offsetTop = Math.max(
-              0,
-              Number(viewport.offsetTop) || 0
-            );
-            const height2 = Math.max(
-              0,
-              Number(viewport.height) || 0
-            );
-            return offsetTop + height2;
-          };
-          let closedVisibleBottom = readVisibleBottom();
-          const refreshClosedBaseline = () => {
-            if (keyboardFocused)
-              return;
-            const value2 = readVisibleBottom();
-            if (Number.isFinite(value2) && value2 > 300) {
-              closedVisibleBottom = value2;
-            }
-          };
-          const ensureActiveInputVisible = () => {
-            requestAnimationFrame(() => {
-              if (!activeInput || document.activeElement !== activeInput) {
-                return;
-              }
-              const formRect = form.getBoundingClientRect();
-              const inputRect = activeInput.getBoundingClientRect();
-              const safeTop = formRect.top + 12;
-              const safeBottom = formRect.bottom - 12;
-              if (inputRect.bottom > safeBottom) {
-                form.scrollTop += (inputRect.bottom - safeBottom) / appZoom();
-              } else if (inputRect.top < safeTop) {
-                form.scrollTop -= (safeTop - inputRect.top) / appZoom();
-              }
-            });
-          };
-          const startKeyboardOpenTransition = () => {
-            if (isStandaloneMode)
-              return;
-            window.clearTimeout(
-              keyboardOpenTransitionTimer
-            );
-            this.element.style.transition = "padding-bottom 120ms ease-out";
-            keyboardOpenTransitionTimer = window.setTimeout(
-              () => {
-                this.element.style.transition = "";
-              },
-              420
-            );
-          };
-          const stopKeyboardOpenTransition = () => {
-            window.clearTimeout(
-              keyboardOpenTransitionTimer
-            );
-            this.element.style.transition = "";
-          };
-          const normalLayout = () => {
-            this.element.style.height = App_default.height + "px";
-            this.element.style.maxHeight = App_default.height + "px";
-            this.element.style.transform = "translate3d(0, 0, 0)";
-            this.element.style.paddingBottom = "0px";
-            window.scrollTo(0, 0);
-            const scrollingElement = document.scrollingElement;
-            if (scrollingElement) {
-              scrollingElement.scrollTop = 0;
-              scrollingElement.scrollLeft = 0;
-            }
-            document.documentElement.scrollTop = 0;
-            document.body.scrollTop = 0;
-          };
-          const applyStableKeyboardInset = () => {
-            this.element.style.height = App_default.height + "px";
-            this.element.style.maxHeight = App_default.height + "px";
-            this.element.style.transform = "translate3d(0, 0, 0)";
-            this.element.style.paddingBottom = `${Math.ceil(
-              stableKeyboardInset
-            )}px`;
-            ensureActiveInputVisible();
-          };
-          const restoreKeyboardScrollOrigin = () => {
-            if (!keyboardFocused || restoringKeyboardScroll) {
-              return;
-            }
-            const scrollingElement = document.scrollingElement;
-            const currentScroll = Math.max(
-              window.scrollY || 0,
-              scrollingElement?.scrollTop || 0
-            );
-            if (currentScroll <= 0)
-              return;
-            restoringKeyboardScroll = true;
-            if (scrollingElement)
-              scrollingElement.scrollTop = 0;
-            document.documentElement.scrollTop = 0;
-            document.body.scrollTop = 0;
-            window.scrollTo(0, 0);
-            queueMicrotask(() => {
-              restoringKeyboardScroll = false;
-            });
-          };
-          const keyboardLayout = () => {
-            if (!keyboardFocused || !activeInput) {
-              normalLayout();
-              return;
-            }
-            const offsetTop = Math.max(
-              0,
-              Number(viewport.offsetTop) || 0
-            );
-            const pageScroll = Math.max(
-              window.scrollY || 0,
-              document.scrollingElement?.scrollTop || 0
-            );
-            if (pageScroll > 1 || offsetTop > 1) {
-              restoreKeyboardScrollOrigin();
-              applyStableKeyboardInset();
-              return;
-            }
-            cancelAnimationFrame(
-              viewportRaf
-            );
-            viewportRaf = requestAnimationFrame(() => {
-              const rafOffsetTop = Math.max(
-                0,
-                Number(viewport.offsetTop) || 0
-              );
-              const rafPageScroll = Math.max(
-                window.scrollY || 0,
-                document.scrollingElement?.scrollTop || 0
-              );
-              if (rafPageScroll > 1 || rafOffsetTop > 1) {
-                restoreKeyboardScrollOrigin();
-                applyStableKeyboardInset();
-                return;
-              }
-              const visibleHeight = Math.max(
-                260,
-                Number(viewport.height) || App_default.height
-              );
-              const keyboardInset = Math.max(
-                0,
-                closedVisibleBottom - visibleHeight
-              );
-              const accessoryGap = isStandaloneMode || keyboardInset > 90 ? iosAccessoryGapLogical() : 0;
-              stableKeyboardInset = Math.max(
-                0,
-                Math.min(
-                  App_default.height * 0.65,
-                  keyboardInset + accessoryGap
-                )
-              );
-              applyStableKeyboardInset();
-            });
-          };
-          const onViewportChange = () => {
-            if (!keyboardFocused)
-              return;
-            if ((window.scrollY || 0) > 1 || (Number(viewport.offsetTop) || 0) > 1) {
-              restoreKeyboardScrollOrigin();
-              applyStableKeyboardInset();
-              return;
-            }
-            keyboardLayout();
-          };
-          const onKeyboardWindowScroll = () => {
-            if (keyboardFocused)
-              restoreKeyboardScrollOrigin();
-          };
-          const onInputFocus = (event) => {
-            refreshClosedBaseline();
-            activeInput = event.currentTarget;
-            keyboardFocused = true;
-            stableKeyboardInset = 0;
-            startKeyboardOpenTransition();
-            keyboardLayout();
-            for (const delay of [
-              60,
-              180,
-              320
-            ]) {
-              window.setTimeout(
-                keyboardLayout,
-                delay
-              );
-            }
-          };
-          const onInputBlur = () => {
-            window.clearTimeout(
-              blurTimer
-            );
-            blurTimer = window.setTimeout(
-              () => {
-                const next = document.activeElement;
-                if (next instanceof HTMLInputElement && inputs.includes(next)) {
-                  activeInput = next;
-                  return;
-                }
-                keyboardFocused = false;
-                activeInput = null;
-                stableKeyboardInset = 0;
-                restoringKeyboardScroll = false;
-                stopKeyboardOpenTransition();
-                normalLayout();
-                window.clearTimeout(
-                  baselineRefreshTimer
-                );
-                for (const delay of [
-                  50,
-                  140,
-                  280,
-                  480,
-                  750
-                ]) {
-                  window.setTimeout(
-                    normalLayout,
-                    delay
-                  );
-                }
-                baselineRefreshTimer = window.setTimeout(
-                  () => {
-                    refreshClosedBaseline();
-                    normalLayout();
-                  },
-                  850
-                );
-              },
-              0
-            );
-          };
-          for (const input of inputs) {
-            input.addEventListener(
-              "focus",
-              onInputFocus
-            );
-            input.addEventListener(
-              "blur",
-              onInputBlur
-            );
-          }
-          window.addEventListener(
-            "scroll",
-            onKeyboardWindowScroll,
-            {
-              capture: true,
-              passive: true
-            }
-          );
-          viewport.addEventListener(
-            "resize",
-            onViewportChange
-          );
-          viewport.addEventListener(
-            "scroll",
-            onViewportChange
-          );
-          this.on("resize", () => {
-            if (keyboardFocused)
-              keyboardLayout();
-            else
-              normalLayout();
-          });
-          const onVisibilityChange = () => {
-            if (document.visibilityState === "visible" && !keyboardFocused) {
-              normalLayout();
-              window.clearTimeout(
-                baselineRefreshTimer
-              );
-              baselineRefreshTimer = window.setTimeout(
-                refreshClosedBaseline,
-                120
-              );
-            }
-          };
-          document.addEventListener(
-            "visibilitychange",
-            onVisibilityChange
-          );
-          this.keyboardCleanup = () => {
-            cancelAnimationFrame(
-              viewportRaf
-            );
-            window.clearTimeout(
-              baselineRefreshTimer
-            );
-            window.clearTimeout(
-              keyboardOpenTransitionTimer
-            );
-            window.clearTimeout(
-              blurTimer
-            );
-            stopKeyboardOpenTransition();
-            for (const input of inputs) {
-              input.removeEventListener(
-                "focus",
-                onInputFocus
-              );
-              input.removeEventListener(
-                "blur",
-                onInputBlur
-              );
-            }
-            window.removeEventListener(
-              "scroll",
-              onKeyboardWindowScroll,
-              true
-            );
-            viewport.removeEventListener(
-              "resize",
-              onViewportChange
-            );
-            viewport.removeEventListener(
-              "scroll",
-              onViewportChange
-            );
-            document.removeEventListener(
-              "visibilitychange",
-              onVisibilityChange
-            );
-            this.element.style.paddingBottom = "0px";
-            this.element.style.transition = "";
-            window.scrollTo(0, 0);
-            this.keyboardCleanup = void 0;
-          };
-          normalLayout();
-          refreshClosedBaseline();
-        }
-        init() {
-          const self2 = this;
-          const e = document.createElement("div");
-          e.style.display = "flex";
-          e.style.padding = "10px";
-          e.style.justifyContent = "flex-start";
-          e.style.flexDirection = "column";
-          e.style.flex = "1 1 auto";
-          e.style.minHeight = "0";
-          e.style.overflowX = "hidden";
-          e.style.overflowY = "auto";
-          e.style.boxSizing = "border-box";
-          e.style.setProperty(
-            "-webkit-overflow-scrolling",
-            "touch"
-          );
-          e.style.overscrollBehavior = "contain";
-          this.element.appendChild(e);
-          function addH(text2, { fontSize = 16, margin = "10px" } = {}) {
-            const h = document.createElement("p");
-            h.style.textAlign = "center";
-            h.style.fontSize = fontSize + "px";
-            h.style.margin = margin;
-            h.innerHTML = text2;
-            e.appendChild(h);
-          }
-          function addCheckbox(text2, key2, image) {
-            const div2 = document.createElement("div");
-            div2.style.display = "flex";
-            div2.style.alignItems = "center";
-            div2.style.padding = "3px";
-            e.appendChild(div2);
-            const img = document.createElement("img");
-            img.width = 25;
-            image.then((e2) => img.src = e2);
-            div2.appendChild(img);
-            const cb = document.createElement("input");
-            cb.style.zoom = "1.5";
-            cb.type = "checkbox";
-            cb.checked = typeof key2 == "string" ? !!self2.data[key2] : self2.data.selectedRoles.includes(key2);
-            cb.onchange = () => {
-              if (typeof key2 == "string") {
-                self2.data[key2] = cb.checked;
-              } else {
-                self2.data.selectedRoles = self2.data.selectedRoles.includes(key2) ? self2.data.selectedRoles.filter((v) => v !== key2) : [...self2.data.selectedRoles, key2];
-              }
-            };
-            div2.appendChild(cb);
-            const span = document.createElement("span");
-            span.textContent = text2;
-            div2.appendChild(span);
-          }
-          function addSlider(type) {
-            function attachTooltip(wrapper2, input, getText) {
-              const tip = document.createElement("div");
-              tip.className = "range-tooltip";
-              wrapper2.appendChild(tip);
-              function update() {
-                const minVal = Number(input.min);
-                const maxVal = Number(input.max);
-                const val2 = Number(input.value);
-                const width2 = wrapper2.clientWidth;
-                const px = (val2 - minVal) / (maxVal - minVal) * width2 / App_default.zoom / getZoom();
-                tip.style.left = px + "px";
-                tip.textContent = getText();
-              }
-              input.addEventListener("pointerdown", () => {
-                update();
-                tip.style.opacity = "1";
-              });
-              input.addEventListener("input", update);
-              function hide() {
-                tip.style.opacity = "0";
-              }
-              input.addEventListener("pointerup", hide);
-              input.addEventListener("pointercancel", hide);
-              input.addEventListener("pointerleave", hide);
-            }
-            if (type == "lvl") {
-              const wrapper2 = document.createElement("div");
-              wrapper2.style.position = "relative";
-              e.appendChild(wrapper2);
-              const el = document.createElement("input");
-              el.style.width = "100%";
-              el.type = "range";
-              el.min = "1";
-              el.max = "13";
-              el.value = String(self2.data.minLevel);
-              wrapper2.appendChild(el);
-              attachTooltip(wrapper2, el, () => `${el.value}`);
-              el.oninput = () => {
-                self2.data.minLevel = Number(el.value);
-              };
-              return;
-            }
-            const wrapper = document.createElement("div");
-            wrapper.className = "range-wrapper";
-            e.appendChild(wrapper);
-            const track = document.createElement("div");
-            track.className = "range-track";
-            wrapper.appendChild(track);
-            const active2 = document.createElement("div");
-            active2.className = "range-active";
-            wrapper.appendChild(active2);
-            const min = document.createElement("input");
-            const max = document.createElement("input");
-            attachTooltip(wrapper, min, () => String(self2.data.minPlayers));
-            attachTooltip(wrapper, max, () => String(self2.data.maxPlayers));
-            min.type = max.type = "range";
-            min.min = max.min = "1";
-            min.max = max.max = "21";
-            min.value = String(self2.data.minPlayers);
-            max.value = String(self2.data.maxPlayers);
-            function sync(source) {
-              let a = Number(min.value);
-              let b = Number(max.value);
-              if (a > b) {
-                if (source == min) b = a;
-                else a = b;
-              }
-              min.value = String(a);
-              max.value = String(b);
-              self2.data.minPlayers = a;
-              self2.data.maxPlayers = b;
-              const width2 = wrapper.clientWidth;
-              const leftPx = (a - 1) / (21 - 1) * width2 / App_default.zoom / getZoom();
-              const rightPx = (b - 1) / (21 - 1) * width2 / App_default.zoom / getZoom();
-              active2.style.left = leftPx + "px";
-              active2.style.width = rightPx - leftPx + "px";
-            }
-            min.oninput = () => sync(min);
-            max.oninput = () => sync(max);
-            wrapper.appendChild(min);
-            wrapper.appendChild(max);
-            sync();
-          }
-          const roomName = document.createElement("input");
-          roomName.className = "input-chat";
-          roomName.type = "text";
-          roomName.placeholder = `\u041D\u0430\u0437\u0432\u0430\u043D\u0438\u0435 \u043A\u043E\u043C\u043D\u0430\u0442\u044B`;
-          roomName.style.width = "100%";
-          roomName.style.boxSizing = "border-box";
-          roomName.style.fontSize = "16px";
-          roomName.style.minHeight = "40px";
-          roomName.style.margin = "2px 0 4px 0";
-          roomName.autocomplete = "off";
-          roomName.enterKeyHint = "done";
-          roomName.value = App_default.settings.data.roomCreate.title;
-          roomName.oninput = () => this.data.title = roomName.value;
-          e.appendChild(roomName);
-          addH(`\u041A\u043E\u043B\u0438\u0447\u0435\u0441\u0442\u0432\u043E \u0438\u0433\u0440\u043E\u043A\u043E\u0432`);
-          addSlider(`players`);
-          addH(`\u0423\u0440\u043E\u0432\u0435\u043D\u044C \u043A\u043E\u043C\u043D\u0430\u0442\u044B`);
-          addSlider(`lvl`);
-          addH(`\u0414\u043E\u043F\u043E\u043B\u043D\u0438\u0442\u0435\u043B\u044C\u043D\u044B\u0435 \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438`);
-          addCheckbox("VIP \u043A\u043E\u043C\u043D\u0430\u0442\u0430", "vip", getTexture(`vip/_u.png`));
-          addH(`\u0414\u043E\u043F\u043E\u043B\u043D\u0438\u0442\u0435\u043B\u044C\u043D\u044B\u0435 \u0440\u043E\u043B\u0438`, { margin: "10px 0 5px 0" });
-          addH(`\u041A\u043E\u043C\u0430\u043D\u0434\u0430 \u043C\u0430\u0444\u0438\u0438`, { fontSize: 13, margin: "5px" });
-          addCheckbox(`\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0440\u043E\u043B\u044C - \u0422\u0435\u0440\u0440\u043E\u0440\u0438\u0441\u0442`, 6, getRoleImg(6 /* TERRORIST */));
-          addCheckbox(`\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0440\u043E\u043B\u044C - \u0411\u0430\u0440\u043C\u0435\u043D`, 9, getRoleImg(9 /* BARMAN */));
-          addCheckbox(`\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0440\u043E\u043B\u044C - \u0418\u043D\u0444\u043E\u0440\u043C\u0430\u0442\u043E\u0440`, 11, getRoleImg(11 /* INFORMER */));
-          addH(`\u041A\u043E\u043C\u0430\u043D\u0434\u0430 \u043C\u0438\u0440\u043D\u044B\u0445 \u0436\u0438\u0442\u0435\u043B\u0435\u0439`, { fontSize: 13, margin: "5px" });
-          addCheckbox(`\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0440\u043E\u043B\u044C - \u0414\u043E\u043A\u0442\u043E\u0440`, 2, getRoleImg(2 /* DOCTOR */));
-          addCheckbox(`\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0440\u043E\u043B\u044C - \u041B\u044E\u0431\u043E\u0432\u043D\u0438\u0446\u0430`, 5, getRoleImg(5 /* LOVER */));
-          addCheckbox(`\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0440\u043E\u043B\u044C - \u0416\u0443\u0440\u043D\u0430\u043B\u0438\u0441\u0442`, 7, getRoleImg(7 /* JOURNALIST */));
-          addCheckbox(`\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0440\u043E\u043B\u044C - \u0422\u0435\u043B\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u0435\u043B\u044C`, 8, getRoleImg(8 /* BODYGUARD */));
-          addCheckbox(`\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0440\u043E\u043B\u044C - \u0428\u043F\u0438\u043E\u043D`, 10, getRoleImg(10 /* SPY */));
-          const roomPass = document.createElement("input");
-          roomPass.className = "input-chat";
-          roomPass.type = "password";
-          roomPass.placeholder = `\u041F\u0430\u0440\u043E\u043B\u044C (\u041E\u0441\u0442\u0430\u0432\u044C\u0442\u0435 \u043F\u0443\u0441\u0442\u044B\u043C \u0434\u043B\u044F \u0432\u044B\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044F)`;
-          roomPass.style.width = "100%";
-          roomPass.style.boxSizing = "border-box";
-          roomPass.style.fontSize = "16px";
-          roomPass.style.minHeight = "40px";
-          roomPass.style.margin = "6px 0 4px 0";
-          roomPass.autocomplete = "new-password";
-          roomPass.autocapitalize = "none";
-          roomPass.spellcheck = false;
-          roomPass.enterKeyHint = "done";
-          roomPass.value = App_default.settings.data.roomCreate.password;
-          roomPass.oninput = () => this.data.password = roomPass.value;
-          e.appendChild(roomPass);
-          this.setupIOSKeyboard(
-            e,
-            [
-              roomName,
-              roomPass
-            ]
-          );
-          const btnCreate = document.createElement("button");
-          btnCreate.textContent = "\u0421\u043E\u0437\u0434\u0430\u0442\u044C";
-          btnCreate.onclick = () => this.createRoom(this.data);
-          e.appendChild(btnCreate);
-        }
-        destroy() {
-          const active2 = document.activeElement;
-          if (active2 && typeof active2.blur === "function") {
-            active2.blur();
-          }
-          this.keyboardCleanup?.();
-          App_default.settings.data.roomCreate = this.data;
-          super.destroy();
-        }
-      };
     }
   });
 
@@ -24501,7 +27065,38 @@
   });
 
   // game/src/dialog/RoomPlayers.ts
+  function requestRoomPlayersSnapshot(roomId, active2, signal) {
+    const server = App_default.server;
+    const socket = server.webSocket;
+    const run = roomPlayersReadQueue.then(async () => {
+      if (signal.aborted || !active2() || App_default.server !== server || !server.currentSocket(socket) || !server.canSend()) return null;
+      const read = new AbortController();
+      const cancel = () => read.abort();
+      signal.addEventListener("abort", cancel, { once: true });
+      const owner = uncertainRoster.get(socket);
+      try {
+        const result = server.awaitPacket(PacketDataKeys_default.PLAYERS_IN_ROOM, 5e3, read.signal, (packet2) => {
+          const target = packet2[PacketDataKeys_default.ROOM_OBJECT_ID] ?? packet2[PacketDataKeys_default.ROOM]?.[PacketDataKeys_default.OBJECT_ID];
+          if (target == null ? owner !== void 0 && owner !== String(roomId) : String(target) !== String(roomId)) return false;
+          return Array.isArray(packet2[PacketDataKeys_default.PLAYERS]);
+        });
+        const sent = server.send(PacketDataKeys_default.GET_PLAYERS, { [PacketDataKeys_default.ROOM_OBJECT_ID]: roomId });
+        if (!sent) return null;
+        const packet = await result;
+        if (!packet) uncertainRoster.set(socket, owner === void 0 || owner === String(roomId) ? String(roomId) : null);
+        return !signal.aborted && server.currentSocket(socket) ? packet : null;
+      } finally {
+        signal.removeEventListener("abort", cancel);
+        cancel();
+      }
+    });
+    roomPlayersReadQueue = run.then(() => {
+    }, () => {
+    });
+    return run.catch(() => null);
+  }
   function getRoomStatusText(status) {
+    if (status === 4) return "\u0418\u0433\u0440\u0430 \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u0430";
     if (status === 3)
       return "\u0418\u0433\u0440\u0430 \u043D\u0430\u0447\u0430\u043B\u0430\u0441\u044C";
     if (status === 1 || status === 2)
@@ -24604,6 +27199,7 @@
         if (box.element.isConnected) {
           box.element.style.pointerEvents = "";
           closeBtn.style.visibility = "visible";
+          refreshSoon();
         }
       }
     };
@@ -24636,19 +27232,7 @@
       }
     });
     div2.appendChild(list);
-    App_default.server.send(
-      PacketDataKeys_default.GET_PLAYERS,
-      {
-        [PacketDataKeys_default.ROOM_OBJECT_ID]: roomId
-      }
-    );
-    const data2 = await App_default.server.awaitPacket(
-      PacketDataKeys_default.PLAYERS_IN_ROOM
-    );
-    const players = Array.isArray(
-      data2?.[PacketDataKeys_default.PLAYERS]
-    ) ? data2[PacketDataKeys_default.PLAYERS] : [];
-    for (const pl of players) {
+    const makePlayerRow = (pl) => {
       const playerObjectId = String(
         pl?.[PacketDataKeys_default.PLAYER_OBJECT_ID] ?? ""
       );
@@ -24677,6 +27261,7 @@
           boxSizing: "border-box"
         }
       });
+      avatar.dataset.bafiaAvatarPhoto = String(pl[PacketDataKeys_default.PHOTO] ?? pl.photo ?? "").trim();
       avatar.dataset.bafiaAvatarId = playerObjectId;
       const decorations = pl?.[PacketDataKeys_default.DECORATIONS] ?? pl?.dcrs ?? {};
       applyPhotoBorder(
@@ -24691,7 +27276,7 @@
       });
       getAvatarImg(
         pl,
-        { foreground: true }
+        { foreground: true, target: avatar }
       ).then((src) => {
         if (src)
           avatar.src = src;
@@ -24777,7 +27362,55 @@
         className: "black"
       });
       row.appendChild(alive);
-      list.appendChild(row);
+      return row;
+    };
+    const rowCache = /* @__PURE__ */ new Map();
+    const placeholder = document.createElement("div");
+    placeholder.style.padding = "12px";
+    placeholder.style.textAlign = "center";
+    placeholder.style.color = "#5e5552";
+    placeholder.textContent = "\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u0441\u043F\u0438\u0441\u043A\u0430\u2026";
+    list.appendChild(placeholder);
+    let hasSnapshot = false;
+    function renderRoomPlayers(players) {
+      const previousScroll = list.scrollTop;
+      const nextRows = [];
+      const nextKeys = /* @__PURE__ */ new Set();
+      players.forEach((pl, index2) => {
+        const id = String(pl?.[PacketDataKeys_default.PLAYER_OBJECT_ID] ?? "");
+        const key3 = id || "unknown:" + index2 + ":" + String(pl?.[PacketDataKeys_default.USERNAME] ?? "");
+        if (nextKeys.has(key3)) return;
+        nextKeys.add(key3);
+        const signature = JSON.stringify([
+          pl?.[PacketDataKeys_default.USERNAME],
+          pl?.[PacketDataKeys_default.PHOTO],
+          pl?.[PacketDataKeys_default.VIP],
+          pl?.[PacketDataKeys_default.ALIVE],
+          pl?.[PacketDataKeys_default.DECORATIONS] ?? pl?.dcrs
+        ]);
+        let cached = rowCache.get(key3);
+        if (!cached || cached.signature !== signature) {
+          cached = { row: makePlayerRow(pl), signature };
+          rowCache.set(key3, cached);
+        }
+        nextRows.push(cached.row);
+      });
+      for (const key3 of rowCache.keys()) {
+        if (!nextKeys.has(key3)) rowCache.delete(key3);
+      }
+      if (nextRows.length === 0) {
+        placeholder.textContent = "\u0412 \u043A\u043E\u043C\u043D\u0430\u0442\u0435 \u043D\u0435\u0442 \u0438\u0433\u0440\u043E\u043A\u043E\u0432";
+        nextRows.push(placeholder);
+      }
+      const keep = new Set(nextRows);
+      for (const child of Array.from(list.children)) {
+        if (!keep.has(child)) child.remove();
+      }
+      nextRows.forEach((row, index2) => {
+        if (list.children[index2] !== row) list.insertBefore(row, list.children[index2] ?? null);
+      });
+      list.scrollTop = previousScroll;
+      hasSnapshot = true;
     }
     const status = document.createElement("div");
     status.textContent = getRoomStatusText(roomStatus);
@@ -24811,8 +27444,110 @@
       }
     );
     div2.appendChild(btnOk);
+    const server = App_default.server;
+    const lifetime = new AbortController();
+    let stopped = false;
+    let inFlight = false;
+    let pendingRefresh = false;
+    let nextRefresh = 0;
+    let nextRefreshAt = 0;
+    let lastStart = 0;
+    let delayed = false;
+    const currentRoom = String(roomId);
+    const isWatching = () => !stopped && box.element.isConnected && !document.hidden && !playerProfileOpen && App_default.server === server;
+    function paintRoomStatus() {
+      status.textContent = getRoomStatusText(roomStatus) + (delayed ? " \xB7 \u043D\u0435 \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u043E" : "");
+      status.style.color = roomStatus === 0 ? "#1d7b16" : roomStatus === 1 || roomStatus === 2 ? "#79541f" : "#8a1d1d";
+    }
+    function clearScheduledRefresh() {
+      window.clearTimeout(nextRefresh);
+      nextRefresh = 0;
+      nextRefreshAt = 0;
+    }
+    function scheduleRefresh(delay = 5e3) {
+      if (!isWatching()) {
+        clearScheduledRefresh();
+        return;
+      }
+      const at = Date.now() + delay;
+      if (nextRefresh && nextRefreshAt <= at) return;
+      clearScheduledRefresh();
+      nextRefreshAt = at;
+      nextRefresh = window.setTimeout(() => {
+        nextRefresh = 0;
+        nextRefreshAt = 0;
+        void refreshRoster();
+      }, delay);
+    }
+    function refreshSoon() {
+      if (!isWatching()) return;
+      if (inFlight) {
+        pendingRefresh = true;
+        return;
+      }
+      scheduleRefresh(Math.max(350, 1200 - (Date.now() - lastStart)));
+    }
+    async function refreshRoster() {
+      if (!isWatching()) return;
+      if (inFlight) {
+        pendingRefresh = true;
+        return;
+      }
+      inFlight = true;
+      lastStart = Date.now();
+      const packet = await requestRoomPlayersSnapshot(roomId, isWatching, lifetime.signal);
+      inFlight = false;
+      if (!isWatching()) return;
+      if (packet) {
+        renderRoomPlayers(packet[PacketDataKeys_default.PLAYERS]);
+        delayed = false;
+      } else {
+        delayed = true;
+        if (!hasSnapshot) placeholder.textContent = "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u043E\u043B\u0443\u0447\u0438\u0442\u044C \u0441\u043F\u0438\u0441\u043E\u043A. \u041F\u043E\u0432\u0442\u043E\u0440\u044F\u0435\u043C\u2026";
+      }
+      paintRoomStatus();
+      const again = pendingRefresh;
+      pendingRefresh = false;
+      scheduleRefresh(again ? Math.max(350, 1200 - (Date.now() - lastStart)) : 5e3);
+    }
+    const onRoomPacket = (packet) => {
+      if (stopped || !packet) return;
+      const type = packet[PacketDataKeys_default.TYPE];
+      const lobby = packet[PacketDataKeys_default.ROOM_IN_LOBBY_STATE];
+      if (lobby && String(lobby[PacketDataKeys_default.ROOM_OBJECT_ID] ?? "") === currentRoom) {
+        refreshSoon();
+      } else if (type === PacketDataKeys_default.GAME_STATUS_IN_ROOMS_LIST && String(packet[PacketDataKeys_default.ROOM_OBJECT_ID] ?? "") === currentRoom) {
+        const nextStatus = Number(packet[PacketDataKeys_default.STATUS]);
+        if (Number.isInteger(nextStatus) && nextStatus >= 0 && nextStatus <= 4) {
+          roomStatus = nextStatus;
+          paintRoomStatus();
+        }
+        refreshSoon();
+      }
+    };
+    const onVisibility = () => {
+      if (document.hidden) clearScheduledRefresh();
+      else refreshSoon();
+    };
+    const stopRoomPlayersWatch = () => {
+      if (stopped) return;
+      stopped = true;
+      lifetime.abort();
+      clearScheduledRefresh();
+      server.off("message", onRoomPacket);
+      server.off("ready", refreshSoon);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+    server.on("message", onRoomPacket);
+    server.on("ready", refreshSoon);
+    box.on("close", stopRoomPlayersWatch);
+    document.addEventListener("visibilitychange", onVisibility);
+    box.on("destroy", stopRoomPlayersWatch);
+    paintRoomStatus();
+    void refreshRoster();
     await box.wait("destroy");
   }
+  var roomPlayersReadQueue, uncertainRoster;
   var init_RoomPlayers = __esm({
     "game/src/dialog/RoomPlayers.ts"() {
       init_PacketDataKeys();
@@ -24824,6 +27559,8 @@
       init_Decorations();
       init_Box();
       init_ProfileInfo();
+      roomPlayersReadQueue = Promise.resolve();
+      uncertainRoster = /* @__PURE__ */ new WeakMap();
     }
   });
 
@@ -24831,6 +27568,7 @@
   var defaultFilterOptions, Rooms;
   var init_Rooms = __esm({
     "game/src/screen/Rooms.ts"() {
+      init_HistoryStore();
       init_fs();
       init_App();
       init_PromptBox();
@@ -24846,7 +27584,6 @@
       init_LoadingBox();
       init_utils();
       init_RoomCreation();
-      init_md5();
       init_format();
       init_ConfirmBox();
       init_History();
@@ -24859,7 +27596,7 @@
         minPl: 5,
         maxPl: 21,
         minLvl: 1,
-        maxLvl: 11,
+        maxLvl: 14,
         friends: false,
         vip: false,
         withoutVip: false,
@@ -24878,7 +27615,7 @@
         search = "";
         filterOptions = { ...defaultFilterOptions };
         constructor() {
-          super("Rooms");
+          super("Rooms", true);
           App_default.title = "\u041A\u043E\u043C\u043D\u0430\u0442\u044B";
           this.element.style.overflow = "hidden";
           this.element.style.display = "flex";
@@ -24933,32 +27670,40 @@
           this.on("back", () => {
             App_default.screen = new Dashboard();
           });
+          this.on("message", (data2) => this.receiveListPacket(data2));
           this.init();
         }
-        async reconnect() {
-          super.reconnect();
-          this.rooms = [];
-          this.updateRooms();
-          App_default.server.send(PacketDataKeys_default.ADD_CLIENT_TO_ROOMS_LIST, {
-            [PacketDataKeys_default.USER_OBJECT_ID]: App_default.user.objectId,
-            [PacketDataKeys_default.TOKEN]: App_default.user.token
-          });
-          const data2 = await App_default.server.awaitPacket(PacketDataKeys_default.ROOMS);
-          const rooms = this.getRooms(data2[PacketDataKeys_default.ROOMS]);
-          for (const room of rooms) this.addRoom(room);
+        reconnect() {
+          void this.init();
         }
         async init() {
+          if (!this.beginLoad()) return;
           const self2 = this;
-          App_default.server.send(PacketDataKeys_default.ADD_CLIENT_TO_ROOMS_LIST, {
+          const socket = App_default.server.webSocket;
+          this.readyList = false;
+          this.pendingList = [];
+          const requested = App_default.server.send(PacketDataKeys_default.ADD_CLIENT_TO_ROOMS_LIST, {
             [PacketDataKeys_default.USER_OBJECT_ID]: App_default.user.objectId,
             [PacketDataKeys_default.TOKEN]: App_default.user.token
           });
-          const data2 = await App_default.server.awaitPacket(PacketDataKeys_default.ROOMS);
+          const data2 = requested ? await this.readPacket(PacketDataKeys_default.ROOMS) : null;
+          if (this.lifecycleClosed || this.loadSocket !== socket) return;
+          if (!requested || !this.currentLoad(socket) || !Array.isArray(data2?.[PacketDataKeys_default.ROOMS])) {
+            this.pendingList = void 0;
+            if (!requested) this.loadSocket = void 0;
+            this.networkError("\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u043E\u043B\u0443\u0447\u0438\u0442\u044C \u0441\u043F\u0438\u0441\u043E\u043A \u043A\u043E\u043C\u043D\u0430\u0442.", () => void this.init());
+            return;
+          }
+          if (this.div) {
+            this.acceptList(data2[PacketDataKeys_default.ROOMS]);
+            return;
+          }
           if (!await fs_default.existsFile(App_default.config.path + "/filter.json"))
             await fs_default.writeFile(App_default.config.path + "/filter.json", JSON.stringify(defaultFilterOptions));
           try {
             const filter = await fs_default.readFile(App_default.config.path + "/filter.json");
-            this.filterOptions = JSON.parse(filter);
+            this.filterOptions = { ...defaultFilterOptions, ...JSON.parse(filter) };
+            if (!Array.isArray(this.filterOptions.roles)) this.filterOptions.roles = [...defaultFilterOptions.roles];
           } catch {
           }
           if (this.filterOptions.version != 1) {
@@ -24966,6 +27711,7 @@
             this.filterOptions.enabled = false;
             await fs_default.writeFile(App_default.config.path + "/filter.json", JSON.stringify(this.filterOptions));
           }
+          if (!this.currentLoad(socket)) return;
           const filterElem = document.createElement("div");
           filterElem.className = "rooms-filter";
           filterElem.style.display = "none";
@@ -25004,7 +27750,7 @@
                 appendTo: box.content
               });
               let mainEl;
-              function add2(name2, value2, onChange, main = false) {
+              function add2(name2, value2, onChange, main = false, limits2) {
                 const isBool = typeof value2 == "boolean";
                 const isNum = typeof value2 == "number";
                 const el = createElement("div", {
@@ -25036,6 +27782,10 @@
                   },
                   appendTo: el
                 });
+                if (isNum && limits2) {
+                  val2.min = String(limits2[0]);
+                  val2.max = String(limits2[1]);
+                }
                 if (main)
                   mainEl = val2;
                 if (isBool) {
@@ -25048,7 +27798,11 @@
                   if (isBool) {
                     onChange(val2.checked);
                   } else if (isNum) {
-                    const parsed = parseInt(val2.value, 10);
+                    let parsed = parseInt(val2.value, 10);
+                    if (limits2) {
+                      parsed = Math.max(limits2[0], Math.min(limits2[1], isNaN(parsed) ? limits2[0] : parsed));
+                      val2.value = String(parsed);
+                    }
                     onChange(isNaN(parsed) ? 0 : parsed);
                   } else {
                     onChange(val2.value);
@@ -25079,7 +27833,7 @@
                 h.innerHTML = text2;
                 e.appendChild(h);
               }
-              function addRole(name2, key2, image) {
+              function addRole(name2, key3, image) {
                 const div2 = createElement("div", {
                   css: {
                     display: "flex",
@@ -25104,10 +27858,13 @@
                 const cb = document.createElement("input");
                 cb.style.zoom = "1.5";
                 cb.type = "checkbox";
-                cb.checked = self2.filterOptions.roles.includes(key2);
+                cb.checked = self2.filterOptions.roles.includes(key3);
                 cb.onchange = () => {
-                  self2.filterOptions.roles = self2.filterOptions.roles.includes(key2) ? self2.filterOptions.roles.filter((v) => v !== key2) : [...self2.filterOptions.roles, key2];
+                  self2.filterOptions.roles = self2.filterOptions.roles.includes(key3) ? self2.filterOptions.roles.filter((v) => v !== key3) : [...self2.filterOptions.roles, key3];
+                  self2.filterOptions.enabled = true;
+                  mainEl.checked = true;
                   self2.updateRooms();
+                  void fs_default.writeFile(App_default.config.path + "/filter.json", JSON.stringify(self2.filterOptions));
                 };
                 div2.appendChild(cb);
               }
@@ -25119,10 +27876,10 @@
                 filterBtn.click();
               });
               add2("\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0444\u0438\u043B\u044C\u0442\u0440", this.filterOptions.enabled, (v) => this.filterOptions.enabled = v, true);
-              add2("\u041C\u0438\u043D. \u0438\u0433\u0440\u043E\u043A\u043E\u0432", this.filterOptions.minPl, (v) => this.filterOptions.minPl = v);
-              add2("\u041C\u0430\u043A\u0441. \u0438\u0433\u0440\u043E\u043A\u043E\u0432", this.filterOptions.maxPl, (v) => this.filterOptions.maxPl = v);
-              add2("\u041C\u0438\u043D. \u043B\u0432\u043B", this.filterOptions.minLvl, (v) => this.filterOptions.minLvl = v);
-              add2("\u041C\u0430\u043A\u0441. \u043B\u0432\u043B", this.filterOptions.maxLvl, (v) => this.filterOptions.maxLvl = v);
+              add2("\u041C\u0438\u043D. \u0438\u0433\u0440\u043E\u043A\u043E\u0432", this.filterOptions.minPl, (v) => this.filterOptions.minPl = v, false, [5, 21]);
+              add2("\u041C\u0430\u043A\u0441. \u0438\u0433\u0440\u043E\u043A\u043E\u0432", this.filterOptions.maxPl, (v) => this.filterOptions.maxPl = v, false, [5, 21]);
+              add2("\u041C\u0438\u043D. \u043B\u0432\u043B", this.filterOptions.minLvl, (v) => this.filterOptions.minLvl = v, false, [1, 14]);
+              add2("\u041C\u0430\u043A\u0441. \u043B\u0432\u043B", this.filterOptions.maxLvl, (v) => this.filterOptions.maxLvl = v, false, [1, 14]);
               add2("\u0415\u0441\u0442\u044C \u0434\u0440\u0443\u0437\u044C\u044F \u0432 \u043A\u043E\u043C\u043D\u0430\u0442\u0435", this.filterOptions.friends, (v) => this.filterOptions.friends = v);
               add2("\u0422\u043E\u043B\u044C\u043A\u043E VIP \u043A\u043E\u043C\u043D\u0430\u0442\u044B", this.filterOptions.vip, (v) => this.filterOptions.vip = v);
               add2("\u0411\u0435\u0437 VIP \u043A\u043E\u043C\u043D\u0430\u0442", this.filterOptions.withoutVip, (v) => this.filterOptions.withoutVip = v);
@@ -25201,9 +27958,11 @@
            </svg>`,
               "\u0424\u0438\u043B\u044C\u0442\u0440"
             );
+            searchAction.setAttribute("aria-expanded", "false");
             searchAction.onclick = () => {
               const opening = filterElem.style.display === "none";
               filterElem.style.display = opening ? "block" : "none";
+              searchAction.setAttribute("aria-expanded", String(opening));
               if (opening) {
                 inputSearch.focus();
               } else {
@@ -25214,6 +27973,7 @@
             filterAction.onclick = () => filterBtn.click();
             this.on("keydown", (e) => {
               if (e.ctrlKey && e.key == "f") {
+                if (filterElem.style.display === "none") searchAction.click();
                 inputSearch.focus();
                 e.preventDefault();
               }
@@ -25228,8 +27988,7 @@
           this.div.style.boxSizing = "border-box";
           this.div.style.padding = "5px 0 8px";
           this.element.appendChild(this.div);
-          const rooms = this.getRooms(data2[PacketDataKeys_default.ROOMS]);
-          for (const room of rooms) this.addRoom(room);
+          this.acceptList(data2[PacketDataKeys_default.ROOMS]);
           const divBtns = document.createElement("div");
           divBtns.style.height = "64px";
           divBtns.style.display = "flex";
@@ -25253,78 +28012,273 @@
           btnCreateRoom.style.boxSizing = "border-box";
           btnCreateRoom.onclick = () => App_default.screen = new RoomCreation();
           divBtns.appendChild(btnCreateRoom);
-          this.on("message", (data3) => {
-            if (data3[PacketDataKeys_default.TYPE] == PacketDataKeys_default.ROOM_IN_LOBBY_STATE) {
-              const room = this.getRoomByObjectId(
-                data3[PacketDataKeys_default.ROOM_IN_LOBBY_STATE][PacketDataKeys_default.ROOM_OBJECT_ID]
-              );
-              if (room)
-                room.rils(data3[PacketDataKeys_default.ROOM_IN_LOBBY_STATE]);
-              this.refreshTitle();
-            } else if (data3[PacketDataKeys_default.TYPE] == PacketDataKeys_default.GAME_STATUS_IN_ROOMS_LIST) {
-              const room = this.getRoomByObjectId(
-                data3[PacketDataKeys_default.ROOM_OBJECT_ID]
-              );
-              if (room) {
-                room.room[PacketDataKeys_default.STATUS] = data3[PacketDataKeys_default.STATUS];
-              }
-              this.updateRooms();
-            } else if (data3[PacketDataKeys_default.TYPE] == PacketDataKeys_default.ADD) {
-              this.addRoom(data3[PacketDataKeys_default.ROOM], true);
-            } else if (data3[PacketDataKeys_default.TYPE] == PacketDataKeys_default.REMOVE) {
-              const room = this.getRoomByObjectId(data3[PacketDataKeys_default.ROOM_OBJECT_ID]);
-              const id = this.getRoomIdByObjectId(data3[PacketDataKeys_default.ROOM_OBJECT_ID]);
-              if (id >= 0)
-                this.rooms.splice(id, 1);
-              if (room && room.elem) {
-                room.elem.style.animation = "deleteRoom 1s ease-out forwards";
-                setTimeout(() => room.remove(), 1250);
-                this.refreshTitle();
-              } else {
-                this.updateRooms();
-              }
-            }
-          });
         }
-        // <ROOM_OBJECT_ID, data>
         rooms = [];
-        roomsId = 0;
-        getRoomByObjectId(objectId) {
-          return this.rooms.find((e) => e.room[PacketDataKeys_default.OBJECT_ID] == objectId);
+        byRoom = /* @__PURE__ */ new Map();
+        leaving = /* @__PURE__ */ new Map();
+        shown = 0;
+        pendingList;
+        readyList = false;
+        getRoomByObjectId(id) {
+          return this.byRoom.get(String(id));
         }
-        getRoomIdByObjectId(objectId) {
-          return this.rooms.findIndex((e) => e.room[PacketDataKeys_default.OBJECT_ID] == objectId);
+        receiveListPacket(data2) {
+          const k = PacketDataKeys_default;
+          const type = data2?.[k.TYPE];
+          if (type !== k.ADD && type !== k.REMOVE && type !== k.GAME_STATUS_IN_ROOMS_LIST && type !== k.ROOM_IN_LOBBY_STATE) return;
+          if (!this.currentLoad(App_default.server.webSocket)) return;
+          if (this.pendingList) {
+            this.pendingList.push(data2);
+            return;
+          }
+          if (!this.readyList) return;
+          if (type === k.ADD) return this.addRoom(data2[k.ROOM], true);
+          if (type === k.REMOVE) return this.removeRoom(String(data2[k.ROOM_OBJECT_ID]));
+          if (type === k.GAME_STATUS_IN_ROOMS_LIST) {
+            const row2 = this.getRoomByObjectId(data2[k.ROOM_OBJECT_ID]);
+            const raw = data2[k.STATUS];
+            const status = typeof raw === "string" && /^\d+$/.test(raw) ? Number(raw) : raw;
+            if (!row2 || !Number.isInteger(status) || status < 0 || status === row2.room[k.STATUS]) return;
+            this.changeRoom(row2, { ...row2.room, [k.STATUS]: status }, false);
+            return;
+          }
+          const state = data2[k.ROOM_IN_LOBBY_STATE];
+          const row = this.getRoomByObjectId(state?.[k.ROOM_OBJECT_ID]);
+          const count = state?.[k.PLAYERS_IN_ROOM];
+          if (!row || !Number.isInteger(count) || count < 0 || count === row.room[k.PLAYERS_NUM]) return;
+          row.room[k.PLAYERS_NUM] = count;
+          row.rils?.(state);
         }
         refreshTitle() {
-          const total = this.rooms.length;
-          const shown = this.rooms.filter(
-            (e) => this.filter(e.room)
-          ).length;
-          this.titleElem.textContent = "\u041A\u043E\u043C\u043D\u0430\u0442\u044B";
-          this.subtitleElem.textContent = `\u041F\u043E\u043A\u0430\u0437\u0430\u043D\u043E: ${shown} \u0438\u0437 ${total}`;
-          App_default.title = "\u041A\u043E\u043C\u043D\u0430\u0442\u044B";
+          const label = "\u041F\u043E\u043A\u0430\u0437\u0430\u043D\u043E: " + this.shown + " \u0438\u0437 " + this.rooms.length;
+          if (this.subtitleElem.textContent !== label) this.subtitleElem.textContent = label;
+          const button = this.headerActions.querySelector('[aria-label="\u0424\u0438\u043B\u044C\u0442\u0440"]');
+          const pressed = String(this.filterOptions.enabled);
+          if (button && button.getAttribute("aria-pressed") !== pressed) button.setAttribute("aria-pressed", pressed);
         }
-        getRooms(data2) {
-          const rooms = data2.sort((a, b) => {
-            const roomStatusDiff = a[PacketDataKeys_default.ROOM_STATUS] - b[PacketDataKeys_default.ROOM_STATUS];
-            if (roomStatusDiff !== 0) return roomStatusDiff;
-            const statusDiff = a[PacketDataKeys_default.STATUS] - b[PacketDataKeys_default.STATUS];
-            if (statusDiff !== 0) return statusDiff;
-            return a[PacketDataKeys_default.MIN_LEVEL] - b[PacketDataKeys_default.MIN_LEVEL];
-          });
-          return rooms;
+        compareRooms(a, b) {
+          const k = PacketDataKeys_default;
+          return (a[k.ROOM_STATUS] ?? 2) - (b[k.ROOM_STATUS] ?? 2) || a[k.STATUS] - b[k.STATUS] || a[k.MIN_LEVEL] - b[k.MIN_LEVEL];
         }
-        updateRooms() {
-          this.div.innerHTML = "";
-          let roomsData = [];
-          for (let room of this.rooms)
-            roomsData.push(room.room);
-          const rooms = this.getRooms(roomsData);
+        cardKey(room) {
+          const k = PacketDataKeys_default;
+          return JSON.stringify([
+            room[k.ROOM_STATUS],
+            room[k.MIN_LEVEL],
+            room[k.TITLE],
+            room[k.MIN_PLAYERS],
+            room[k.MAX_PLAYERS],
+            room[k.SELECTED_ROLES],
+            room[k.PASSWORD],
+            room[k.VIP],
+            room[k.FRIEND_IN_ROOM],
+            room[k.SAME_ROOM],
+            room.statusText
+          ]);
+        }
+        static statusLabel(state) {
+          return state == 0 ? "\u0420\u0435\u0433\u0438\u0441\u0442\u0440\u0430\u0446\u0438\u044F" : state == 3 ? "\u0418\u0433\u0440\u0430 \u043D\u0430\u0447\u0430\u043B\u0430\u0441\u044C" : "\u041F\u043E\u0434\u0433\u043E\u0442\u043E\u0432\u043A\u0430";
+        }
+        reconcileCard(row, room, animate = false) {
+          const k = PacketDataKeys_default;
+          const visible = this.filter(room);
+          const key3 = this.cardKey(room);
+          if (row.elem && (!visible || key3 !== row.key)) {
+            row.elem.remove();
+            row.elem = void 0;
+            row.rils = void 0;
+            this.shown--;
+          }
+          row.key = key3;
+          if (!row.elem) {
+            row.room = { ...room };
+            if (!visible) return;
+            const card = _Rooms.getRoomElement(row.room);
+            row.elem = card.elem;
+            row.rils = card.updateLobbyState;
+            if (animate) row.elem.style.animation = "newRoom 1s ease-out forwards";
+            this.shown++;
+            return;
+          }
+          if (row.room[k.STATUS] !== room[k.STATUS]) {
+            const status = row.elem.querySelector(".room-status");
+            status.textContent = _Rooms.statusLabel(room[k.STATUS]);
+            status.style.color = room[k.STATUS] == 0 ? "green" : "red";
+          }
+          if (row.room[k.PLAYERS_NUM] !== room[k.PLAYERS_NUM]) {
+            row.rils?.({ [k.PLAYERS_IN_ROOM]: room[k.PLAYERS_NUM] });
+          }
+          if (row.room !== room) Object.assign(row.room, room);
+        }
+        // Keep the first stationary visible card at its old offset when rows above
+        // it move. offsetTop is independent of the entry animation's transform.
+        rememberPosition(moving) {
+          const list = this.div;
+          const scroll = list.scrollTop;
+          if (scroll <= 0) return (_moved) => {
+          };
+          const bounds = list.getBoundingClientRect();
+          let lo = 0, hi = list.children.length;
+          while (lo < hi) {
+            const mid = lo + hi >>> 1;
+            if (list.children[mid].getBoundingClientRect().bottom <= bounds.top) lo = mid + 1;
+            else hi = mid;
+          }
+          const anchors = [];
+          for (let i = lo; i < list.children.length; i++) {
+            const node = list.children[i];
+            if (node.getBoundingClientRect().top >= bounds.bottom) break;
+            if (node !== moving && !node.inert) anchors.push({ node, offset: node.offsetTop });
+          }
+          return (moved) => {
+            const keep = anchors.find((a) => a.node.parentNode === list && !moved?.has(a.node));
+            const next = scroll + (keep ? keep.node.offsetTop - keep.offset : 0);
+            if (Math.abs(list.scrollTop - next) > 0.5) list.scrollTop = next;
+          };
+        }
+        acceptList(snapshot) {
+          const restore = this.rememberPosition();
+          for (const id of this.leaving.keys()) this.finishExit(id);
+          const incoming = /* @__PURE__ */ new Map();
+          for (const room of snapshot) {
+            const id = room?.[PacketDataKeys_default.OBJECT_ID];
+            if (id != null && id !== "") incoming.set(String(id), room);
+          }
+          for (const [id, row] of this.byRoom) {
+            if (incoming.has(id)) continue;
+            if (row.elem) {
+              row.elem.remove();
+              this.shown--;
+            }
+            this.byRoom.delete(id);
+          }
+          const moved = /* @__PURE__ */ new Set();
           this.rooms = [];
-          for (const room of rooms) {
-            this.addRoom(Object.assign({}, room));
+          for (const [id, room] of incoming) {
+            const row = this.byRoom.get(id) ?? { id, room };
+            if (row.elem && this.compareRooms(row.room, room) !== 0) {
+              moved.add(row.elem);
+              row.elem.remove();
+            }
+            this.byRoom.set(id, row);
+            this.reconcileCard(row, room);
+            this.rooms.push(row);
+          }
+          this.rooms.sort((a, b) => this.compareRooms(a.room, b.room));
+          this.placeList();
+          restore(moved);
+          const packets = this.pendingList ?? [];
+          this.pendingList = void 0;
+          this.readyList = true;
+          for (const packet of packets) this.receiveListPacket(packet);
+        }
+        placeList() {
+          if (!this.div.firstChild) {
+            const fragment = document.createDocumentFragment();
+            for (const row of this.rooms) if (row.elem) fragment.append(row.elem);
+            this.div.append(fragment);
+          } else {
+            let next = this.div.firstChild;
+            for (const { elem: elem2 } of this.rooms) {
+              if (!elem2) continue;
+              if (elem2 === next) next = next.nextSibling;
+              else this.div.insertBefore(elem2, next);
+            }
           }
           this.refreshTitle();
+        }
+        updateRooms() {
+          const restore = this.rememberPosition();
+          for (const id of this.leaving.keys()) this.finishExit(id);
+          for (const row of this.rooms) this.reconcileCard(row, row.room);
+          this.placeList();
+          restore();
+        }
+        changeRoom(row, data2, animate) {
+          const before = this.shown;
+          const index2 = this.rooms.indexOf(row);
+          const restore = this.rememberPosition(row.elem);
+          this.finishExit(row.id);
+          if (index2 >= 0) this.rooms.splice(index2, 1);
+          let pos = index2 < 0 ? this.rooms.length : index2;
+          while (pos > 0 && this.compareRooms(this.rooms[pos - 1].room, data2) > 0) pos--;
+          while (pos < this.rooms.length && this.compareRooms(this.rooms[pos].room, data2) < 0) pos++;
+          const old = row.elem;
+          this.reconcileCard(row, data2, animate);
+          this.rooms.splice(pos, 0, row);
+          if (row.elem && (old !== row.elem || pos !== index2)) {
+            let next = pos + 1;
+            while (next < this.rooms.length && !this.rooms[next].elem) next++;
+            const sibling = this.rooms[next]?.elem ?? null;
+            if (row.elem.parentNode !== this.div || row.elem.nextSibling !== sibling)
+              this.div.insertBefore(row.elem, sibling);
+          }
+          if (index2 < 0 || before !== this.shown) this.refreshTitle();
+          restore();
+        }
+        addRoom(room, animation = false) {
+          const k = PacketDataKeys_default;
+          if (room?.[k.OBJECT_ID] == null || room[k.OBJECT_ID] === "") return;
+          const id = String(room[k.OBJECT_ID]);
+          const row = this.byRoom.get(id);
+          if (row && row.key === this.cardKey(room) && row.room[k.STATUS] === room[k.STATUS]) {
+            const count = room[k.PLAYERS_NUM];
+            if (Number.isInteger(count) && count >= 0 && count !== row.room[k.PLAYERS_NUM]) {
+              row.room[k.PLAYERS_NUM] = count;
+              row.rils?.({ [k.PLAYERS_IN_ROOM]: count });
+            }
+            return;
+          }
+          if (row) return this.changeRoom(row, room, false);
+          const entry = { id, room };
+          this.byRoom.set(id, entry);
+          this.changeRoom(entry, room, animation);
+        }
+        finishExit(id) {
+          const node = this.leaving.get(id);
+          if (!node) return;
+          this.removeTimeout("room-exit:" + id);
+          this.leaving.delete(id);
+          node.remove();
+        }
+        removeRoom(id) {
+          const row = this.byRoom.get(id);
+          if (!row) return;
+          this.byRoom.delete(id);
+          this.rooms.splice(this.rooms.indexOf(row), 1);
+          const node = row.elem;
+          if (node) {
+            this.shown--;
+            node.inert = true;
+            node.style.pointerEvents = "none";
+            node.style.animation = "deleteRoom 1s ease-out forwards";
+            this.leaving.set(id, node);
+            this.setTimeout("room-exit:" + id, () => {
+              if (this.leaving.get(id) !== node) return;
+              const restore = this.rememberPosition(node);
+              this.finishExit(id);
+              restore();
+            }, 1250);
+          }
+          this.refreshTitle();
+        }
+        destroy() {
+          this.pendingList = void 0;
+          this.readyList = false;
+          this.leaving.clear();
+          this.byRoom.clear();
+          this.rooms.length = 0;
+          super.destroy();
+        }
+        // getRoleImg/getTexture cache completed reads. A single list render can
+        // request the same icon hundreds of times before the first read resolves.
+        static pendingIcons = /* @__PURE__ */ new Map();
+        static listIcon(key3, load) {
+          const current = _Rooms.pendingIcons.get(key3);
+          if (current) return current;
+          const pending = load().finally(() => _Rooms.pendingIcons.delete(key3));
+          _Rooms.pendingIcons.set(key3, pending);
+          return pending;
         }
         filter(room) {
           if (!room) return false;
@@ -25346,7 +28300,7 @@
           if (!room[PacketDataKeys_default.PASSWORD] && this.filterOptions.withPassword) return false;
           if (room[PacketDataKeys_default.PASSWORD] && this.filterOptions.withoutPassword) return false;
           if (!room[PacketDataKeys_default.FRIEND_IN_ROOM] && this.filterOptions.friends) return false;
-          const roomRoles = room[PacketDataKeys_default.SELECTED_ROLES] || [];
+          const roomRoles = Array.isArray(room[PacketDataKeys_default.SELECTED_ROLES]) ? room[PacketDataKeys_default.SELECTED_ROLES] : [];
           const hasMatch = roomRoles.some((role) => this.filterOptions.roles.includes(role));
           if (this.filterOptions.noRoles) {
             if (hasMatch) return false;
@@ -25356,7 +28310,7 @@
           return true;
         }
         static orderRoles = [2, 7, 10, 11, 9, 5, 6, 8];
-        static getRoomElement(room) {
+        static getRoomElement(room, listStyle = false) {
           const isHistory = typeof room.isHistory == "boolean" && room.isHistory;
           const isProfileInfo = typeof room[PacketDataKeys_default.SAME_ROOM] == "boolean";
           const objectId = room[PacketDataKeys_default.OBJECT_ID];
@@ -25365,7 +28319,7 @@
           const myStatus = typeof rawMyStatus == "number" ? rawMyStatus : 2;
           const statusText = room.statusText;
           const rank = level == 3 ? 2 : level == 5 ? 3 : level == 7 ? 4 : level == 9 ? 5 : level == 11 ? 6 : 1;
-          const selectedRoles = room[PacketDataKeys_default.SELECTED_ROLES] ?? [];
+          const selectedRoles = Array.isArray(room[PacketDataKeys_default.SELECTED_ROLES]) ? room[PacketDataKeys_default.SELECTED_ROLES] : [];
           const hasPassword = room[PacketDataKeys_default.PASSWORD];
           const friends = room[PacketDataKeys_default.FRIEND_IN_ROOM];
           let clickType = "";
@@ -25376,8 +28330,11 @@
           };
           let viewRoomPlayersCallback = () => {
           };
+          let prompting = false;
           async function join() {
+            const owner = App_default.screen;
             await new Promise((res) => setTimeout(res, 0));
+            if (prompting || owner !== App_default.screen || !div2.isConnected || div2.inert) return;
             if (clickType) {
               viewRoomPlayersCallback();
               RoomPlayers_default(
@@ -25399,21 +28356,13 @@
             }
             joinCallback();
             if (hasPassword) {
+              prompting = true;
               let password = await PromptBox_default(`\u042D\u0442\u0430 \u043A\u043E\u043C\u043D\u0430\u0442\u0430 \u043F\u043E\u0434 \u0437\u0430\u043C\u043A\u043E\u043C
 
 \u041F\u043E\u0436\u0430\u043B\u0443\u0439\u0441\u0442\u0430 \u0432\u0432\u0435\u0434\u0438\u0442\u0435 \u043F\u0430\u0440\u043E\u043B\u044C`, { btnText: `\u041F\u0440\u0438\u043C\u0435\u043D\u0438\u0442\u044C`, placeholder: `\u041F\u0430\u0440\u043E\u043B\u044C`, title: "\u0412\u0412\u0415\u0421\u0422\u0418 \u041F\u0410\u0420\u041E\u041B\u042C", height: 200, canCloseAnywhere: true });
-              if (password == "") return;
-              App_default.server.send(PacketDataKeys_default.ROOM_ENTER, {
-                [PacketDataKeys_default.ROOM_PASS]: md5salt(password),
-                [PacketDataKeys_default.ROOM_OBJECT_ID]: objectId
-              });
-              const rData = await App_default.server.awaitPacket([PacketDataKeys_default.ROOM_ENTER, PacketDataKeys_default.ROOM_PASSWORD_IS_WRONG_ERROR, PacketDataKeys_default.GAME_STARTED, PacketDataKeys_default.USER_IN_ANOTHER_ROOM, PacketDataKeys_default.USER_USING_DOUBLE_ACCOUNT, PacketDataKeys_default.USER_LEVEL_NOT_ENOUGH, PacketDataKeys_default.USER_KICKED]);
-              if (rData[PacketDataKeys_default.TYPE] == PacketDataKeys_default.ROOM_PASSWORD_IS_WRONG_ERROR) {
-                await MessageBox_default("\u041D\u0435\u043F\u0440\u0430\u0432\u0438\u043B\u044C\u043D\u044B\u0439 \u043F\u0430\u0440\u043E\u043B\u044C!");
-                join();
-                return;
-              }
-              App_default.screen = new Room(objectId, { password, sendRoomEnter: true });
+              prompting = false;
+              if (!password || owner !== App_default.screen || !isProfileInfo && (!div2.isConnected || div2.inert)) return;
+              App_default.screen = new Room(objectId, { password });
               return;
             }
             if (isHistory) {
@@ -25424,54 +28373,62 @@
           }
           const div2 = document.createElement("div");
           div2.className = "room";
-          div2.style.position = "relative";
-          div2.style.height = "96px";
-          div2.style.minHeight = "96px";
-          div2.style.maxHeight = "96px";
-          div2.style.margin = "5px 9px";
-          div2.style.padding = "10px 10px";
-          div2.style.borderRadius = "9px";
-          div2.style.boxSizing = "border-box";
-          div2.style.overflow = "hidden";
-          div2.style.textAlign = "left";
+          if (!listStyle) {
+            div2.style.position = "relative";
+            div2.style.height = "96px";
+            div2.style.minHeight = "96px";
+            div2.style.maxHeight = "96px";
+            div2.style.margin = "5px 9px";
+            div2.style.padding = "10px 10px";
+            div2.style.borderRadius = "9px";
+            div2.style.boxSizing = "border-box";
+            div2.style.overflow = "hidden";
+            div2.style.textAlign = "left";
+          }
           const levelImg = document.createElement("img");
           levelImg.className = "room-lvl";
           const title = document.createElement("div");
           title.className = "room-title";
-          title.style.display = "flex";
-          title.style.alignItems = "center";
-          title.style.gap = "7px";
-          title.style.padding = "0";
-          title.style.margin = "0";
-          title.style.maxWidth = "calc(100% - 150px)";
-          title.style.fontSize = "20px";
-          title.style.fontWeight = "700";
-          title.style.lineHeight = "1.15";
-          title.style.whiteSpace = "nowrap";
-          title.style.overflow = "hidden";
-          title.style.textOverflow = "ellipsis";
+          if (!listStyle) {
+            title.style.display = "flex";
+            title.style.alignItems = "center";
+            title.style.gap = "7px";
+            title.style.padding = "0";
+            title.style.margin = "0";
+            title.style.maxWidth = "calc(100% - 150px)";
+            title.style.fontSize = "20px";
+            title.style.fontWeight = "700";
+            title.style.lineHeight = "1.15";
+            title.style.whiteSpace = "nowrap";
+            title.style.overflow = "hidden";
+            title.style.textOverflow = "ellipsis";
+          }
           const status = document.createElement("div");
           status.className = "room-status";
-          status.style.position = "absolute";
-          status.style.right = "12px";
-          status.style.top = "13px";
-          status.style.fontSize = "17px";
-          status.style.fontWeight = "400";
+          if (!listStyle) {
+            status.style.position = "absolute";
+            status.style.right = "12px";
+            status.style.top = "13px";
+            status.style.fontSize = "17px";
+            status.style.fontWeight = "400";
+          }
           const btnPlayers = document.createElement("div");
           btnPlayers.className = "room-btn-players";
-          btnPlayers.style.position = "absolute";
-          btnPlayers.style.right = "10px";
-          btnPlayers.style.bottom = "10px";
-          btnPlayers.style.minHeight = "42px";
-          btnPlayers.style.display = "flex";
-          btnPlayers.style.alignItems = "center";
-          btnPlayers.style.justifyContent = "center";
-          btnPlayers.style.padding = "0 12px";
-          btnPlayers.style.borderRadius = "9px";
-          btnPlayers.style.background = "rgba(215, 208, 205, .58)";
-          btnPlayers.style.fontSize = "17px";
-          btnPlayers.style.boxSizing = "border-box";
-          btnPlayers.style.whiteSpace = "nowrap";
+          if (!listStyle) {
+            btnPlayers.style.position = "absolute";
+            btnPlayers.style.right = "10px";
+            btnPlayers.style.bottom = "10px";
+            btnPlayers.style.minHeight = "42px";
+            btnPlayers.style.display = "flex";
+            btnPlayers.style.alignItems = "center";
+            btnPlayers.style.justifyContent = "center";
+            btnPlayers.style.padding = "0 12px";
+            btnPlayers.style.borderRadius = "9px";
+            btnPlayers.style.background = "rgba(215, 208, 205, .58)";
+            btnPlayers.style.fontSize = "17px";
+            btnPlayers.style.boxSizing = "border-box";
+            btnPlayers.style.whiteSpace = "nowrap";
+          }
           if (myStatus == 0 || myStatus == 1) {
             const text2 = document.createElement("div");
             text2.className = "black";
@@ -25490,41 +28447,62 @@
             div2.appendChild(text2);
             title.style.marginTop = "18px";
           }
-          const baseBackground = myStatus == 0 ? "rgb(137 242 165 / 40%)" : myStatus == 1 ? "rgb(255 138 146 / 40%)" : "rgba(200,200,200,.4)";
-          const hoverBackground = myStatus == 0 ? "rgb(114 202 137 / 40%)" : myStatus == 1 ? "rgb(219 103 111 / 40%)" : "rgba(200,200,200,.3)";
-          div2.style.background = baseBackground;
-          const canHover = typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(hover: hover) and (pointer: fine)").matches;
-          if (canHover) {
-            div2.onmouseenter = () => {
-              div2.style.background = hoverBackground;
-            };
-            div2.onmouseleave = () => {
-              div2.style.background = baseBackground;
-            };
+          if (!listStyle) {
+            const baseBackground = myStatus == 0 ? "rgb(137 242 165 / 40%)" : myStatus == 1 ? "rgb(255 138 146 / 40%)" : "rgba(200,200,200,.4)";
+            const hoverBackground = myStatus == 0 ? "rgb(114 202 137 / 40%)" : myStatus == 1 ? "rgb(219 103 111 / 40%)" : "rgba(200,200,200,.3)";
+            div2.style.background = baseBackground;
+            const canHover = typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+            if (canHover) {
+              div2.onmouseenter = () => {
+                div2.style.background = hoverBackground;
+              };
+              div2.onmouseleave = () => {
+                div2.style.background = baseBackground;
+              };
+            }
           }
-          div2.onclick = () => join();
+          div2.onclick = () => {
+            if (!div2.inert) void join();
+          };
           if (!isProfileInfo) div2.oncontextmenu = async (e) => {
             e.preventDefault();
+            const owner = App_default.screen;
+            const socket = App_default.server.webSocket;
+            const stillHere = () => App_default.screen === owner && App_default.server.webSocket === socket && div2.isConnected && !div2.inert;
             const joinPl = `\u0417\u0430\u0439\u0442\u0438, \u043A\u043E\u0433\u0434\u0430 ${room[PacketDataKeys_default.MAX_PLAYERS] - 1} \u0438\u0433\u0440\u043E\u043A\u043E\u0432 \u0431\u0443\u0434\u0435\u0442`;
             const cx = new ContextMenu(isHistory ? ["\u041F\u043E\u0441\u043C\u043E\u0442\u0440\u0435\u0442\u044C", "\u0423\u0434\u0430\u043B\u0438\u0442\u044C"] : ["\u0417\u0430\u0439\u0442\u0438", joinPl, "\u0421\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C object id"], e);
             const result = await cx.waitForResult();
+            if (!stillHere()) return;
             when(result).case(joinPl, async () => {
               const loading = LoadingBox_default({ title: "\u0416\u0414\u0401\u041C", text: `\u041A\u043E\u043B-\u0432\u043E \u0438\u0433\u0440\u043E\u043A\u043E\u0432 \u0432 \u043A\u043E\u043C\u043D\u0430\u0442\u0435: ${room[PacketDataKeys_default.PLAYERS_NUM]}`, canCloseAnywhere: true });
               const maxPl = room[PacketDataKeys_default.MAX_PLAYERS];
-              App_default.server.on("message", async (data2) => {
+              let joining = false, closed = false;
+              const closingBinding = App_default.server.on("close", () => loading.done());
+              const waitBinding = App_default.server.on("message", async (data2) => {
+                if (closed || !stillHere()) {
+                  loading.done();
+                  return;
+                }
+                if (joining) return;
+                if (data2[PacketDataKeys_default.TYPE] === PacketDataKeys_default.REMOVE && data2[PacketDataKeys_default.ROOM_OBJECT_ID] === objectId) {
+                  loading.done();
+                  return;
+                }
                 if (data2[PacketDataKeys_default.TYPE] == PacketDataKeys_default.ROOM_IN_LOBBY_STATE) {
                   const oid = data2[PacketDataKeys_default.ROOM_IN_LOBBY_STATE][PacketDataKeys_default.ROOM_OBJECT_ID];
                   const numPl = data2[PacketDataKeys_default.ROOM_IN_LOBBY_STATE][PacketDataKeys_default.PLAYERS_IN_ROOM];
                   if (objectId == oid) {
                     loading.changeText(`\u041A\u043E\u043B-\u0432\u043E \u0438\u0433\u0440\u043E\u043A\u043E\u0432 \u0432 \u043A\u043E\u043C\u043D\u0430\u0442\u0435: ${numPl}`);
                     if (maxPl - numPl == 1) {
+                      joining = true;
                       await wait(50);
+                      const alive = stillHere() && !closed;
                       loading.done();
-                      join();
+                      if (alive) join();
                     }
                   }
                 } else if (data2[PacketDataKeys_default.TYPE] == PacketDataKeys_default.GAME_STATUS_IN_ROOMS_LIST) {
-                  const oid = data2[PacketDataKeys_default.ROOM_IN_LOBBY_STATE][PacketDataKeys_default.ROOM_OBJECT_ID];
+                  const oid = data2[PacketDataKeys_default.ROOM_OBJECT_ID];
                   if (objectId == oid) {
                     const status2 = data2[PacketDataKeys_default.STATUS];
                     if (status2 == 2) {
@@ -25533,16 +28511,21 @@
                     }
                   }
                 }
-              }).key("waitingRils");
-              loading.box.on("destroy", () => App_default.server.removeByKey("waitingRils"));
+              });
+              loading.box.on("destroy", () => {
+                closed = true;
+                waitBinding.remove();
+                closingBinding.remove();
+              });
             }).case("\u041F\u043E\u0441\u043C\u043E\u0442\u0440\u0435\u0442\u044C", () => join()).case("\u0417\u0430\u0439\u0442\u0438", () => join()).case("\u0423\u0434\u0430\u043B\u0438\u0442\u044C", async () => {
               if (!isHistory) return;
               if (!await ConfirmBox_default(`\u0412\u044B \u0443\u0432\u0435\u0440\u0435\u043D\u044B \u0447\u0442\u043E \u0445\u043E\u0442\u0438\u0442\u0435 \u0443\u0434\u0430\u043B\u0438\u0442\u044C?`)) return;
-              if (!await fs_default.existsFile(`${App_default.config.path}/history.json`))
-                await fs_default.writeFile(`${App_default.config.path}/history.json`, JSON.stringify({ rooms: [] }));
-              const history2 = JSON.parse(await fs_default.readFile(`${App_default.config.path}/history.json`));
-              history2.rooms.splice(Number(objectId), 1);
-              await fs_default.writeFile(`${App_default.config.path}/history.json`, JSON.stringify(history2));
+              try {
+                await deleteHistoryRecord(fs_default, App_default.config.path, room.historySource || room.data, historyViewer(App_default));
+              } catch {
+                MessageBox_default("\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0443\u0434\u0430\u043B\u0438\u0442\u044C \u0437\u0430\u043F\u0438\u0441\u044C. \u0418\u0441\u0442\u043E\u0440\u0438\u044F \u043D\u0435 \u043E\u0447\u0438\u0449\u0435\u043D\u0430.");
+                return;
+              }
               App_default.screen = new History();
             }).case(`\u0421\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C object id`, () => {
             });
@@ -25551,29 +28534,31 @@
           levelImg.style.height = "18px";
           levelImg.style.objectFit = "contain";
           levelImg.style.flexShrink = "0";
-          getTexture(`rank/rank${rank}_36.png`).then((e) => levelImg.src = e);
+          _Rooms.listIcon("rank:" + rank, () => getTexture(`rank/rank${rank}_36.png`)).then((e) => levelImg.src = e);
           title.textContent = `${room[PacketDataKeys_default.PASSWORD] ? "\u{1F512} " : ""}` + room[PacketDataKeys_default.TITLE];
-          status.textContent = isHistory ? formatDate(room["created"]) : room[PacketDataKeys_default.STATUS] == 0 ? `\u0420\u0435\u0433\u0438\u0441\u0442\u0440\u0430\u0446\u0438\u044F` : room[PacketDataKeys_default.STATUS] == 3 ? `\u0418\u0433\u0440\u0430 \u043D\u0430\u0447\u0430\u043B\u0430\u0441\u044C` : "\u041F\u043E\u0434\u0433\u043E\u0442\u043E\u0432\u043A\u0430";
+          status.textContent = isHistory ? formatDate(room["created"]) : _Rooms.statusLabel(room[PacketDataKeys_default.STATUS]);
           status.style.color = isHistory ? "black" : room[PacketDataKeys_default.STATUS] == 0 ? `green` : `red`;
           title.prepend(levelImg);
           title.appendChild(status);
           div2.appendChild(title);
           const rolesWrap = document.createElement("div");
-          rolesWrap.style.position = "relative";
-          rolesWrap.style.display = "flex";
-          rolesWrap.style.alignItems = "center";
-          rolesWrap.style.gap = "2px";
-          rolesWrap.style.marginTop = myStatus < 2 ? "4px" : "8px";
-          rolesWrap.style.maxWidth = "calc(100% - 150px)";
-          rolesWrap.style.minHeight = "31px";
-          rolesWrap.style.overflow = "hidden";
+          if (!listStyle) {
+            rolesWrap.style.position = "relative";
+            rolesWrap.style.display = "flex";
+            rolesWrap.style.alignItems = "center";
+            rolesWrap.style.gap = "2px";
+            rolesWrap.style.marginTop = myStatus < 2 ? "4px" : "8px";
+            rolesWrap.style.maxWidth = "calc(100% - 150px)";
+            rolesWrap.style.minHeight = "31px";
+            rolesWrap.style.overflow = "hidden";
+          }
           div2.appendChild(rolesWrap);
           const arr = selectedRoles.slice().sort(
             (a, b) => this.orderRoles.indexOf(a) - this.orderRoles.indexOf(b)
           );
           for (const role of arr) {
             const img = document.createElement("img");
-            getRoleImg(role).then((e) => img.src = e);
+            _Rooms.listIcon("role:" + role, () => getRoleImg(role)).then((e) => img.src = e);
             img.width = 28;
             img.height = 31;
             img.style.margin = "0";
@@ -25584,7 +28569,7 @@
           }
           if (friends > 0) {
             const img = createElement("img", { width: 20, height: 20, css: { verticalAlign: "text-bottom" } });
-            getTexture(`ui/4v.png`).then((e) => img.src = e);
+            _Rooms.listIcon("friend", () => getTexture(`ui/4v.png`)).then((e) => img.src = e);
             btnPlayers.appendChild(img);
           }
           const playersText = createElement("span", {
@@ -25615,47 +28600,84 @@
             }
           };
         }
-        addRoom(room, animation = false) {
-          const self2 = this;
-          const objectId = room[PacketDataKeys_default.OBJECT_ID];
-          if (!this.filter(room)) {
-            const roomObj = this.getRoomByObjectId(objectId);
-            if (roomObj)
-              this.rooms.splice(this.getRoomIdByObjectId(objectId), 1);
-            this.rooms.push(Object.assign({}, {
-              room,
-              id: this.roomsId,
-              elem: roomObj?.elem,
-              rils() {
-              },
-              remove() {
-              }
-            }));
-            this.refreshTitle();
-            return;
-          }
-          const roomElem = _Rooms.getRoomElement(room);
-          if (animation) {
-            roomElem.elem.style.animation = "newRoom 1s ease-out forwards";
-          }
-          this.div.appendChild(roomElem.elem);
-          if (this.getRoomByObjectId(objectId))
-            this.rooms.splice(this.getRoomIdByObjectId(objectId), 1);
-          this.rooms.push(Object.assign({}, {
-            room,
-            id: this.roomsId,
-            elem: roomElem.elem,
-            rils(data2) {
-              roomElem.updateLobbyState(data2);
-            },
-            remove() {
-              self2.div.removeChild(roomElem.elem);
-            }
-          }));
-          this.roomsId++;
-          this.refreshTitle();
-        }
       };
+    }
+  });
+
+  // game/src/utils/ChatCosmetics.ts
+  function paintChatIdentity(host, avatar, username, user, context) {
+    const d = context === "private" ? void 0 : user?.dcrs;
+    const variant = String(user?.v ?? "").trim();
+    const badge = variant && !["0", "null", "undefined"].includes(variant) ? variant === "1" ? "\u{1F451}" : variant : "";
+    if (context === "header") {
+      const key3 = JSON.stringify([username, badge, d]);
+      if (headerKeys.get(host) === key3 && host.firstElementChild) return;
+      headerKeys.set(host, key3);
+    }
+    const label = document.createElement("span");
+    label.textContent = username;
+    host.replaceChildren();
+    if (context === "header") {
+      avatar.style.removeProperty("border");
+      avatar.removeAttribute("data-bafia-photo-border");
+    }
+    if (typeof d?.[8]?.[1] === "string") applyPhotoBorder(avatar, d, context === "header" ? 3 : 2);
+    const decorated = [0, 1, 2, 3].some((k) => d?.[k]?.[k === 0 ? 2 : 1]);
+    if (decorated) {
+      const wrap2 = document.createElement("span");
+      wrap2.append(label);
+      const compact = context !== "header";
+      const player = renderUsernameDecorations(wrap2, label, d, {
+        animationMinHeight: "0px",
+        animationMinWidth: "100px",
+        animationPadding: compact ? "2px 12px" : "4px 16px",
+        backgroundPadding: compact ? "2px 6px" : "4px 8px",
+        borderRadius: "6px"
+      });
+      if (player && !d[1]?.[1]) wrap2.style.background = "#ccc6";
+      if (!player && !d[1]?.[1] && !d[3]?.[1]) label.style.color = "inherit";
+      const row = document.createElement("span");
+      row.style.cssText = "display:inline-flex;align-items:center;max-width:100%;vertical-align:middle";
+      wrap2.style.flex = "1 1 auto";
+      wrap2.style.minWidth = "0";
+      row.append(wrap2);
+      if (player) {
+        row.style.minWidth = badge ? "calc(104px + 1.2em)" : "100px";
+        if (typeof IntersectionObserver !== "undefined") {
+          let visible = false;
+          const sync = () => {
+            if (!wrap2.isConnected) return;
+            if (visible) player.play();
+            else player.pause();
+          };
+          player.addEventListener("DOMLoaded", sync);
+          const watch = new IntersectionObserver((entries2) => {
+            visible = entries2[entries2.length - 1]?.isIntersecting ?? false;
+            sync();
+          });
+          watch.observe(wrap2);
+          player.addEventListener("destroy", () => watch.disconnect());
+        }
+      }
+      Object.assign(label.style, { minWidth: "0", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" });
+      host.replaceChildren(row);
+      if (badge) {
+        const icon = document.createElement("span");
+        icon.textContent = badge;
+        icon.style.cssText = "margin-left:4px;flex:none;width:1.2em";
+        row.append(icon);
+      }
+    } else {
+      if (context !== "header") label.style.marginLeft = "2px";
+      label.textContent = username + (badge ? " " + badge : "");
+      host.append(label);
+    }
+  }
+  var headerKeys;
+  var init_ChatCosmetics = __esm({
+    "game/src/utils/ChatCosmetics.ts"() {
+      init_Decorations();
+      headerKeys = /* @__PURE__ */ new WeakMap();
     }
   });
 
@@ -25677,7 +28699,7 @@
       init_Dashboard();
       init_PrivateChat();
       init_Screen();
-      Friends = class extends Screen {
+      Friends = class _Friends extends Screen {
         div;
         list;
         title;
@@ -25708,10 +28730,23 @@
         requestRefreshInFlight = false;
         friendsRefreshInFlight = false;
         liveRefreshTimer;
+        destroy() {
+          window.clearTimeout(this.liveRefreshTimer);
+          super.destroy();
+        }
+        reconnect() {
+          if (this.lifecycleClosed) return;
+          this.friendsRefreshInFlight = this.requestRefreshInFlight = false;
+          this.clearNetworkError();
+          void this.refreshFriendsSnapshot(true).finally(() => {
+            if (!this.lifecycleClosed) this.startLiveFriendsPolling();
+          });
+        }
         lastFriendsSnapshotSignature = "";
         isSearch = false;
         isRequests = false;
         searchValue = "";
+        searchInFlight = false;
         isPendingRequest(entry) {
           const accepted = entry?.[PacketDataKeys_default.ACCEPTED];
           return accepted === 0 || accepted === false || accepted === "0";
@@ -25795,10 +28830,11 @@
                 [PacketDataKeys_default.TOKEN]: App_default.user.token
               }
             );
-            const packet = await App_default.server.awaitPacket(
+            const packet = await this.readPacket(
               [PacketDataKeys_default.FRIENDSHIP_LIST],
               2200
             );
+            if (!packet || this.lifecycleClosed || App_default.screen !== this) return null;
             const payload = packet?.[PacketDataKeys_default.FRIENDSHIP_LIST];
             const entries2 = Array.isArray(payload) ? payload : payload?.[PacketDataKeys_default.FRIENDSHIP_LIST];
             if (!Array.isArray(entries2))
@@ -25855,7 +28891,7 @@
           );
         }
         async refreshRequests() {
-          if (this.friendsRefreshInFlight) {
+          if (this.lifecycleClosed || this.friendsRefreshInFlight || this.requestRefreshInFlight) {
             return this.requestEntries;
           }
           this.requestRefreshInFlight = true;
@@ -25867,9 +28903,10 @@
                 [PacketDataKeys_default.TOKEN]: App_default.user.token
               }
             );
-            const packet = await App_default.server.awaitPacket(
+            const packet = await this.readPacket(
               [PacketDataKeys_default.FRIENDSHIP_LIST]
             );
+            if (!packet || this.lifecycleClosed || App_default.screen !== this) return this.requestEntries;
             const entries2 = packet?.[PacketDataKeys_default.FRIENDSHIP_LIST]?.[PacketDataKeys_default.FRIENDSHIP_LIST];
             this.requestEntries = Array.isArray(entries2) ? entries2.filter(
               (entry) => this.isPendingRequest(entry)
@@ -26122,9 +29159,13 @@
             "touch"
           );
           this.div.appendChild(this.list);
-          const data2 = await App_default.server.awaitPacket(
+          const data2 = await this.readPacket(
             [PacketDataKeys_default.FRIENDSHIP_LIST]
           );
+          if (this.lifecycleClosed || App_default.screen !== this) return;
+          if (!data2) this.networkError("\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043E\u0431\u043D\u043E\u0432\u0438\u0442\u044C \u0441\u043F\u0438\u0441\u043E\u043A \u0434\u0440\u0443\u0437\u0435\u0439.", () => {
+            App_default.screen = new _Friends();
+          });
           const initialEntries = data2?.[PacketDataKeys_default.FRIENDSHIP_LIST]?.[PacketDataKeys_default.FRIENDSHIP_LIST];
           this.friendshipEntries = Array.isArray(initialEntries) ? initialEntries : [];
           const initialAcceptedFriends = this.friendshipEntries.filter(
@@ -26257,18 +29298,25 @@
                 this.updateFriends([]);
                 return;
               }
-              App_default.server.send(
-                PacketDataKeys_default.SEARCH_USER,
-                {
-                  [PacketDataKeys_default.SEARCH_TEXT]: this.searchValue
-                }
-              );
-              const response = await App_default.server.awaitPacket(
-                [PacketDataKeys_default.SEARCH_USER]
-              );
-              this.updateFriends(
-                response[PacketDataKeys_default.USERS]
-              );
+              if (this.searchInFlight) return;
+              this.searchInFlight = true;
+              const query = this.searchValue;
+              try {
+                if (!App_default.server.send(
+                  PacketDataKeys_default.SEARCH_USER,
+                  {
+                    [PacketDataKeys_default.SEARCH_TEXT]: query
+                  }
+                )) return;
+                const response = await this.readPacket(
+                  [PacketDataKeys_default.SEARCH_USER]
+                );
+                if (!response || this.lifecycleClosed || !this.isSearch || query !== this.searchValue) return;
+                this.updateFriends(response[PacketDataKeys_default.USERS]);
+              } finally {
+                this.searchInFlight = false;
+                if (!this.lifecycleClosed && this.isSearch && query !== this.searchValue && this.searchValue.trim()) void searchUser();
+              }
             };
             inputSearch.onchange = searchUser;
             inputSearch.onkeydown = (event) => {
@@ -26421,7 +29469,8 @@
               [PacketDataKeys_default.PLAYER_OBJECT_ID]: f[PacketDataKeys_default.PLAYER_OBJECT_ID],
               [PacketDataKeys_default.OBJECT_ID]: objectId
             } : user;
-            getAvatarImg(avatarUser).then((src) => {
+            avatar.dataset.bafiaAvatarPhoto = String(avatarUser[PacketDataKeys_default.PHOTO] ?? avatarUser.photo ?? "").trim();
+            getAvatarImg(avatarUser, { target: avatar }).then((src) => {
               if (src) {
                 avatarFallbackApplied = false;
                 avatar.src = src;
@@ -26459,6 +29508,7 @@
             info.style.textAlign = "left";
             row.appendChild(info);
             const decorations = user?.[PacketDataKeys_default.DECORATIONS] ?? user?.dcrs ?? f?.[PacketDataKeys_default.DECORATIONS] ?? f?.dcrs ?? {};
+            if (decorations?.[8]?.[1]) applyPhotoBorder(avatar, decorations, 3);
             const nameRow = document.createElement("div");
             nameRow.style.display = "flex";
             nameRow.style.alignItems = "center";
@@ -26496,6 +29546,11 @@
                 borderRadius: "9px"
               }
             );
+            const preferredNickWidth = nickWrap.style.minWidth;
+            if (preferredNickWidth) nickWrap.style.flexBasis = preferredNickWidth;
+            nickWrap.style.minWidth = "0";
+            nickWrap.style.flexShrink = "1";
+            nameRow.style.minWidth = "0";
             const vipVariant = String(
               user?.[PacketDataKeys_default.VIP] ?? ""
             ).trim();
@@ -26628,44 +29683,51 @@
                 appendTo: actions
               });
               btnAcceptFriend.onclick = async () => {
+                if (btnAcceptFriend.disabled) return;
+                btnAcceptFriend.disabled = true;
                 isClicked = true;
-                const confirmed = await ConfirmBox_default(
-                  "\u041F\u0440\u0438\u043D\u044F\u0442\u044C \u0437\u0430\u044F\u0432\u043A\u0443 \u0432 \u0434\u0440\u0443\u0437\u044C\u044F \u043E\u0442 \u0434\u0430\u043D\u043D\u043E\u0433\u043E \u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u044F?",
-                  {
-                    title: "\u041F\u0420\u0418\u041D\u042F\u0422\u042C \u0414\u0420\u0423\u0416\u0411\u0423"
-                  }
-                );
-                if (!confirmed)
-                  return;
-                App_default.server.send(
-                  PacketDataKeys_default.ADD_FRIEND,
-                  {
-                    [PacketDataKeys_default.FRIEND_USER_OBJECT_ID]: userObjectId
-                  }
-                );
-                const response = await App_default.server.awaitPacket(
-                  [
+                try {
+                  const confirmed = await ConfirmBox_default(
+                    "\u041F\u0440\u0438\u043D\u044F\u0442\u044C \u0437\u0430\u044F\u0432\u043A\u0443 \u0432 \u0434\u0440\u0443\u0437\u044C\u044F \u043E\u0442 \u0434\u0430\u043D\u043D\u043E\u0433\u043E \u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u044F?",
+                    {
+                      title: "\u041F\u0420\u0418\u041D\u042F\u0422\u042C \u0414\u0420\u0423\u0416\u0411\u0423"
+                    }
+                  );
+                  if (!confirmed || this.lifecycleClosed || App_default.screen !== this) return;
+                  App_default.server.send(
                     PacketDataKeys_default.ADD_FRIEND,
-                    PacketDataKeys_default.YOUR_FRIENDSHIP_LIST_FULL
-                  ]
-                );
-                if (response[PacketDataKeys_default.TYPE] == PacketDataKeys_default.YOUR_FRIENDSHIP_LIST_FULL) {
-                  MessageBox_default(
-                    `\u0421\u043F\u0438\u0441\u043E\u043A \u0432\u0430\u0448\u0438\u0445 \u0434\u0440\u0443\u0437\u0435\u0439 \u043F\u043E\u043B\u043E\u043D. \u0412\u044B \u0443\u0436\u0435 \u0434\u043E\u0431\u0430\u0432\u0438\u043B\u0438 ${response[PacketDataKeys_default.FRIENDSHIP_LIST_LIMIT]} \u0434\u0440\u0443\u0437\u0435\u0439 \u0432 \u0441\u043F\u0438\u0441\u043E\u043A \u0434\u0440\u0443\u0437\u0435\u0439
+                    {
+                      [PacketDataKeys_default.FRIEND_USER_OBJECT_ID]: userObjectId
+                    }
+                  );
+                  const response = await this.readPacket(
+                    [
+                      PacketDataKeys_default.ADD_FRIEND,
+                      PacketDataKeys_default.YOUR_FRIENDSHIP_LIST_FULL
+                    ]
+                  );
+                  if (!response || this.lifecycleClosed || App_default.screen !== this) return;
+                  if (response[PacketDataKeys_default.TYPE] == PacketDataKeys_default.YOUR_FRIENDSHIP_LIST_FULL) {
+                    MessageBox_default(
+                      `\u0421\u043F\u0438\u0441\u043E\u043A \u0432\u0430\u0448\u0438\u0445 \u0434\u0440\u0443\u0437\u0435\u0439 \u043F\u043E\u043B\u043E\u043D. \u0412\u044B \u0443\u0436\u0435 \u0434\u043E\u0431\u0430\u0432\u0438\u043B\u0438 ${response[PacketDataKeys_default.FRIENDSHIP_LIST_LIMIT]} \u0434\u0440\u0443\u0437\u0435\u0439 \u0432 \u0441\u043F\u0438\u0441\u043E\u043A \u0434\u0440\u0443\u0437\u0435\u0439
 
 \u0412\u044B \u0441\u043C\u043E\u0436\u0435\u0442\u0435 \u0434\u043E\u0431\u0430\u0432\u0438\u0442\u044C 200 \u0434\u0440\u0443\u0437\u0435\u0439, \u0435\u0441\u043B\u0438 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u0435 VIP
 
 \u041F\u043E\u0436\u0430\u043B\u0443\u0439\u0441\u0442\u0430, \u043E\u0441\u0432\u043E\u0431\u043E\u0434\u0438\u0442\u0435 \u0441\u043F\u0438\u0441\u043E\u043A \u0432\u0430\u0448\u0438\u0445 \u0434\u0440\u0443\u0437\u0435\u0439`
-                  );
-                  return;
-                }
-                if (response[PacketDataKeys_default.TYPE] == PacketDataKeys_default.ADD_FRIEND) {
-                  const key2 = this.peerRequestKey(f);
-                  this.requestEntries = this.requestEntries.filter(
-                    (entry) => this.peerRequestKey(entry) !== key2
-                  );
-                  this.syncRequestBadge();
-                  row.remove();
+                    );
+                    return;
+                  }
+                  if (response[PacketDataKeys_default.TYPE] == PacketDataKeys_default.ADD_FRIEND) {
+                    const key3 = this.peerRequestKey(f);
+                    this.requestEntries = this.requestEntries.filter(
+                      (entry) => this.peerRequestKey(entry) !== key3
+                    );
+                    this.syncRequestBadge();
+                    row.remove();
+                  }
+                } finally {
+                  btnAcceptFriend.disabled = false;
+                  isClicked = false;
                 }
               };
             }
@@ -26686,6 +29748,7 @@
                 appendTo: actions
               });
               btnRemoveFriend.title = isOutgoingRequest ? "\u041E\u0442\u043C\u0435\u043D\u0438\u0442\u044C \u0437\u0430\u044F\u0432\u043A\u0443" : isIncomingRequest ? "\u041E\u0442\u043A\u043B\u043E\u043D\u0438\u0442\u044C \u0437\u0430\u044F\u0432\u043A\u0443" : "\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u0438\u0437 \u0434\u0440\u0443\u0437\u0435\u0439";
+              btnRemoveFriend.setAttribute("aria-label", btnRemoveFriend.title);
               btnRemoveFriend.innerHTML = `
           <svg width="20" height="20"
                viewBox="0 0 24 24"
@@ -26702,46 +29765,59 @@
           </svg>
         `;
               btnRemoveFriend.onclick = async () => {
+                if (btnRemoveFriend.disabled) return;
+                btnRemoveFriend.disabled = true;
                 isClicked = true;
-                const confirmed = await ConfirmBox_default(
-                  isOutgoingRequest ? "\u041E\u0442\u043C\u0435\u043D\u0438\u0442\u044C \u043E\u0442\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u043D\u0443\u044E \u0437\u0430\u044F\u0432\u043A\u0443 \u0432 \u0434\u0440\u0443\u0437\u044C\u044F?" : isIncomingRequest ? "\u041E\u0442\u043A\u043B\u043E\u043D\u0438\u0442\u044C \u0432\u0445\u043E\u0434\u044F\u0449\u0443\u044E \u0437\u0430\u044F\u0432\u043A\u0443 \u0432 \u0434\u0440\u0443\u0437\u044C\u044F?" : "\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u0434\u0430\u043D\u043D\u043E\u0433\u043E \u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u044F \u0438\u0437 \u0434\u0440\u0443\u0437\u0435\u0439? \u0412\u0441\u0435 \u043B\u0438\u0447\u043D\u044B\u0435 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F \u0442\u0430\u043A-\u0436\u0435 \u0431\u0443\u0434\u0443\u0442 \u0443\u0434\u0430\u043B\u0435\u043D\u044B.",
-                  {
-                    title: isOutgoingRequest ? "\u041E\u0422\u041C\u0415\u041D\u0418\u0422\u042C \u0417\u0410\u042F\u0412\u041A\u0423" : isIncomingRequest ? "\u041E\u0422\u041A\u041B\u041E\u041D\u0418\u0422\u042C \u0417\u0410\u042F\u0412\u041A\u0423" : "\u0423\u0414\u0410\u041B\u0418\u0422\u042C \u0418\u0417 \u0414\u0420\u0423\u0417\u0415\u0419",
-                    height: isOutgoingRequest || isIncomingRequest ? 150 : 175
+                try {
+                  const confirmed = await ConfirmBox_default(
+                    isOutgoingRequest ? "\u041E\u0442\u043C\u0435\u043D\u0438\u0442\u044C \u043E\u0442\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u043D\u0443\u044E \u0437\u0430\u044F\u0432\u043A\u0443 \u0432 \u0434\u0440\u0443\u0437\u044C\u044F?" : isIncomingRequest ? "\u041E\u0442\u043A\u043B\u043E\u043D\u0438\u0442\u044C \u0432\u0445\u043E\u0434\u044F\u0449\u0443\u044E \u0437\u0430\u044F\u0432\u043A\u0443 \u0432 \u0434\u0440\u0443\u0437\u044C\u044F?" : "\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u0434\u0430\u043D\u043D\u043E\u0433\u043E \u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u044F \u0438\u0437 \u0434\u0440\u0443\u0437\u0435\u0439? \u0412\u0441\u0435 \u043B\u0438\u0447\u043D\u044B\u0435 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F \u0442\u0430\u043A-\u0436\u0435 \u0431\u0443\u0434\u0443\u0442 \u0443\u0434\u0430\u043B\u0435\u043D\u044B.",
+                    {
+                      title: isOutgoingRequest ? "\u041E\u0422\u041C\u0415\u041D\u0418\u0422\u042C \u0417\u0410\u042F\u0412\u041A\u0423" : isIncomingRequest ? "\u041E\u0422\u041A\u041B\u041E\u041D\u0418\u0422\u042C \u0417\u0410\u042F\u0412\u041A\u0423" : "\u0423\u0414\u0410\u041B\u0418\u0422\u042C \u0418\u0417 \u0414\u0420\u0423\u0417\u0415\u0419",
+                      height: isOutgoingRequest || isIncomingRequest ? 150 : 175
+                    }
+                  );
+                  if (!confirmed || this.lifecycleClosed || App_default.screen !== this) return;
+                  App_default.server.send(
+                    PacketDataKeys_default.REMOVE_FRIEND,
+                    {
+                      [PacketDataKeys_default.FRIEND_USER_OBJECT_ID]: userObjectId
+                    }
+                  );
+                  const response = await this.readPacket(
+                    [
+                      PacketDataKeys_default.REMOVE_FRIEND
+                    ]
+                  );
+                  if (!response || this.lifecycleClosed || App_default.screen !== this) return;
+                  if (response[PacketDataKeys_default.TYPE] == PacketDataKeys_default.REMOVE_FRIEND) {
+                    const key3 = this.peerRequestKey(f);
+                    if (isOutgoingRequest || isIncomingRequest) {
+                      this.requestEntries = this.requestEntries.filter(
+                        (entry) => this.peerRequestKey(entry) !== key3
+                      );
+                    } else {
+                      this.friendshipEntries = this.friendshipEntries.filter(
+                        (entry) => this.peerRequestKey(entry) !== key3
+                      );
+                    }
+                    this.syncRequestBadge();
+                    row.remove();
                   }
-                );
-                if (!confirmed)
-                  return;
-                App_default.server.send(
-                  PacketDataKeys_default.REMOVE_FRIEND,
-                  {
-                    [PacketDataKeys_default.FRIEND_USER_OBJECT_ID]: userObjectId
-                  }
-                );
-                const response = await App_default.server.awaitPacket(
-                  [
-                    PacketDataKeys_default.REMOVE_FRIEND
-                  ]
-                );
-                if (response[PacketDataKeys_default.TYPE] == PacketDataKeys_default.REMOVE_FRIEND) {
-                  const key2 = this.peerRequestKey(f);
-                  if (isOutgoingRequest || isIncomingRequest) {
-                    this.requestEntries = this.requestEntries.filter(
-                      (entry) => this.peerRequestKey(entry) !== key2
-                    );
-                  } else {
-                    this.friendshipEntries = this.friendshipEntries.filter(
-                      (entry) => this.peerRequestKey(entry) !== key2
-                    );
-                  }
-                  this.syncRequestBadge();
-                  row.remove();
+                } finally {
+                  btnRemoveFriend.disabled = false;
+                  isClicked = false;
                 }
               };
             }
             this.list.appendChild(
               row
             );
+          }
+          if (displayData.length === 0) {
+            const empty = document.createElement("div");
+            Object.assign(empty.style, { padding: "14px", textAlign: "center", color: "white" });
+            empty.textContent = this.isSearch ? this.searchValue.trim() ? "\u041D\u0438\u0447\u0435\u0433\u043E \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u043E" : "\u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u043D\u0438\u043A\u043D\u0435\u0439\u043C \u0434\u043B\u044F \u043F\u043E\u0438\u0441\u043A\u0430" : this.isRequests ? "\u041F\u043E\u043A\u0430 \u043D\u0435\u0442 \u0437\u0430\u044F\u0432\u043E\u043A" : "\u0421\u043F\u0438\u0441\u043E\u043A \u0434\u0440\u0443\u0437\u0435\u0439 \u043F\u043E\u043A\u0430 \u043F\u0443\u0441\u0442";
+            this.list.appendChild(empty);
           }
           inputSearch?.focus();
         }
@@ -26757,6 +29833,11 @@
   var PrivateChat;
   var init_PrivateChat = __esm({
     "game/src/screen/PrivateChat.ts"() {
+      init_ChatViewport();
+      init_ChatCosmetics();
+      init_KeyboardFocusAnchor();
+      init_ChatWindow();
+      init_RoomStallWatch();
       init_PacketDataKeys();
       init_format();
       init_mobile();
@@ -26770,7 +29851,7 @@
       init_MessageStyleUI();
       PrivateChat = class extends Screen {
         constructor(friendObjectId, friendUserObjectId, user, navigation = {}) {
-          super("PrivateChat");
+          super("PrivateChat", true);
           this.friendObjectId = friendObjectId;
           this.friendUserObjectId = friendUserObjectId;
           this.user = user;
@@ -26780,6 +29861,7 @@
             previousActive.blur();
           }
           const restoreDocumentOrigin = () => {
+            if (!this.element.isConnected) return;
             const active2 = document.activeElement;
             const editableStillFocused = active2 instanceof HTMLInputElement || active2 instanceof HTMLTextAreaElement || Boolean(active2?.isContentEditable);
             if (editableStillFocused)
@@ -26795,8 +29877,9 @@
             }
             document.documentElement.scrollTop = 0;
             document.body.scrollTop = 0;
+            this.normalizePrivateViewportHost();
           };
-          requestAnimationFrame(
+          this.chatFrame(
             restoreDocumentOrigin
           );
           for (const delay of [
@@ -26805,7 +29888,7 @@
             320,
             520
           ]) {
-            window.setTimeout(
+            this.chatDelay(
               restoreDocumentOrigin,
               delay
             );
@@ -26822,13 +29905,36 @@
           this.element.style.overflow = "hidden";
           this.element.style.boxSizing = "border-box";
           this.element.style.transformOrigin = "top left";
-          (async () => this.element.style.background = `url(${await getBackgroundImg("day3")}) 0% 0% / cover`)();
+          this.element.id = "bafia-private-chat";
+          void this.setBackdrop("day3");
+          const layoutStyle = document.createElement("style");
+          layoutStyle.textContent = `#bafia-private-chat .bpc-row{flex:0 0 auto;min-width:0}
+#bafia-private-chat .bpc-avatar{object-fit:cover;cursor:pointer}
+#bafia-private-chat .bpc-column{min-width:0;overflow-wrap:anywhere}
+#bafia-private-chat .bpc-nick{max-width:100%;overflow-wrap:anywhere;cursor:pointer}
+#bafia-private-chat .bpc-bubble{display:block;max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere;box-sizing:border-box}
+#bafia-private-chat .bpc-bubble img{max-width:100%;vertical-align:middle;object-fit:contain}
+#bafia-private-chat .bpc-send-hit{display:contents}
+#bafia-private-chat .bpc-send-hit.is-mobile{display:flex;width:64px;height:48px;flex:0 0 64px;align-items:center;justify-content:center;touch-action:none;cursor:pointer}
+#bafia-private-chat .bpc-send-hit.is-mobile .bpc-send{width:56px;min-width:56px;height:48px;min-height:48px;flex:0 0 56px;object-fit:contain}
+#bafia-private-chat .bpc-composer.is-mobile input.bpc-input{height:48px;min-height:48px;max-height:48px;box-sizing:border-box}
+#bafia-private-chat .bpc-composer.is-mobile :is(.bpc-emoji,.bpc-palette){width:48px!important;height:48px!important;min-width:48px;min-height:48px;flex:0 0 48px;box-sizing:border-box;object-fit:contain}
+#bafia-private-chat .bpc-header{position:relative}
+#bafia-private-chat .bpc-peer-details{position:relative;min-width:0;flex:1;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;text-align:left;margin-left:15px;line-height:1.1}
+#bafia-private-chat .bpc-title{max-width:100%;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
+#bafia-private-chat .bpc-peer-status{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+#bafia-private-chat .bpc-peer-photo{width:40px;height:40px;flex:0 0 40px;margin-left:10px;margin-right:10px;padding:2px;border:0;background:transparent;display:grid;place-items:center;cursor:pointer;box-sizing:border-box}
+#bafia-private-chat .bpc-peer-photo img{width:34px;height:34px;border-radius:50%;object-fit:cover;box-sizing:border-box}
+#bafia-private-chat .bpc-bubble img{display:inline-block;width:23px;height:23px;vertical-align:middle;object-fit:contain;margin:0 2px}
+    `;
+          this.element.appendChild(layoutStyle);
           const header = document.createElement("div");
-          header.className = "header";
+          header.className = "header bpc-header";
           header.style.flexShrink = "0";
           this.element.appendChild(header);
           const back = document.createElement("button");
-          back.className = "back";
+          back.className = "back bpc-back";
+          back.setAttribute("aria-label", "\u041D\u0430\u0437\u0430\u0434");
           back.onclick = () => this.emit("back");
           header.appendChild(back);
           const backImg = document.createElement("img");
@@ -26836,8 +29942,29 @@
           getTexture(`ui/Jb.png`).then((e) => backImg.src = e);
           back.appendChild(backImg);
           const title = document.createElement("label");
+          title.className = "bpc-title";
           title.textContent = user[PacketDataKeys_default.USERNAME];
-          header.appendChild(title);
+          this.peerHeaderName = title;
+          const details = document.createElement("div");
+          details.className = "bpc-peer-details";
+          const status = document.createElement("span");
+          status.className = "bpc-peer-status";
+          this.peerHeaderStatus = status;
+          this.showPeerStatus(user[PacketDataKeys_default.IS_ONLINE]);
+          details.append(title, status);
+          header.appendChild(details);
+          const avatarButton = document.createElement("button");
+          avatarButton.type = "button";
+          avatarButton.className = "bpc-peer-photo";
+          avatarButton.setAttribute("aria-label", "\u041E\u0442\u043A\u0440\u044B\u0442\u044C \u043F\u0440\u043E\u0444\u0438\u043B\u044C \u0441\u043E\u0431\u0435\u0441\u0435\u0434\u043D\u0438\u043A\u0430");
+          avatarButton.onclick = () => void this.openPeerProfile();
+          const avatar = document.createElement("img");
+          avatar.alt = "";
+          this.peerHeaderAvatar = avatar;
+          avatarButton.appendChild(avatar);
+          header.appendChild(avatarButton);
+          this.showPeerAvatar(user);
+          paintChatIdentity(title, avatar, user[PacketDataKeys_default.USERNAME], user, "header");
           this.on("back", () => {
             this.input?.blur();
             this.keyboardCleanup?.();
@@ -26848,12 +29975,145 @@
             }
             App_default.screen = new Friends();
           });
+          this.on("message", (data2) => {
+            this.readPeerTypingPacket(data2);
+            if (!this.input && this.currentLoad(App_default.server.webSocket) && data2?.[PacketDataKeys_default.TYPE] === "pcmr" && data2[PacketDataKeys_default.FRIENDSHIP] === this.friendObjectId && this.friendObjectId && data2[PacketDataKeys_default.MESSAGE]) {
+              this.earlyDirect.push(data2[PacketDataKeys_default.MESSAGE]);
+            }
+          });
           this.init();
         }
+        friendObjectId;
+        friendUserObjectId;
+        user;
+        navigation;
         messagesElem;
-        writingElem;
         input;
         emojiPanel;
+        privateViewportHost;
+        restorePrivateViewportHost() {
+          const saved = this.privateViewportHost;
+          this.privateViewportHost = void 0;
+          if (saved) {
+            if (saved.height) saved.element.style.setProperty("height", saved.height, saved.priority);
+            else saved.element.style.removeProperty("height");
+          }
+        }
+        prepareOrientationLayout() {
+          if (!this.element.isConnected || this.lifecycleClosed || document.activeElement === this.input) return;
+          this.restorePrivateViewportHost();
+          this.element.style.transform = "none";
+          this.element.style.height = "100%";
+          this.element.style.maxHeight = "100%";
+          void this.element.offsetHeight;
+        }
+        dismissKeyboardForOrientation() {
+          if (!this.element.isConnected || this.lifecycleClosed) return;
+          if (document.activeElement === this.input) this.input.blur();
+        }
+        normalizePrivateViewportHost() {
+          if (!isIOS() || !this.element.isConnected || !(window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true)) return;
+          const active2 = document.activeElement;
+          if (active2 instanceof HTMLInputElement || active2 instanceof HTMLTextAreaElement || active2 instanceof HTMLElement && active2.isContentEditable) return;
+          const vv = window.visualViewport;
+          if (!vv || Math.abs(vv.offsetTop) > 1 || Math.abs(window.scrollY) > 1 || Math.abs(vv.height - window.innerHeight) > 6 || Math.abs(vv.scale - 1) > 0.02) return;
+          const win = App_default.element.closest(".win");
+          const host = win?.parentElement;
+          if (!(win instanceof HTMLElement) || !(host instanceof HTMLElement) || host.parentElement !== document.body || getComputedStyle(win).position !== "absolute" || !/^\d+(?:\.\d+)?px$/.test(win.style.height)) return;
+          if (this.privateViewportHost && this.privateViewportHost.element !== host) return;
+          const outer = host.getBoundingClientRect();
+          const before = win.getBoundingClientRect();
+          const beforeApp = App_default.element.getBoundingClientRect();
+          const scale2 = outer.height / host.offsetHeight;
+          if (!Number.isFinite(scale2) || scale2 < 0.25 || scale2 > 4 || before.height < 100 || Math.abs(before.height - window.innerHeight) > 8 || Math.abs(beforeApp.height - before.height) > 8) return;
+          if (!this.privateViewportHost && outer.height - before.height < 12) return;
+          if (Math.abs(outer.height - before.height) < 1.5) return;
+          const height2 = host.style.height, priority = host.style.getPropertyPriority("height");
+          host.style.setProperty("height", String(before.height / scale2) + "px", priority);
+          const after = win.getBoundingClientRect();
+          const afterApp = App_default.element.getBoundingClientRect();
+          const same = (a, b) => Math.abs(a.top - b.top) < 1.5 && Math.abs(a.left - b.left) < 1.5 && Math.abs(a.width - b.width) < 1.5 && Math.abs(a.height - b.height) < 1.5;
+          if (!same(before, after) || !same(beforeApp, afterApp) || Math.abs(host.getBoundingClientRect().height - before.height) > 2) {
+            if (height2) host.style.setProperty("height", height2, priority);
+            else host.style.removeProperty("height");
+            return;
+          }
+          if (!this.privateViewportHost) this.privateViewportHost = { element: host, height: height2, priority };
+        }
+        initialTouchFocusCleanup;
+        settleTouchFocus;
+        resetTouchFocus;
+        recoverStaleTouchFocus;
+        installInitialTouchFocus() {
+          this.initialTouchFocusCleanup?.();
+          const field = this.input;
+          if (!isIOS() || !field.isConnected || !(window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true)) return;
+          const anchor = keyboardFocusAnchor(field, () => true);
+          this.settleTouchFocus = anchor.settle;
+          this.resetTouchFocus = anchor.reset;
+          let tap = null;
+          const onEarlyFocus = (event) => {
+            if (tap) {
+              if (performance.now() - tap.time <= 450) anchor.prepare();
+              return;
+            }
+            const vv = window.visualViewport;
+            if (event.isTrusted && document.activeElement === field && field.selectionStart === field.selectionEnd && vv && Math.abs(vv.offsetTop) <= 1 && vv.height >= window.innerHeight - 48)
+              anchor.prepare();
+          };
+          field.addEventListener("focus", onEarlyFocus, true);
+          const onTouchStart = (event) => {
+            tap = null;
+            const recover = document.activeElement === field && this.recoverStaleTouchFocus?.() === true;
+            if (event.target !== field || !event.isTrusted || event.touches.length !== 1 || document.activeElement === field && !recover) return;
+            const point = event.touches[0];
+            tap = { id: point.identifier, x: point.clientX, y: point.clientY, time: performance.now(), recover };
+          };
+          const onTouchMove = (event) => {
+            if (!tap) return;
+            const point = event.touches[0];
+            if (event.touches.length !== 1 || point.identifier !== tap.id || Math.hypot(point.clientX - tap.x, point.clientY - tap.y) > 10) tap = null;
+          };
+          const onTouchCancel = () => {
+            tap = null;
+          };
+          const onTouchEnd = (event) => {
+            const token = tap;
+            tap = null;
+            if (!token || event.target !== field || !event.isTrusted || !event.cancelable || !field.isConnected || document.activeElement === field && !token.recover || field.disabled || field.readOnly || event.touches.length !== 0 || event.changedTouches.length !== 1) return;
+            const point = event.changedTouches[0];
+            if (point.identifier !== token.id || performance.now() - token.time > 450 || Math.hypot(point.clientX - token.x, point.clientY - token.y) > 10) return;
+            try {
+              if (document.activeElement === field) {
+                if (!token.recover || this.recoverStaleTouchFocus?.() !== true) return;
+                field.blur();
+              }
+              anchor.prepare();
+              field.focus({ preventScroll: true });
+              if (document.activeElement === field) event.preventDefault();
+            } catch {
+            } finally {
+              if (document.activeElement !== field) anchor.reset();
+            }
+          };
+          const passive = { capture: true, passive: true };
+          document.addEventListener("touchstart", onTouchStart, passive);
+          document.addEventListener("touchmove", onTouchMove, passive);
+          document.addEventListener("touchcancel", onTouchCancel, passive);
+          document.addEventListener("touchend", onTouchEnd, { capture: true, passive: false });
+          this.initialTouchFocusCleanup = () => {
+            field.removeEventListener("focus", onEarlyFocus, true);
+            anchor.dispose();
+            this.settleTouchFocus = void 0;
+            this.resetTouchFocus = void 0;
+            tap = null;
+            document.removeEventListener("touchstart", onTouchStart, true);
+            document.removeEventListener("touchmove", onTouchMove, true);
+            document.removeEventListener("touchcancel", onTouchCancel, true);
+            document.removeEventListener("touchend", onTouchEnd, true);
+            this.initialTouchFocusCleanup = void 0;
+          };
+        }
         keyboardCleanup;
         renderingHistory = false;
         /*
@@ -26863,13 +30123,27 @@
             messages and this screen already sends ACCEPT_MESSAGES when the chat
             opens. We only add the missing UI on top of that existing protocol.
         
-            renderedPrivateMessageIds lets us recognize a later status update for
+            privateMessagesById lets us recognize a later status update for
             an already-rendered message instead of accidentally rendering the same
             message twice.
           */
-        renderedPrivateMessageIds = /* @__PURE__ */ new Set();
+        privateMessagesById = /* @__PURE__ */ new Map();
         receiptByMessageId = /* @__PURE__ */ new Map();
         latestReceiptMessageId;
+        notificationReadBefore = 0;
+        notificationClearedBefore = 0;
+        confirmReadNotifications() {
+          const before = this.notificationReadBefore;
+          if (!before || before <= this.notificationClearedBefore || this.lifecycleClosed || this.renderingHistory || App_default.screen !== this || document.visibilityState !== "visible" || !this.historySocket || !this.currentLoad(this.historySocket)) return;
+          const peer = String(this.friendUserObjectId ?? "");
+          const friendship = String(this.friendObjectId ?? "");
+          if (!peer || !friendship) return;
+          const incoming = this.chatHistory.filter((m) => String(m?.[PacketDataKeys_default.PLAYER_OBJECT_ID] ?? "") === peer);
+          const isAccepted = (v) => v === true || v === 1 || v === "1" || String(v ?? "").toLowerCase() === "true";
+          if (!incoming.length || !incoming.every((m) => m[PacketDataKeys_default.OBJECT_ID] && isAccepted(m[PacketDataKeys_default.ACCEPTED]))) return;
+          this.notificationClearedBefore = before;
+          void App_default.closeConfirmedPrivateNotifications([{ friendship, player: peer, before }]);
+        }
         clearVisibleReceipt() {
           const messageId = this.latestReceiptMessageId;
           if (!messageId)
@@ -26903,13 +30177,14 @@
           elem2.style.textAlign = "right";
           elem2.style.padding = "3px 8px";
           elem2.style.boxSizing = "border-box";
+          elem2.className = "bpc-time";
           elem2.style.color = "#333";
           const date = document.createElement("span");
           date.textContent = noXSS(dateText);
           elem2.appendChild(
             date
           );
-          if (!isMe || !objectId) {
+          if (!isMe || !objectId || this.chatHistory.at(-1)?.[PacketDataKeys_default.OBJECT_ID] !== objectId) {
             return;
           }
           this.clearVisibleReceipt();
@@ -26948,11 +30223,14 @@
           if (!message)
             return false;
           const objectId = message[PacketDataKeys_default.OBJECT_ID];
-          if (!objectId || !this.renderedPrivateMessageIds.has(
+          if (!objectId || !this.privateMessagesById.has(
             objectId
           )) {
             return false;
           }
+          const saved = this.privateMessagesById.get(objectId);
+          if (PacketDataKeys_default.ACCEPTED in message) saved[PacketDataKeys_default.ACCEPTED] = message[PacketDataKeys_default.ACCEPTED];
+          else return true;
           const receipt = this.receiptByMessageId.get(
             objectId
           );
@@ -26964,17 +30242,216 @@
           }
           return true;
         }
+        chatTimers = /* @__PURE__ */ new Set();
+        chatFrames = /* @__PURE__ */ new Set();
+        chatDelay(callback, delay) {
+          if (this.lifecycleClosed) return 0;
+          const id = window.setTimeout(() => {
+            this.chatTimers.delete(id);
+            if (!this.lifecycleClosed) callback();
+          }, delay);
+          this.chatTimers.add(id);
+          return id;
+        }
+        clearChatDelay(id) {
+          if (this.chatTimers.delete(id)) window.clearTimeout(id);
+        }
+        chatFrame(callback) {
+          if (this.lifecycleClosed) return 0;
+          const id = requestAnimationFrame((time3) => {
+            this.chatFrames.delete(id);
+            if (!this.lifecycleClosed) callback(time3);
+          });
+          this.chatFrames.add(id);
+          return id;
+        }
+        clearChatFrame(id) {
+          if (this.chatFrames.delete(id)) cancelAnimationFrame(id);
+        }
+        historySocket;
+        chatHistory = [];
+        earlyDirect = [];
+        peerHeaderName;
+        peerHeaderStatus;
+        peerHeaderAvatar;
+        peerHeaderPhotoKey = "";
+        peerPresencePending;
+        peerProfileOpening = false;
+        peerTyping = false;
+        peerOnlineValue = null;
+        lastTypingSent = -Infinity;
+        renderPeerPresence() {
+          const value2 = this.peerOnlineValue;
+          const online = value2 === true || value2 === 1 || value2 === "1";
+          const offline = value2 === false || value2 === 0 || value2 === "0";
+          this.peerHeaderStatus.dataset.state = this.peerTyping ? "typing" : online ? "online" : offline ? "offline" : "unknown";
+          this.peerHeaderStatus.textContent = this.peerTyping ? "\u041F\u0435\u0447\u0430\u0442\u0430\u0435\u0442\u2026" : online ? "\u0412 \u0441\u0435\u0442\u0438" : offline ? "\u041D\u0435 \u0432 \u0441\u0435\u0442\u0438" : "\u0421\u0442\u0430\u0442\u0443\u0441 \u0443\u0442\u043E\u0447\u043D\u044F\u0435\u0442\u0441\u044F";
+        }
+        showPeerStatus(value2) {
+          this.peerOnlineValue = value2;
+          this.renderPeerPresence();
+        }
+        setPeerTyping(typing) {
+          this.removeTimeout("private-peer-typing");
+          this.peerTyping = typing;
+          if (typing) {
+            this.peerOnlineValue = true;
+            this.setTimeout("private-peer-typing", () => this.setPeerTyping(false), 12e3);
+          }
+          this.renderPeerPresence();
+        }
+        readPeerTypingPacket(data2) {
+          const type = data2?.[PacketDataKeys_default.TYPE];
+          if (type !== "pruit" && type !== "pruint") return;
+          const socket = App_default.server.webSocket;
+          if (this.lifecycleClosed || this.loadSocket !== socket || !App_default.server.currentSocket(socket)) return;
+          const friend = data2[PacketDataKeys_default.FRIENDSHIP];
+          if (typeof friend === "string" && friend !== this.friendObjectId) return;
+          const origin = data2[PacketDataKeys_default.PLAYER_OBJECT_ID] ?? data2[PacketDataKeys_default.USER]?.[PacketDataKeys_default.PLAYER_OBJECT_ID];
+          if (typeof origin === "string" && origin !== this.friendUserObjectId) return;
+          this.setPeerTyping(type === "pruit");
+        }
+        notifyPeerTyping() {
+          const socket = App_default.server.webSocket;
+          if (!this.input?.value.trim() || !this.friendObjectId || this.historySocket !== socket || !this.currentLoad(socket) || !App_default.server.canSend()) return;
+          const now = performance.now();
+          if (now - this.lastTypingSent < 3e3) return;
+          if (App_default.server.send("pruit", { [PacketDataKeys_default.FRIENDSHIP]: this.friendObjectId })) this.lastTypingSent = now;
+        }
+        showPeerAvatar(peer) {
+          const target = String(this.friendUserObjectId ?? "");
+          const data2 = { ...peer, [PacketDataKeys_default.PLAYER_OBJECT_ID]: target };
+          const key3 = JSON.stringify([target, data2[PacketDataKeys_default.PHOTO] ?? data2.photo ?? ""]);
+          if (this.peerHeaderPhotoKey === key3) return;
+          this.peerHeaderPhotoKey = key3;
+          this.peerHeaderAvatar.dataset.bafiaAvatarId = target;
+          this.peerHeaderAvatar.dataset.bafiaAvatarPhoto = String(data2[PacketDataKeys_default.PHOTO] ?? data2.photo ?? "").trim();
+          getDefaultAvatar().then((src) => {
+            if (!this.lifecycleClosed && this.peerHeaderPhotoKey === key3 && src && !this.peerHeaderAvatar.getAttribute("src")) this.peerHeaderAvatar.src = src;
+          }).catch(() => {
+          });
+          this.peerHeaderAvatar.onerror = () => {
+            const fallback = App_default.resources.defaultAvatar_local;
+            if (fallback && this.peerHeaderAvatar.getAttribute("src") !== fallback) this.peerHeaderAvatar.src = fallback;
+          };
+          getAvatarImg(data2).then((src) => {
+            if (!this.lifecycleClosed && this.peerHeaderPhotoKey === key3 && src) this.peerHeaderAvatar.src = src;
+          }).catch(() => {
+          });
+        }
+        startPeerPresence(socket) {
+          this.removeTimeout("private-peer-presence");
+          const signal = this.network.signal;
+          const valid = () => !signal.aborted && this.currentLoad(socket) && this.historySocket === socket;
+          const schedule = (delay) => {
+            if (valid()) this.setTimeout("private-peer-presence", poll, delay);
+          };
+          const poll = () => {
+            if (!valid()) {
+              if (!this.lifecycleClosed && !signal.aborted) this.showPeerStatus(null);
+              return;
+            }
+            if (document.visibilityState === "hidden" || App_default.boxs.length || this.peerPresencePending || !App_default.server.canSend()) {
+              schedule(8e3);
+              return;
+            }
+            const server = App_default.server;
+            const task = (async () => {
+              let delay = 8e3;
+              try {
+                const result = await readPlayerProfile(server, PacketDataKeys_default, String(this.friendUserObjectId ?? ""), String(App_default.user?.objectId ?? ""), String(App_default.user?.token ?? ""), false, signal);
+                if (!valid() || App_default.server !== server) return;
+                if (result.kind === "ok") {
+                  const peer = result.data?.[PacketDataKeys_default.USER_PROFILE]?.[PacketDataKeys_default.PROFILE_USER_DATA];
+                  if (peer) {
+                    this.showPeerStatus(peer[PacketDataKeys_default.IS_ONLINE]);
+                    if (typeof peer[PacketDataKeys_default.USERNAME] === "string" && (String(peer[PacketDataKeys_default.PLAYER_OBJECT_ID] ?? "") === String(this.friendUserObjectId) || String(peer[PacketDataKeys_default.OBJECT_ID] ?? "") === String(this.friendUserObjectId))) {
+                      paintChatIdentity(this.peerHeaderName, this.peerHeaderAvatar, peer[PacketDataKeys_default.USERNAME], peer, "header");
+                    }
+                    this.showPeerAvatar(peer);
+                  } else this.showPeerStatus(null);
+                } else if (result.kind !== "busy" && result.kind !== "cancelled") {
+                  this.showPeerStatus(null);
+                  delay = 3e4;
+                }
+              } finally {
+                if (valid()) schedule(delay);
+              }
+            })();
+            this.peerPresencePending = task;
+            void task.catch(() => {
+              if (valid()) this.showPeerStatus(null);
+            }).finally(() => {
+              if (this.peerPresencePending === task) this.peerPresencePending = void 0;
+            });
+          };
+          schedule(0);
+        }
+        async openPeerProfile() {
+          if (this.peerProfileOpening || this.lifecycleClosed) return;
+          this.peerProfileOpening = true;
+          try {
+            await this.peerPresencePending?.catch(() => {
+            });
+            if (!this.lifecycleClosed && App_default.screen === this) await ProfileInfo(this.friendUserObjectId);
+          } finally {
+            this.peerProfileOpening = false;
+          }
+        }
+        reconnect() {
+          void this.init();
+        }
         async init() {
-          App_default.server.send(PacketDataKeys_default.ADD_CLIENT_TO_PRIVATE_CHAT, {
-            [PacketDataKeys_default.TOKEN]: App_default.user.token,
+          if (!this.beginLoad()) return;
+          const socket = App_default.server.webSocket;
+          this.setPeerTyping(false);
+          this.lastTypingSent = -Infinity;
+          if (this.historySocket) this.showPeerStatus(null);
+          this.removeTimeout("private-peer-presence");
+          this.historySocket = void 0;
+          this.earlyDirect.length = 0;
+          this.notificationReadBefore = Date.now();
+          const requested = App_default.server.send(PacketDataKeys_default.ADD_CLIENT_TO_PRIVATE_CHAT, {
             [PacketDataKeys_default.USER_OBJECT_ID]: App_default.user.objectId,
+            [PacketDataKeys_default.TOKEN]: App_default.user.token,
             [PacketDataKeys_default.FRIENDSHIP]: this.friendObjectId
           });
-          const data2 = await App_default.server.awaitPacket("pcmsr");
+          const data2 = requested ? await this.readPacket("pcmsr", 1e4, (packet) => {
+            const peer = packet[PacketDataKeys_default.FRIENDSHIP];
+            return typeof peer !== "string" || peer === this.friendObjectId;
+          }) : null;
+          if (this.lifecycleClosed || this.loadSocket !== socket) return;
+          if (!requested || !this.currentLoad(socket) || !Array.isArray(data2?.[PacketDataKeys_default.MESSAGES])) {
+            if (!requested) this.loadSocket = void 0;
+            this.networkError("\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044C \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F.", () => void this.init());
+            return;
+          }
+          this.historySocket = socket;
+          this.startPeerPresence(socket);
+          if (this.input) {
+            const history2 = data2[PacketDataKeys_default.MESSAGES];
+            const seen = new Set(this.chatHistory.map((m) => m[PacketDataKeys_default.OBJECT_ID]).filter(Boolean));
+            this.renderingHistory = true;
+            try {
+              for (const m of missingRoomSnapshotMessages(this.chatHistory, history2)) {
+                const id = m?.[PacketDataKeys_default.OBJECT_ID];
+                if (m && this.tryUpdateExistingReceipt(m)) continue;
+                if (!m || id && seen.has(id)) continue;
+                if (id) seen.add(id);
+                this.addMessage(m, false);
+              }
+            } finally {
+              this.renderingHistory = false;
+            }
+            App_default.server.send(PacketDataKeys_default.ACCEPT_MESSAGES, { [PacketDataKeys_default.FRIENDSHIP]: this.friendObjectId });
+            this.confirmReadNotifications();
+            return;
+          }
           this.element.style.transform = "translate3d(0, 0, 0)";
           this.element.style.height = App_default.height + "px";
           this.element.style.maxHeight = App_default.height + "px";
           this.messagesElem = document.createElement("div");
+          this.messagesElem.className = "bpc-messages";
           this.messagesElem.style.flex = "1 1 auto";
           this.messagesElem.style.minHeight = "0";
           this.messagesElem.style.height = "auto";
@@ -26992,15 +30469,8 @@
           this.messagesElem.style.justifyContent = "flex-start";
           this.messagesElem.style.boxSizing = "border-box";
           this.element.appendChild(this.messagesElem);
-          this.writingElem = createElement("div", {
-            css: {
-              width: "100%",
-              display: "none",
-              flexShrink: "0"
-            },
-            appendTo: this.element
-          });
           const footer = createElement("div", {
+            className: "bpc-footer",
             css: {
               position: "relative",
               display: "flex",
@@ -27012,6 +30482,7 @@
             appendTo: this.element
           });
           const footer2 = createElement("div", {
+            className: "bpc-composer",
             css: {
               display: "flex",
               alignItems: "center",
@@ -27023,7 +30494,7 @@
           });
           let lastValue = "";
           this.input = document.createElement("input");
-          this.input.className = "input-chat";
+          this.input.className = "input-chat bpc-input";
           this.input.type = `text`;
           this.input.placeholder = `\u0421\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0435`;
           this.input.style.fontSize = "16px";
@@ -27036,10 +30507,14 @@
             if (this.input.value == "")
               return;
             const msg = this.input.value;
-            this.input.value = "";
-            this.sendMessage(msg, {
+            if (!this.sendMessage(msg, {
               messageStyle: currentUserHasVip() ? selectedMessageStyle : 0
-            });
+            })) {
+              this.input.title = "\u0421\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0435 \u043D\u0435 \u043E\u0442\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u043E. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0441\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u0435.";
+              return;
+            }
+            this.input.title = "";
+            this.input.value = "";
             updateComposerAction();
           };
           this.input.addEventListener("keydown", (e) => {
@@ -27052,6 +30527,7 @@
             }
           });
           this.emojiPanel = createElement("div", {
+            className: "bpc-emoji-panel",
             css: {
               position: "absolute",
               left: "6px",
@@ -27101,6 +30577,7 @@
             };
           }
           const emojiBtn = createElement("img", {
+            className: "bpc-emoji",
             width: isMobile() ? 40 : 25,
             height: isMobile() ? 40 : 25,
             css: {
@@ -27111,6 +30588,8 @@
             appendTo: footer2
           });
           emojiBtn.draggable = false;
+          emojiBtn.alt = "\u042D\u043C\u043E\u0434\u0437\u0438";
+          emojiBtn.setAttribute("aria-label", "\u042D\u043C\u043E\u0434\u0437\u0438");
           getTexture("emoji/sm1.png").then((src) => emojiBtn.src = src);
           emojiBtn.onpointerdown = (event) => {
             event.preventDefault();
@@ -27125,15 +30604,27 @@
           emojiBtn.onclick = (event) => {
             event.preventDefault();
           };
-          this.on("keydown", (e) => e.key == "Enter" && this.input.focus());
+          this.on("keydown", (e) => {
+            if (e.key === "Enter" && !isIOS() && this.input.isConnected && !e.defaultPrevented && e.target !== this.input) this.input.focus();
+          });
           footer2.appendChild(this.input);
+          const sendHit = document.createElement("span");
+          sendHit.className = "bpc-send-hit";
+          footer2.classList.toggle("is-mobile", isMobile());
+          sendHit.classList.toggle("is-mobile", isMobile());
+          footer2.appendChild(sendHit);
           const sendBtn = createElement("img", {
+            className: "bpc-send",
             width: isMobile() ? 40 : 25,
             height: isMobile() ? 40 : 25,
             css: {},
-            appendTo: footer2
+            appendTo: sendHit
           });
-          getTexture("ui/6p.png").then((e) => sendBtn.src = e);
+          getTexture("ui/6p.png").then((src) => sendBtn.src = src);
+          sendBtn.alt = "\u041E\u0442\u043F\u0440\u0430\u0432\u0438\u0442\u044C";
+          sendBtn.setAttribute("aria-label", "\u041E\u0442\u043F\u0440\u0430\u0432\u0438\u0442\u044C \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0435");
+          sendBtn.setAttribute("role", "button");
+          sendBtn.tabIndex = 0;
           sendBtn.draggable = false;
           sendBtn.style.flexShrink = "0";
           sendBtn.style.touchAction = "none";
@@ -27145,22 +30636,23 @@
             if (sendTouchLocked)
               return;
             sendTouchLocked = true;
+            const hadFocus = document.activeElement === this.input;
             sendCurrentMessage();
-            requestAnimationFrame(() => {
-              if (document.activeElement !== this.input) {
-                this.input.focus({
-                  preventScroll: true
-                });
-              }
+            if (isIOS()) {
+              if (hadFocus && event.isTrusted && this.input.isConnected && document.activeElement !== this.input)
+                this.input.focus({ preventScroll: true });
+            } else this.chatFrame(() => {
+              if (this.input.isConnected && document.activeElement !== this.input)
+                this.input.focus({ preventScroll: true });
             });
-            window.setTimeout(
+            this.chatDelay(
               () => {
                 sendTouchLocked = false;
               },
               220
             );
           };
-          sendBtn.addEventListener(
+          sendHit.addEventListener(
             "touchstart",
             sendFromArrow,
             {
@@ -27168,7 +30660,7 @@
               passive: false
             }
           );
-          sendBtn.addEventListener(
+          sendHit.addEventListener(
             "pointerdown",
             (event) => {
               if (event.pointerType === "touch")
@@ -27179,7 +30671,7 @@
               capture: true
             }
           );
-          sendBtn.addEventListener(
+          sendHit.addEventListener(
             "click",
             (event) => {
               event.preventDefault();
@@ -27189,7 +30681,13 @@
               capture: true
             }
           );
+          sendBtn.addEventListener("keydown", (event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              sendFromArrow(event);
+            }
+          });
           const paletteBtn = makeMessageStylePaletteButton();
+          paletteBtn.classList.add("bpc-palette");
           footer2.appendChild(paletteBtn);
           let closeStylePicker;
           const openStylePicker = (event) => {
@@ -27199,7 +30697,7 @@
             this.emojiPanel.style.display = "none";
             this.input.blur();
             closeStylePicker?.();
-            window.setTimeout(() => {
+            this.chatDelay(() => {
               closeStylePicker = openMessageStylePicker(
                 this.element,
                 selectedMessageStyle,
@@ -27223,11 +30721,18 @@
           updateComposerAction = () => {
             const showPalette = currentUserHasVip() && this.input.value.length === 0;
             sendBtn.style.display = showPalette ? "none" : "block";
+            sendHit.style.display = showPalette ? "none" : "";
             paletteBtn.style.display = showPalette ? "flex" : "none";
           };
           this.input.addEventListener("input", updateComposerAction);
+          this.input.addEventListener("input", (event) => {
+            if (event.isTrusted) this.notifyPeerTyping();
+          });
           updateComposerAction();
           this.on("message", (data3) => {
+            if (!this.currentLoad(App_default.server.webSocket)) return;
+            const peer = data3[PacketDataKeys_default.FRIENDSHIP];
+            if (typeof peer === "string" && peer !== this.friendObjectId) return;
             const packetMessage = data3[PacketDataKeys_default.MESSAGE];
             const updatedExisting = this.tryUpdateExistingReceipt(
               packetMessage
@@ -27244,21 +30749,31 @@
             }
             if (data3[PacketDataKeys_default.TYPE] == "pcmr") {
               if (!updatedExisting) {
-                this.addMessage(
-                  packetMessage
-                );
+                if (String(packetMessage?.[PacketDataKeys_default.PLAYER_OBJECT_ID] ?? "") === String(this.friendUserObjectId)) this.setPeerTyping(false);
+                this.addMessage(packetMessage);
               }
-            } else if (data3[PacketDataKeys_default.TYPE] == "pruint") {
-              this.writingElem.style.display = "none";
-            } else if (data3[PacketDataKeys_default.TYPE] == "pruit") {
-              this.writingElem.style.display = "block";
             }
+            if (updatedExisting || Array.isArray(packetMessages)) this.confirmReadNotifications();
           });
           const viewport = window.visualViewport;
           const isStandaloneMode = window.matchMedia(
             "(display-mode: standalone)"
           ).matches || navigator.standalone === true;
+          const fitted = isStandaloneMode && isIOS() && isMobile() && App_default.win.isMaximum && !App_default.win.hasTitleBar ? chatViewport(this.element, this.input, App_default.element) : void 0;
           let keyboardFocused = false;
+          let keyboardEndTop = null;
+          const rememberChatEnd = () => {
+            const list = this.messagesElem;
+            keyboardEndTop = list.scrollHeight - list.clientHeight - list.scrollTop <= 2 ? list.scrollTop : null;
+          };
+          const pinMessagesToBottom = () => {
+            const list = this.messagesElem;
+            if (!keyboardFocused || !list.isConnected || list.scrollTop !== keyboardEndTop) return;
+            const end = list.scrollHeight - list.clientHeight;
+            if (end - list.scrollTop <= 2) return;
+            list.scrollTop = end;
+            keyboardEndTop = list.scrollTop;
+          };
           let viewportRaf = 0;
           let baselineRefreshTimer = 0;
           let keyboardOpenTransitionTimer = 0;
@@ -27290,22 +30805,30 @@
             return offsetTop + height2;
           };
           let closedVisibleBottom = readVisibleBottom();
+          let closedViewportWidth = window.innerWidth;
+          const dismissalGuard = keyboardDismissalGuard(this.input, () => isStandaloneMode && isIOS() && isMobile());
+          this.recoverStaleTouchFocus = dismissalGuard.canRecoverOnTap;
           const refreshClosedBaseline = () => {
-            if (keyboardFocused)
-              return;
+            if (keyboardFocused || document.activeElement === this.input) return;
             const value2 = readVisibleBottom();
-            if (Number.isFinite(value2) && value2 > 300) {
-              closedVisibleBottom = value2;
+            if (!Number.isFinite(value2) || value2 <= 300) return;
+            if (isMobile() && viewport) {
+              if (Math.abs(Number(viewport.offsetTop) || 0) > 1 || Math.abs(window.scrollY || 0) > 1 || Math.abs(document.scrollingElement?.scrollTop || 0) > 1) return;
+              const width2 = window.innerWidth;
+              const rotated = Math.abs(width2 - closedViewportWidth) > 20;
+              if (value2 < window.innerHeight - 48 || !rotated && value2 < closedVisibleBottom - 48) return;
+              closedViewportWidth = width2;
             }
+            closedVisibleBottom = value2;
           };
           const startKeyboardOpenTransition = () => {
             if (isStandaloneMode)
               return;
-            window.clearTimeout(
+            this.clearChatDelay(
               keyboardOpenTransitionTimer
             );
             this.element.style.transition = "padding-bottom 120ms ease-out";
-            keyboardOpenTransitionTimer = window.setTimeout(
+            keyboardOpenTransitionTimer = this.chatDelay(
               () => {
                 this.element.style.transition = "";
               },
@@ -27313,14 +30836,15 @@
             );
           };
           const stopKeyboardOpenTransition = () => {
-            window.clearTimeout(
+            this.clearChatDelay(
               keyboardOpenTransitionTimer
             );
             this.element.style.transition = "";
           };
           const normalLayout = () => {
-            this.element.style.height = App_default.height + "px";
-            this.element.style.maxHeight = App_default.height + "px";
+            if (keyboardFocused && viewport || !this.element.isConnected) return;
+            this.element.style.height = (fitted ? App_default.element.clientHeight : App_default.height) + "px";
+            this.element.style.maxHeight = (fitted ? App_default.element.clientHeight : App_default.height) + "px";
             this.element.style.transform = "translate3d(0, 0, 0)";
             this.element.style.willChange = "";
             this.element.style.paddingBottom = "0px";
@@ -27332,15 +30856,17 @@
             }
             document.documentElement.scrollTop = 0;
             document.body.scrollTop = 0;
+            this.normalizePrivateViewportHost();
           };
           const applyStableKeyboardInset = () => {
-            this.element.style.height = App_default.height + "px";
-            this.element.style.maxHeight = App_default.height + "px";
+            this.element.style.height = (fitted ? App_default.element.clientHeight : App_default.height) + "px";
+            this.element.style.maxHeight = (fitted ? App_default.element.clientHeight : App_default.height) + "px";
             this.element.style.transform = "translate3d(0, 0, 0)";
             this.element.style.willChange = "";
             this.element.style.paddingBottom = `${Math.ceil(
               stableKeyboardInset
             )}px`;
+            this.settleTouchFocus?.();
           };
           const restoreKeyboardScrollOrigin = () => {
             if (!keyboardFocused || restoringKeyboardScroll) {
@@ -27367,8 +30893,24 @@
             });
           };
           const keyboardLayout = () => {
+            if (keyboardFocused && document.activeElement !== this.input) {
+              onKeyboardBlur();
+              return;
+            }
+            dismissalGuard.observe(closedVisibleBottom);
             if (!keyboardFocused || !viewport) {
               normalLayout();
+              return;
+            }
+            if (fitted?.apply(closedVisibleBottom)) {
+              this.clearChatFrame(viewportRaf);
+              restoreKeyboardScrollOrigin();
+              viewportRaf = this.chatFrame(() => {
+                if (!keyboardFocused) return;
+                this.settleTouchFocus?.();
+                dismissalGuard.observe(closedVisibleBottom);
+                pinMessagesToBottom();
+              });
               return;
             }
             const offsetTop = Math.max(
@@ -27386,10 +30928,10 @@
               applyStableKeyboardInset();
               return;
             }
-            cancelAnimationFrame(
+            this.clearChatFrame(
               viewportRaf
             );
-            viewportRaf = requestAnimationFrame(() => {
+            viewportRaf = this.chatFrame(() => {
               const rafOffsetTop = Math.max(
                 0,
                 Number(
@@ -27416,7 +30958,7 @@
                 0,
                 closedVisibleBottom - visibleBottom
               );
-              const accessoryGap = isStandaloneMode || keyboardInset > 90 ? iosAccessoryGapLogical() : 0;
+              const accessoryGap = isStandaloneMode ? iosAccessoryGapLogical() * Math.min(1, keyboardInset / 90) : keyboardInset > 90 ? iosAccessoryGapLogical() : 0;
               stableKeyboardInset = Math.max(
                 0,
                 Math.min(
@@ -27425,14 +30967,22 @@
                 )
               );
               applyStableKeyboardInset();
-              requestAnimationFrame(() => {
-                this.messagesElem.scrollTop = this.messagesElem.scrollHeight;
-              });
+              this.chatFrame(pinMessagesToBottom);
             });
           };
           const onViewportChange = () => {
-            if (!keyboardFocused)
+            if (keyboardFocused && document.activeElement !== this.input) {
+              onKeyboardBlur();
               return;
+            }
+            if (fitted && keyboardFocused) {
+              keyboardLayout();
+              return;
+            }
+            if (!keyboardFocused) {
+              refreshClosedBaseline();
+              return;
+            }
             if ((window.scrollY || 0) > 1 || (Number(viewport?.offsetTop) || 0) > 1) {
               restoreKeyboardScrollOrigin();
               applyStableKeyboardInset();
@@ -27440,9 +30990,11 @@
             }
             keyboardLayout();
           };
-          const onKeyboardWindowScroll = () => {
+          const onKeyboardWindowScroll = (event) => {
             if (!keyboardFocused)
               return;
+            if (event.target === this.messagesElem && this.messagesElem.scrollTop !== keyboardEndTop)
+              rememberChatEnd();
             restoreKeyboardScrollOrigin();
           };
           window.addEventListener(
@@ -27466,77 +31018,82 @@
             () => {
               refreshClosedBaseline();
               keyboardFocused = true;
+              rememberChatEnd();
+              dismissalGuard.reset();
               stableKeyboardInset = 0;
               startKeyboardOpenTransition();
               keyboardLayout();
-              window.setTimeout(
+              this.chatDelay(
                 keyboardLayout,
                 60
               );
-              window.setTimeout(
+              this.chatDelay(
                 keyboardLayout,
                 180
               );
-              window.setTimeout(
+              this.chatDelay(
                 keyboardLayout,
                 320
               );
             }
           );
-          this.input.addEventListener(
-            "blur",
-            () => {
-              keyboardFocused = false;
-              stableKeyboardInset = 0;
-              restoringKeyboardScroll = false;
-              stopKeyboardOpenTransition();
-              this.emojiPanel.style.display = "none";
-              normalLayout();
-              window.clearTimeout(
-                baselineRefreshTimer
-              );
-              for (const delay of [
-                50,
-                140,
-                280,
-                480,
-                750
-              ]) {
-                window.setTimeout(
-                  normalLayout,
-                  delay
-                );
-              }
-              baselineRefreshTimer = window.setTimeout(
-                () => {
-                  refreshClosedBaseline();
-                  normalLayout();
-                },
-                850
+          const onKeyboardBlur = () => {
+            this.clearChatFrame(viewportRaf);
+            fitted?.reset();
+            this.resetTouchFocus?.();
+            keyboardFocused = false;
+            stableKeyboardInset = 0;
+            dismissalGuard.reset();
+            restoringKeyboardScroll = false;
+            stopKeyboardOpenTransition();
+            this.emojiPanel.style.display = "none";
+            normalLayout();
+            this.clearChatDelay(
+              baselineRefreshTimer
+            );
+            for (const delay of [
+              50,
+              140,
+              280,
+              480,
+              750
+            ]) {
+              this.chatDelay(
+                normalLayout,
+                delay
               );
             }
-          );
+            baselineRefreshTimer = this.chatDelay(
+              () => {
+                refreshClosedBaseline();
+                normalLayout();
+              },
+              850
+            );
+          };
+          this.input.addEventListener("blur", onKeyboardBlur);
           this.on("resize", () => {
             if (keyboardFocused) {
               keyboardLayout();
             } else {
               normalLayout();
-              window.clearTimeout(
+              this.clearChatDelay(
                 baselineRefreshTimer
               );
-              baselineRefreshTimer = window.setTimeout(
+              baselineRefreshTimer = this.chatDelay(
                 refreshClosedBaseline,
                 120
               );
             }
           });
           const onVisibilityChange = () => {
+            if (fitted && keyboardFocused && document.visibilityState === "visible") keyboardLayout();
             if (document.visibilityState === "visible" && !keyboardFocused) {
               normalLayout();
-              window.clearTimeout(
+              this.clearChatDelay(
                 baselineRefreshTimer
               );
-              baselineRefreshTimer = window.setTimeout(
+              baselineRefreshTimer = this.chatDelay(
                 refreshClosedBaseline,
                 120
               );
@@ -27546,11 +31103,20 @@
             "visibilitychange",
             onVisibilityChange
           );
+          window.addEventListener("pageshow", onViewportChange);
           this.keyboardCleanup = () => {
-            cancelAnimationFrame(
+            this.input.removeEventListener("blur", onKeyboardBlur);
+            window.removeEventListener("pageshow", onViewportChange);
+            this.recoverStaleTouchFocus = void 0;
+            fitted?.reset();
+            dismissalGuard.reset();
+            keyboardFocused = false;
+            closeStylePicker?.();
+            this.initialTouchFocusCleanup?.();
+            this.clearChatFrame(
               viewportRaf
             );
-            window.clearTimeout(
+            this.clearChatDelay(
               baselineRefreshTimer
             );
             stopKeyboardOpenTransition();
@@ -27576,9 +31142,10 @@
             window.scrollTo(0, 0);
             this.keyboardCleanup = void 0;
           };
+          this.installInitialTouchFocus();
           normalLayout();
           refreshClosedBaseline();
-          requestAnimationFrame(
+          this.chatFrame(
             () => {
               normalLayout();
               refreshClosedBaseline();
@@ -27590,7 +31157,7 @@
             420,
             700
           ]) {
-            window.setTimeout(
+            this.chatDelay(
               () => {
                 if (document.activeElement !== this.input)
                   normalLayout();
@@ -27605,32 +31172,52 @@
               false
             );
           }
+          for (const m of missingRoomSnapshotMessages(data2[PacketDataKeys_default.MESSAGES], this.earlyDirect)) {
+            this.addMessage(m, false);
+          }
+          this.earlyDirect.length = 0;
           this.renderingHistory = false;
-          const pinInitialHistoryToBottom = () => {
-            const maxScroll = Math.max(
-              0,
-              this.messagesElem.scrollHeight - this.messagesElem.clientHeight
-            );
-            this.messagesElem.scrollTop = maxScroll;
-          };
-          pinInitialHistoryToBottom();
-          requestAnimationFrame(() => {
-            pinInitialHistoryToBottom();
-            window.setTimeout(
-              pinInitialHistoryToBottom,
-              60
-            );
-          });
           App_default.server.send(PacketDataKeys_default.ACCEPT_MESSAGES, {
             [PacketDataKeys_default.FRIENDSHIP]: this.friendObjectId
           });
+          this.confirmReadNotifications();
         }
-        messages = 0;
         lastMessage;
         lastMessageDate;
-        addMessage(m, deleteFirst = this.messages > 100 ? true : false, suppressAutoScroll = false) {
-          const childrenBefore = this.messagesElem.children.length;
-          const wasNearBottom = this.messagesElem.scrollHeight - this.messagesElem.clientHeight - this.messagesElem.scrollTop < 90;
+        renderPrivateBubble(msg, text2, isMe, messageStyle) {
+          applyMessageStyleBackground(msg, messageStyle);
+          msg.className = "black bpc-bubble" + (messageStyle ? " bpc-bubble-custom" : "");
+          Object.assign(msg.style, { color: "black", userSelect: "text" });
+          for (const part of String(text2 ?? "").split(/(:sm[1-6]:)/g)) {
+            if (/^:sm[1-6]:$/.test(part)) {
+              const icon = document.createElement("img");
+              icon.alt = part;
+              icon.draggable = false;
+              getTexture("emoji/" + part.slice(1, -1) + ".png").then((src) => icon.src = src);
+              msg.appendChild(icon);
+            } else if (part) msg.appendChild(document.createTextNode(part));
+          }
+        }
+        chatWindow;
+        chatAuthors = new ChatAuthors();
+        addMessage(m, _deleteFirst = false) {
+          if (this.lifecycleClosed || !m || this.tryUpdateExistingReceipt(m)) return;
+          m = this.chatAuthors.compact(m, PacketDataKeys_default.USER);
+          const id = m[PacketDataKeys_default.OBJECT_ID];
+          if (id) this.privateMessagesById.set(id, m);
+          this.chatHistory.push(m);
+          if (!this.chatWindow) {
+            this.chatWindow = new ChatWindow(this.messagesElem, (i, target) => {
+              this.paintMessage(this.chatHistory[i], i, target);
+            }, () => {
+              this.lastMessage = {};
+              this.clearVisibleReceipt();
+              this.lastMessageDate = {};
+            });
+          }
+          this.chatWindow.append(!this.renderingHistory && m[PacketDataKeys_default.PLAYER_OBJECT_ID] === App_default.user.playerObjectId);
+        }
+        paintMessage(m, index2, target) {
           const text2 = m[PacketDataKeys_default.TEXT];
           const type = m[PacketDataKeys_default.MESSAGE_TYPE];
           const sticker = m[PacketDataKeys_default.MESSAGE_STICKER];
@@ -27646,15 +31233,10 @@
             this.clearVisibleReceipt();
           }
           if (objectId && !m.isDate) {
-            if (this.lastMessage && this.lastMessage.divM && this.lastMessage.playerObjectId == playerObjectId) {
+            if (this.lastMessage && this.lastMessage.divM && (this.messagesElem.contains(this.lastMessage.divM) || target.contains(this.lastMessage.divM)) && this.lastMessage.playerObjectId == playerObjectId) {
               const msg = document.createElement("span");
-              msg.textContent = noXSS(text2);
-              msg.className = "black";
-              msg.style.userSelect = "text";
-              applyMessageStyleBackground(
-                msg,
-                messageStyle
-              );
+              msg.dataset.chatIndex = String(index2);
+              this.renderPrivateBubble(msg, text2, isMe, messageStyle);
               this.lastMessage.divM.appendChild(
                 msg
               );
@@ -27675,21 +31257,25 @@
               }
             } else {
               const div2 = document.createElement("div");
+              div2.className = "bpc-row";
               div2.style.display = "flex";
               div2.style.textAlign = "left";
               div2.style.width = "100%";
               div2.style.boxSizing = "border-box";
               div2.style.alignItems = "flex-start";
               const divM = document.createElement("div");
+              divM.className = "bpc-column";
               divM.style.display = "flex";
               divM.style.flexDirection = "column";
               divM.style.justifyContent = "center";
-              divM.style.wordBreak = "auto-phrase";
+              divM.style.wordBreak = "normal";
               divM.style.flex = "1 1 0";
               divM.style.minWidth = "0";
               divM.style.width = "0";
               const avatar = document.createElement("img");
-              getAvatarImg(user).then((e) => avatar.src = e);
+              avatar.className = "bpc-avatar";
+              avatar.alt = "";
+              bindChatAvatar(avatar, user);
               avatar.style.borderRadius = "100%";
               avatar.width = 35;
               avatar.height = 35;
@@ -27698,19 +31284,15 @@
               avatar.onmousedown = (e) => e.preventDefault();
               avatar.onclick = () => ProfileInfo(playerObjectId);
               const nick = document.createElement("span");
-              createElement("span", { css: { marginLeft: "2px" }, text: user[PacketDataKeys_default.VIP] ? username + ` ${user[PacketDataKeys_default.VIP]}` : username, appendTo: nick });
+              paintChatIdentity(nick, avatar, username, isMe || playerObjectId && playerObjectId === user?.[PacketDataKeys_default.PLAYER_OBJECT_ID] ? user : null, "private");
               if (App_default.settings.data.hideUsername && username == App_default.user.username) nick.style.filter = "blur(5px)";
-              nick.className = "black";
+              nick.className = "black bpc-nick";
+              keepChatInputFocus(nick, this.input);
               nick.onclick = () => this.addNickToInput(username);
               const msg = document.createElement("span");
-              msg.textContent = noXSS(text2);
-              msg.style.color = "black";
-              msg.style.userSelect = "text";
-              applyMessageStyleBackground(
-                msg,
-                messageStyle
-              );
-              this.messagesElem.appendChild(
+              msg.dataset.chatIndex = String(index2);
+              this.renderPrivateBubble(msg, text2, isMe, messageStyle);
+              target.appendChild(
                 div2
               );
               this.lastMessage = {
@@ -27722,7 +31304,7 @@
               div2.appendChild(divM);
               divM.appendChild(nick);
               divM.appendChild(msg);
-              this.addMessage(
+              this.paintMessage(
                 {
                   isDate: true,
                   [PacketDataKeys_default.TEXT]: `${formatDate(created)}`,
@@ -27731,14 +31313,14 @@
                   [PacketDataKeys_default.PLAYER_OBJECT_ID]: playerObjectId,
                   [PacketDataKeys_default.CREATED]: created
                 },
-                deleteFirst,
-                true
+                index2,
+                target
               );
             }
           } else {
             const div2 = document.createElement("div");
             div2.style.userSelect = "text";
-            this.messagesElem.appendChild(
+            target.appendChild(
               div2
             );
             this.lastMessageDate = {
@@ -27754,34 +31336,24 @@
               objectId
             );
           }
-          if (objectId && !m.isDate) {
-            this.renderedPrivateMessageIds.add(
-              objectId
-            );
+        }
+        destroy() {
+          this.chatWindow?.destroy();
+          if (this.lifecycleClosed) return;
+          try {
+            this.input?.blur();
+            this.keyboardCleanup?.();
+            this.initialTouchFocusCleanup?.();
+            super.destroy();
+          } finally {
+            for (const id of this.chatTimers) window.clearTimeout(id);
+            for (const id of this.chatFrames) cancelAnimationFrame(id);
+            this.chatTimers.clear();
+            this.chatFrames.clear();
+            this.restorePrivateViewportHost();
           }
-          const appendedTopLevel = this.messagesElem.children.length > childrenBefore;
-          if (deleteFirst && appendedTopLevel && this.messagesElem.firstElementChild) {
-            this.messagesElem.removeChild(
-              this.messagesElem.firstElementChild
-            );
-          }
-          if (!this.renderingHistory && !suppressAutoScroll && (isMe || wasNearBottom)) {
-            const pinToBottom = () => {
-              const maxScroll = Math.max(
-                0,
-                this.messagesElem.scrollHeight - this.messagesElem.clientHeight
-              );
-              this.messagesElem.scrollTop = maxScroll;
-            };
-            pinToBottom();
-            requestAnimationFrame(
-              pinToBottom
-            );
-          }
-          this.messages++;
         }
         addNickToInput(username) {
-          const isFocused = document.activeElement == this.input;
           if (this.input.value.includes(`[${username}]`)) {
             const posStart = this.input.value.indexOf(`[${username}]`);
             const posEnd = this.input.value.lastIndexOf(`[${username}]`);
@@ -27795,18 +31367,19 @@
             }
           } else {
             if (["", " "].includes(this.input.value.substring((this.input.selectionStart ?? 1) - 1)))
-              insertAtCaret(this.input, `[${username}] `);
+              insertAtCaret(this.input, `[${username}] `, false);
             else
-              insertAtCaret(this.input, ` [${username}] `);
+              insertAtCaret(this.input, ` [${username}] `, false);
           }
-          if (isMobile()) this.input.focus();
+          this.input.dispatchEvent(new Event("input", { bubbles: true }));
         }
         sendMessage(message, options = {}) {
+          if (!this.currentLoad(App_default.server.webSocket) || !App_default.server.canSend() || this.historySocket !== App_default.server.webSocket) return false;
           if (message.startsWith(App_default.settings.data.game.barmanEffect)) {
             const symbols = "?!&@#%^~<>*";
             message = Array.from({ length: [...message].length - 1 }, () => symbols[Math.random() * symbols.length | 0]).join("");
           }
-          App_default.server.send(PacketDataKeys_default.PRIVATE_CHAT_MESSAGE_CREATE, {
+          return App_default.server.send(PacketDataKeys_default.PRIVATE_CHAT_MESSAGE_CREATE, {
             [PacketDataKeys_default.FRIENDSHIP]: this.friendObjectId,
             [PacketDataKeys_default.MESSAGE]: {
               [PacketDataKeys_default.TEXT]: message,
@@ -27826,16 +31399,16 @@
     let gamesAsMafia = 0;
     let gamesAsPeaceful = 0;
     mafiaRoles.forEach((roleId) => {
-      gamesAsMafia += profile.roleStats[roleId] || 0;
+      gamesAsMafia += Number(profile.roleStats?.[roleId]) || 0;
     });
     peacefulRoles.forEach((roleId) => {
-      gamesAsPeaceful += profile.roleStats[roleId] || 0;
+      gamesAsPeaceful += Number(profile.roleStats?.[roleId]) || 0;
     });
     const totalGamesFromRoles = gamesAsMafia + gamesAsPeaceful;
-    const totalWins = profile.winsAsPeaceful + profile.winsAsMafia;
-    const overallWinRate = (totalWins * 100 / profile.playedGames).toFixed(2);
-    const mafiaWinRatePercentOfTotalWins = (profile.winsAsMafia * 100 / totalWins).toFixed(1);
-    const peacefulWinRatePercentOfTotalWins = (profile.winsAsPeaceful * 100 / totalWins).toFixed(1);
+    const totalWins = (Number(profile.winsAsPeaceful) || 0) + (Number(profile.winsAsMafia) || 0);
+    const overallWinRate = (Number(profile.playedGames) > 0 ? totalWins * 100 / Number(profile.playedGames) : 0).toFixed(2);
+    const mafiaWinRatePercentOfTotalWins = (totalWins > 0 ? (Number(profile.winsAsMafia) || 0) * 100 / totalWins : 0).toFixed(1);
+    const peacefulWinRatePercentOfTotalWins = (totalWins > 0 ? (Number(profile.winsAsPeaceful) || 0) * 100 / totalWins : 0).toFixed(1);
     const mafiaWinRatePercentOfGamesAsMafia = gamesAsMafia > 0 ? Math.round(profile.winsAsMafia * 100 / gamesAsMafia) : 0;
     const peacefulWinRatePercentOfGamesAsPeaceful = gamesAsPeaceful > 0 ? Math.round(profile.winsAsPeaceful * 100 / gamesAsPeaceful) : 0;
     return {
@@ -27854,6 +31427,7 @@
     const currentRate = games > 0 ? wins / games : 0;
     if (currentRate >= targetRate)
       return 0;
+    if (targetRate >= 1) return Infinity;
     return Math.ceil((targetRate * games - wins) / (1 - targetRate));
   }
   function findDecorationsInProfilePacket(value2, depth = 0) {
@@ -27875,18 +31449,77 @@
     }
     return null;
   }
-  async function ProfileInfo(playerObjectId) {
-    App_default.server.send(PacketDataKeys_default.GET_USER_PROFILE, {
-      [PacketDataKeys_default.USER_RECEIVER]: playerObjectId,
-      [PacketDataKeys_default.USER_OBJECT_ID]: App_default.user.objectId,
-      [PacketDataKeys_default.TOKEN]: App_default.user.token
-    });
-    let data2;
+  function profileRequestState(server, account) {
+    let s = profileRequests.get(server);
+    if (!s || s.account !== account || s.socket !== server.webSocket) {
+      s = { busy: false, account, socket: server.webSocket, until: 0 };
+      profileRequests.set(server, s);
+    }
+    return s;
+  }
+  async function readPlayerProfile(server, K, target, account, token, force = false, signal) {
+    if (signal?.aborted || !target || !account || !token || !server?.webSocket || server.webSocket.readyState !== 1) return { kind: "offline" };
+    const s = profileRequestState(server, account);
+    if (s.busy) return { kind: "busy" };
+    if (!force && s.last?.target === target && Date.now() - s.last.at < 5e3) return { kind: "ok", data: s.last.data };
+    if (Date.now() < s.until) return { kind: "cooldown" };
+    s.busy = true;
     try {
-      data2 = await App_default.server.awaitPacket(PacketDataKeys_default.USER_PROFILE, 3e3);
-    } catch {
+      const data2 = await new Promise((resolve) => {
+        let done = false;
+        let timer;
+        let sub2;
+        const finish = (data3) => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          sub2?.remove();
+          App_default.closeSignal.removeEventListener("abort", stop);
+          signal?.removeEventListener("abort", stop);
+          resolve(data3);
+        };
+        const stop = () => finish(null);
+        App_default.closeSignal.addEventListener("abort", stop, { once: true });
+        signal?.addEventListener("abort", stop, { once: true });
+        sub2 = server.on("message", (packet) => {
+          if (packet?.[K.TYPE] !== K.USER_PROFILE) return;
+          const ud = packet?.[K.USER_PROFILE], pud = ud?.[K.PROFILE_USER_DATA];
+          if (!pud || typeof pud !== "object") return;
+          const player = String(pud[K.PLAYER_OBJECT_ID] ?? ""), object = String(pud[K.OBJECT_ID] ?? "");
+          if (player !== target && object !== target) return;
+          finish(packet);
+        });
+        timer = setTimeout(() => finish(null), 7e3);
+        try {
+          if (!server.send(K.GET_USER_PROFILE, { [K.USER_RECEIVER]: target, [K.USER_OBJECT_ID]: account, [K.TOKEN]: token })) finish(null);
+        } catch {
+          finish(null);
+        }
+      });
+      if (profileRequests.get(server) !== s || server.webSocket !== s.socket) return { kind: "offline" };
+      if (signal?.aborted) return { kind: "cancelled" };
+      if (!data2) {
+        s.until = Date.now() + 2500;
+        return { kind: "timeout" };
+      }
+      s.last = { target, at: Date.now(), data: data2 };
+      return { kind: "ok", data: data2 };
+    } finally {
+      s.busy = false;
+    }
+  }
+  async function ProfileInfo(playerObjectId, force = false) {
+    const sourceScreen = App_default.screen;
+    const profileServer = App_default.server;
+    const profileAccount = String(App_default.user?.objectId ?? "");
+    const result = await readPlayerProfile(profileServer, PacketDataKeys_default, String(playerObjectId ?? ""), profileAccount, String(App_default.user?.token ?? ""), force);
+    if (!App_default.isAlive || App_default.screen !== sourceScreen || App_default.server !== profileServer || String(App_default.user?.objectId ?? "") !== profileAccount) return;
+    if (result.kind === "busy") return;
+    if (result.kind !== "ok") {
+      void MessageBox_default(result.kind === "cooldown" ? "\u0421\u043B\u0438\u0448\u043A\u043E\u043C \u043C\u043D\u043E\u0433\u043E \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432 \u043F\u0440\u043E\u0444\u0438\u043B\u044F. \u041F\u043E\u0434\u043E\u0436\u0434\u0438\u0442\u0435 \u043D\u0435\u043C\u043D\u043E\u0433\u043E." : "\u041F\u0440\u043E\u0444\u0438\u043B\u044C \u043F\u043E\u043A\u0430 \u043D\u0435 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u043B\u0441\u044F. \u041F\u043E\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0435\u0449\u0451 \u0440\u0430\u0437 \u0447\u0435\u0440\u0435\u0437 \u043D\u0435\u0441\u043A\u043E\u043B\u044C\u043A\u043E \u0441\u0435\u043A\u0443\u043D\u0434.");
       return;
     }
+    let data2 = result.data;
     const widthCandidates = [
       window.innerWidth,
       document.documentElement?.clientWidth,
@@ -27923,8 +31556,13 @@
       height: profileBoxHeight,
       canCloseAnywhere: true
     });
-    box.element.style.maxWidth = "calc(100vw - 16px)";
-    box.element.style.maxHeight = "calc(100dvh - 18px)";
+    let profileClosed = false;
+    const closedProfile = new Promise((resolve) => box.once("destroy", () => {
+      profileClosed = true;
+      resolve();
+    }));
+    box.element.style.maxWidth = "min(calc(100% - 16px), calc(100vw - 16px))";
+    box.element.style.maxHeight = "min(calc(100% - 18px), calc(100dvh - 18px))";
     box.element.style.boxSizing = "border-box";
     box.element.style.borderRadius = "16px";
     box.element.style.border = "2px solid #d93d47";
@@ -27953,19 +31591,19 @@
       objectId: pud[PacketDataKeys_default.OBJECT_ID],
       playerObjectId: pud[PacketDataKeys_default.PLAYER_OBJECT_ID],
       photo: pud[PacketDataKeys_default.PHOTO],
-      roleStats: pud[PacketDataKeys_default.PLAYER_ROLE_STATISTICS],
+      roleStats: pud[PacketDataKeys_default.PLAYER_ROLE_STATISTICS] ?? {},
       sex: pud[PacketDataKeys_default.SEX],
-      playedGames: pud[PacketDataKeys_default.PLAYED_GAMES],
+      playedGames: Number(pud[PacketDataKeys_default.PLAYED_GAMES]) || 0,
       serverLanguage: pud[PacketDataKeys_default.SERVER_LANGUAGE],
       status: pud[PacketDataKeys_default.STATUS],
       updated: pud[PacketDataKeys_default.UPDATED],
       username: pud[PacketDataKeys_default.USERNAME],
       vip: pud[PacketDataKeys_default.VIP],
       decorations: findDecorationsInProfilePacket(ud) ?? {},
-      winsAsMafia: pud[PacketDataKeys_default.WINS_AS_MAFIA],
-      winsAsPeaceful: pud[PacketDataKeys_default.WINS_AS_PEACEFUL],
-      sliver: ud[PacketDataKeys_default.USER_ACCOUNT_COINS][PacketDataKeys_default.SILVER_COINS],
-      gold: ud[PacketDataKeys_default.USER_ACCOUNT_COINS][PacketDataKeys_default.GOLD_COINS],
+      winsAsMafia: Number(pud[PacketDataKeys_default.WINS_AS_MAFIA]) || 0,
+      winsAsPeaceful: Number(pud[PacketDataKeys_default.WINS_AS_PEACEFUL]) || 0,
+      sliver: ud[PacketDataKeys_default.USER_ACCOUNT_COINS]?.[PacketDataKeys_default.SILVER_COINS],
+      gold: ud[PacketDataKeys_default.USER_ACCOUNT_COINS]?.[PacketDataKeys_default.GOLD_COINS],
       friend: ud[PacketDataKeys_default.FRIENDSHIP],
       friendFlag: ud[PacketDataKeys_default.FRIENDSHIP_FLAG]
     };
@@ -27982,7 +31620,8 @@
           }
         );
         const backpackPacket = await App_default.server.awaitPacket(
-          PacketDataKeys_default.BACKPACK_GET
+          PacketDataKeys_default.BACKPACK_GET,
+          4e3
         );
         profile.decorations = decorationsFromActiveBackpack(
           backpackPacket?.bp?.bads ?? []
@@ -27994,6 +31633,7 @@
         );
       }
     }
+    if (profileClosed) return;
     const div2 = createElement("div", {
       css: {
         width: "100%",
@@ -28145,6 +31785,7 @@
     const avatarIdentity = String(
       profile.playerObjectId ?? profile.objectId ?? ""
     );
+    avatar.dataset.bafiaAvatarPhoto = String(pud[PacketDataKeys_default.PHOTO] ?? pud.photo ?? "").trim();
     avatar.dataset.bafiaAvatarId = avatarIdentity;
     applyPhotoBorder(
       avatar,
@@ -28158,7 +31799,7 @@
     });
     getAvatarImg(
       pud,
-      { priority: true }
+      { priority: true, target: avatar }
     ).then((src) => {
       if (src)
         avatar.src = src;
@@ -28179,54 +31820,24 @@
       },
       appendTo: avatarWrap
     });
+    let closeProfilePhoto = null;
+    avatar.setAttribute("aria-label", "\u041E\u0442\u043A\u0440\u044B\u0442\u044C \u0444\u043E\u0442\u043E \u043F\u0440\u043E\u0444\u0438\u043B\u044F");
+    avatar.setAttribute("role", "button");
+    avatar.tabIndex = 0;
     avatar.onclick = () => {
-      const overlay = document.createElement("div");
-      overlay.style.position = "fixed";
-      overlay.style.inset = "0";
-      overlay.style.zIndex = "2147483000";
-      overlay.style.background = "rgba(0, 0, 0, 0.88)";
-      overlay.style.display = "flex";
-      overlay.style.alignItems = "center";
-      overlay.style.justifyContent = "center";
-      overlay.style.padding = "18px";
-      overlay.style.boxSizing = "border-box";
-      const fullAvatar = document.createElement("img");
-      fullAvatar.src = avatar.src;
-      fullAvatar.alt = profile.username;
-      fullAvatar.dataset.bafiaAvatarId = avatarIdentity;
-      fullAvatar.style.maxWidth = "94vw";
-      fullAvatar.style.maxHeight = "88dvh";
-      fullAvatar.style.width = "auto";
-      fullAvatar.style.height = "auto";
-      fullAvatar.style.objectFit = "contain";
-      fullAvatar.style.borderRadius = "8px";
-      fullAvatar.style.boxShadow = "0 8px 35px rgba(0,0,0,.45)";
-      const closeAvatar = document.createElement("button");
-      closeAvatar.type = "button";
-      closeAvatar.textContent = "\xD7";
-      closeAvatar.style.position = "fixed";
-      closeAvatar.style.top = "18px";
-      closeAvatar.style.right = "18px";
-      closeAvatar.style.width = "48px";
-      closeAvatar.style.height = "48px";
-      closeAvatar.style.padding = "0";
-      closeAvatar.style.border = "1px solid rgba(255,255,255,.55)";
-      closeAvatar.style.borderRadius = "10px";
-      closeAvatar.style.background = "rgba(210, 55, 65, .96)";
-      closeAvatar.style.color = "white";
-      closeAvatar.style.fontSize = "38px";
-      closeAvatar.style.lineHeight = "42px";
-      const close = () => overlay.remove();
-      closeAvatar.onclick = (e) => {
-        e.stopPropagation();
-        close();
-      };
-      fullAvatar.onclick = (e) => e.stopPropagation();
-      overlay.onclick = close;
-      overlay.appendChild(fullAvatar);
-      overlay.appendChild(closeAvatar);
-      document.body.appendChild(overlay);
+      if (closeProfilePhoto) return;
+      const displayName = isMe && App_default.settings.data.hideUsername ? "\u0412\u0430\u0448\u0435 \u0444\u043E\u0442\u043E" : String(profile.username || "");
+      closeProfilePhoto = openProfilePhotoViewer(avatar, avatarIdentity, displayName, App_default.element, () => {
+        closeProfilePhoto = null;
+      });
     };
+    avatar.onkeydown = (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        avatar.click();
+      }
+    };
+    box.on("destroy", () => closeProfilePhoto?.());
     const heroRight = createElement("div", {
       css: {
         display: "flex",
@@ -28253,7 +31864,7 @@
       badge.style.boxSizing = "border-box";
       badge.style.boxShadow = "0 1px 5px rgba(55, 42, 35, .06)";
       const value2 = document.createElement("span");
-      value2.textContent = `${Number(amount) || 0}`;
+      value2.textContent = amount == null || !Number.isFinite(Number(amount)) ? "\u2014" : String(Number(amount));
       const coin = document.createElement("span");
       coin.style.width = "25px";
       coin.style.height = "25px";
@@ -28429,6 +32040,7 @@
               [PacketDataKeys_default.FRIEND_USER_OBJECT_ID]: playerObjectId
             });
             const data3 = await App_default.server.awaitPacket([PacketDataKeys_default.ADD_FRIEND, PacketDataKeys_default.YOUR_FRIENDSHIP_LIST_FULL]);
+            if (!data3 || profileClosed) return;
             if (data3[PacketDataKeys_default.TYPE] == PacketDataKeys_default.YOUR_FRIENDSHIP_LIST_FULL) {
               MessageBox_default(`\u0421\u043F\u0438\u0441\u043E\u043A \u0432\u0430\u0448\u0438\u0445 \u0434\u0440\u0443\u0437\u0435\u0439 \u043F\u043E\u043B\u043E\u043D. \u0412\u044B \u0443\u0436\u0435 \u0434\u043E\u0431\u0430\u0432\u0438\u043B\u0438 ${data3[PacketDataKeys_default.FRIENDSHIP_LIST_LIMIT]} \u0434\u0440\u0443\u0437\u0435\u0439 \u0432 \u0441\u043F\u0438\u0441\u043E\u043A \u0434\u0440\u0443\u0437\u0435\u0439
 
@@ -28439,7 +32051,7 @@
             }
             if (data3[PacketDataKeys_default.TYPE] == PacketDataKeys_default.ADD_FRIEND) {
               box.destroy();
-              ProfileInfo(playerObjectId);
+              ProfileInfo(playerObjectId, true);
             }
           }
         });
@@ -28451,6 +32063,7 @@
               [PacketDataKeys_default.FRIEND_USER_OBJECT_ID]: playerObjectId
             });
             const data3 = await App_default.server.awaitPacket([PacketDataKeys_default.ADD_FRIEND, PacketDataKeys_default.YOUR_FRIENDSHIP_LIST_FULL]);
+            if (!data3 || profileClosed) return;
             if (data3[PacketDataKeys_default.TYPE] == PacketDataKeys_default.YOUR_FRIENDSHIP_LIST_FULL) {
               MessageBox_default(`\u0421\u043F\u0438\u0441\u043E\u043A \u0432\u0430\u0448\u0438\u0445 \u0434\u0440\u0443\u0437\u0435\u0439 \u043F\u043E\u043B\u043E\u043D. \u0412\u044B \u0443\u0436\u0435 \u0434\u043E\u0431\u0430\u0432\u0438\u043B\u0438 ${data3[PacketDataKeys_default.FRIENDSHIP_LIST_LIMIT]} \u0434\u0440\u0443\u0437\u0435\u0439 \u0432 \u0441\u043F\u0438\u0441\u043E\u043A \u0434\u0440\u0443\u0437\u0435\u0439
 
@@ -28461,7 +32074,7 @@
             }
             if (data3[PacketDataKeys_default.TYPE] == PacketDataKeys_default.ADD_FRIEND) {
               box.destroy();
-              ProfileInfo(playerObjectId);
+              ProfileInfo(playerObjectId, true);
             }
           }
         });
@@ -28473,9 +32086,10 @@
               [PacketDataKeys_default.FRIEND_USER_OBJECT_ID]: playerObjectId
             });
             const data3 = await App_default.server.awaitPacket([PacketDataKeys_default.REMOVE_FRIEND]);
+            if (!data3 || profileClosed) return;
             if (data3[PacketDataKeys_default.TYPE] == PacketDataKeys_default.REMOVE_FRIEND) {
               box.destroy();
-              ProfileInfo(playerObjectId);
+              ProfileInfo(playerObjectId, true);
             }
           }
         });
@@ -28488,30 +32102,31 @@
               [PacketDataKeys_default.FRIEND_USER_OBJECT_ID]: playerObjectId
             });
             const data3 = await App_default.server.awaitPacket([PacketDataKeys_default.REMOVE_FRIEND]);
+            if (!data3 || profileClosed) return;
             if (data3[PacketDataKeys_default.TYPE] == PacketDataKeys_default.REMOVE_FRIEND) {
               box.destroy();
-              ProfileInfo(playerObjectId);
+              ProfileInfo(playerObjectId, true);
             }
           }
         });
         const messageButton = addButton("\u041D\u0430\u043F\u0438\u0441\u0430\u0442\u044C", async () => {
-          const sourceScreen = App_default.screen;
+          const sourceScreen2 = App_default.screen;
           let navigation = {};
-          if (sourceScreen && typeof sourceScreen.preservePlayerOnNextDestroy == "function" && sourceScreen.roomObjectId) {
-            const RoomCtor = sourceScreen.constructor;
-            const roomObjectId = String(sourceScreen.roomObjectId);
+          if (sourceScreen2 && typeof sourceScreen2.preservePlayerOnNextDestroy == "function" && sourceScreen2.roomObjectId) {
+            const RoomCtor = sourceScreen2.constructor;
+            const roomObjectId = String(sourceScreen2.roomObjectId);
             const roomState = {
-              modelType: Number(sourceScreen.modelType) || 0,
-              title: String(sourceScreen.title || "\u041A\u043E\u043C\u043D\u0430\u0442\u0430"),
-              maxPlayers: Number(sourceScreen.maxPlayers) || 8,
-              minPlayers: Number(sourceScreen.minPlayers) || 1,
-              minLevel: Number(sourceScreen.minLevel) || 1,
-              isVipEnabled: Boolean(sourceScreen.isVipEnabled),
-              selectedRoles: Array.isArray(sourceScreen.selectedRoles) ? sourceScreen.selectedRoles.slice() : [],
-              status: Number(sourceScreen.status) || 0,
-              gameDayTime: Number(sourceScreen.gameDayTime) || 0
+              modelType: Number(sourceScreen2.modelType) || 0,
+              title: String(sourceScreen2.title || "\u041A\u043E\u043C\u043D\u0430\u0442\u0430"),
+              maxPlayers: Number(sourceScreen2.maxPlayers) || 8,
+              minPlayers: Number(sourceScreen2.minPlayers) || 1,
+              minLevel: Number(sourceScreen2.minLevel) || 1,
+              isVipEnabled: Boolean(sourceScreen2.isVipEnabled),
+              selectedRoles: Array.isArray(sourceScreen2.selectedRoles) ? sourceScreen2.selectedRoles.slice() : [],
+              status: Number(sourceScreen2.status) || 0,
+              gameDayTime: Number(sourceScreen2.gameDayTime) || 0
             };
-            sourceScreen.preservePlayerOnNextDestroy();
+            sourceScreen2.preservePlayerOnNextDestroy();
             navigation.onBack = () => {
               App_default.screen = new RoomCtor(
                 roomObjectId,
@@ -28770,7 +32385,7 @@
           color: "black"
         }
       });
-      const totalWins = profile.winsAsMafia + profile.winsAsPeaceful;
+      const totalWins = (Number(profile.winsAsMafia) || 0) + (Number(profile.winsAsPeaceful) || 0);
       const currentRate = profile.playedGames > 0 ? totalWins / profile.playedGames : 0;
       const currentPercent = currentRate * 100;
       const targets = currentPercent >= 90 ? [95, 100] : currentPercent >= 80 ? [85, 90, 100] : currentPercent >= 70 ? [75, 80, 90, 100] : currentPercent >= 60 ? [70, 75, 80, 90] : currentPercent >= 50 ? [55, 60, 70] : [50, 60];
@@ -28785,7 +32400,7 @@
         );
         div3.appendChild(
           createElement("div", {
-            text: `\u0414\u043E ${percent}% \u043D\u0443\u0436\u043D\u043E ${needed} \u043F\u043E\u0431\u0435\u0434`
+            text: Number.isFinite(needed) ? `\u0414\u043E ${percent}% \u043D\u0443\u0436\u043D\u043E ${needed} \u043F\u043E\u0431\u0435\u0434` : currentRate >= 1 ? `\u0414\u043E ${percent}% \u0446\u0435\u043B\u044C \u0434\u043E\u0441\u0442\u0438\u0433\u043D\u0443\u0442\u0430` : `100% \u043D\u0435\u0434\u043E\u0441\u0442\u0438\u0436\u0438\u043C\u043E \u043F\u043E\u0441\u043B\u0435 \u043F\u043E\u0440\u0430\u0436\u0435\u043D\u0438\u044F`
           })
         );
       }
@@ -28794,7 +32409,7 @@
     add2(stat, "\u0412\u0441\u0435\u0433\u043E \u043F\u043E\u0431\u0435\u0434", vr);
     add2(stat, "\u041F\u043E\u0431\u0435\u0434 \u0437\u0430 \u041C\u0430\u0444\u0438\u044E", dataStats.winsAsMafia);
     add2(stat, "\u041F\u043E\u0431\u0435\u0434 \u0437\u0430 \u041C\u0438\u0440\u043D\u044B\u0445", dataStats.winsAsPeaceful);
-    add2(stat, "M/M", (Number(profile.winsAsPeaceful) / Number(profile.winsAsMafia)).toFixed(2));
+    add2(stat, "M/M", Number(profile.winsAsMafia) > 0 ? (Number(profile.winsAsPeaceful) / Number(profile.winsAsMafia)).toFixed(2) : "\u2014");
     addH(`\u0421\u044B\u0433\u0440\u0430\u043D\u043D\u044B\u0435 \u0440\u043E\u043B\u0438`);
     const statRoles = document.createElement("div");
     statRoles.style.display = "grid";
@@ -28831,7 +32446,7 @@
       img.style.objectFit = "contain";
       img.onmousedown = (e) => e.preventDefault();
       const v = document.createElement("div");
-      v.textContent = String(profile.roleStats[id] ?? 0);
+      v.textContent = String(profile.roleStats?.[id] ?? 0);
       v.style.marginTop = "4px";
       v.style.textAlign = "center";
       v.style.fontSize = "16px";
@@ -28844,10 +32459,12 @@
     div2.appendChild(statRoles);
     for (let i = 1; i <= 11; i++) addRole(i);
     box.content.appendChild(div2);
-    return await box.wait("destroy");
+    return await closedProfile;
   }
+  var profileRequests;
   var init_ProfileInfo = __esm({
     "game/src/dialog/ProfileInfo.ts"() {
+      init_ProfilePhotoViewer();
       init_App();
       init_enums();
       init_PacketDataKeys();
@@ -28860,6 +32477,7 @@
       init_PrivateChat();
       init_DOM();
       init_Decorations();
+      profileRequests = /* @__PURE__ */ new WeakMap();
     }
   });
 
@@ -28867,7 +32485,13 @@
   var GlobalChat;
   var init_GlobalChat = __esm({
     "game/src/screen/GlobalChat.ts"() {
+      init_ChatViewport();
+      init_KeyboardFocusAnchor();
+      init_ChatCosmetics();
+      init_ChatWindow();
+      init_RoomStallWatch();
       init_App();
+      init_format();
       init_PacketDataKeys();
       init_Dashboard();
       init_Screen();
@@ -28876,7 +32500,6 @@
       init_Resources();
       init_utils();
       init_mobile();
-
       init_CommandManager();
       init_MessageStyleUI();
       GlobalChat = class extends Screen {
@@ -28886,11 +32509,135 @@
         playersListElem;
         messagesElem;
         input;
+        globalViewportHost;
+        restoreGlobalViewportHost() {
+          const saved = this.globalViewportHost;
+          this.globalViewportHost = void 0;
+          if (saved) {
+            if (saved.height) saved.element.style.setProperty("height", saved.height, saved.priority);
+            else saved.element.style.removeProperty("height");
+          }
+        }
+        dismissKeyboardForOrientation() {
+          if (!this.element.isConnected || this.screenDestroyed) return;
+          if (document.activeElement === this.input) this.input.blur();
+        }
+        prepareOrientationLayout() {
+          if (!this.element.isConnected || this.screenDestroyed || document.activeElement === this.input) return;
+          this.restoreGlobalViewportHost();
+          this.element.style.transform = "none";
+          this.element.style.height = "100%";
+          this.element.style.maxHeight = "100%";
+          void this.element.offsetHeight;
+        }
+        normalizeGlobalViewportHost() {
+          if (!isIOS() || !this.element.isConnected || !(window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true)) return;
+          const active2 = document.activeElement;
+          if (active2 instanceof HTMLInputElement || active2 instanceof HTMLTextAreaElement || active2 instanceof HTMLElement && active2.isContentEditable) return;
+          const vv = window.visualViewport;
+          if (!vv || Math.abs(vv.offsetTop) > 1 || Math.abs(window.scrollY) > 1 || Math.abs(vv.height - window.innerHeight) > 6 || Math.abs(vv.scale - 1) > 0.02) return;
+          const win = App_default.element.closest(".win");
+          const host = win?.parentElement;
+          if (!(win instanceof HTMLElement) || !(host instanceof HTMLElement) || host.parentElement !== document.body || getComputedStyle(win).position !== "absolute" || !/^\d+(?:\.\d+)?px$/.test(win.style.height)) return;
+          if (this.globalViewportHost && this.globalViewportHost.element !== host) return;
+          const outer = host.getBoundingClientRect();
+          const before = win.getBoundingClientRect();
+          const beforeApp = App_default.element.getBoundingClientRect();
+          const scale2 = outer.height / host.offsetHeight;
+          if (!Number.isFinite(scale2) || scale2 < 0.25 || scale2 > 4 || before.height < 100 || Math.abs(before.height - window.innerHeight) > 8 || Math.abs(beforeApp.height - before.height) > 8) return;
+          if (!this.globalViewportHost && outer.height - before.height < 12) return;
+          if (Math.abs(outer.height - before.height) < 1.5) return;
+          const height2 = host.style.height, priority = host.style.getPropertyPriority("height");
+          host.style.setProperty("height", String(before.height / scale2) + "px", priority);
+          const after = win.getBoundingClientRect();
+          const afterApp = App_default.element.getBoundingClientRect();
+          const same = (a, b) => Math.abs(a.top - b.top) < 1.5 && Math.abs(a.left - b.left) < 1.5 && Math.abs(a.width - b.width) < 1.5 && Math.abs(a.height - b.height) < 1.5;
+          if (!same(before, after) || !same(beforeApp, afterApp) || Math.abs(host.getBoundingClientRect().height - before.height) > 2) {
+            if (height2) host.style.setProperty("height", height2, priority);
+            else host.style.removeProperty("height");
+            return;
+          }
+          if (!this.globalViewportHost) this.globalViewportHost = { element: host, height: height2, priority };
+        }
+        initialTouchFocusCleanup;
+        settleTouchFocus;
+        resetTouchFocus;
+        recoverStaleTouchFocus;
+        installInitialTouchFocus() {
+          this.initialTouchFocusCleanup?.();
+          const field = this.input;
+          if (!isIOS() || !field.isConnected || !(window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true)) return;
+          const anchor = keyboardFocusAnchor(field, () => true);
+          this.settleTouchFocus = anchor.settle;
+          this.resetTouchFocus = anchor.reset;
+          let tap = null;
+          const onEarlyFocus = (event) => {
+            if (tap) {
+              if (performance.now() - tap.time <= 450) anchor.prepare();
+              return;
+            }
+            const vv = window.visualViewport;
+            if (event.isTrusted && document.activeElement === field && field.selectionStart === field.selectionEnd && vv && Math.abs(vv.offsetTop) <= 1 && vv.height >= window.innerHeight - 48)
+              anchor.prepare();
+          };
+          field.addEventListener("focus", onEarlyFocus, true);
+          const onTouchStart = (event) => {
+            tap = null;
+            const recover = document.activeElement === field && this.recoverStaleTouchFocus?.() === true;
+            if (event.target !== field || !event.isTrusted || event.touches.length !== 1 || document.activeElement === field && !recover) return;
+            const point = event.touches[0];
+            tap = { id: point.identifier, x: point.clientX, y: point.clientY, time: performance.now(), recover };
+          };
+          const onTouchMove = (event) => {
+            if (!tap) return;
+            const point = event.touches[0];
+            if (event.touches.length !== 1 || point.identifier !== tap.id || Math.hypot(point.clientX - tap.x, point.clientY - tap.y) > 10) tap = null;
+          };
+          const onTouchCancel = () => {
+            tap = null;
+          };
+          const onTouchEnd = (event) => {
+            const token = tap;
+            tap = null;
+            if (!token || event.target !== field || !event.isTrusted || !event.cancelable || !field.isConnected || document.activeElement === field && !token.recover || field.disabled || field.readOnly || event.touches.length !== 0 || event.changedTouches.length !== 1) return;
+            const point = event.changedTouches[0];
+            if (point.identifier !== token.id || performance.now() - token.time > 450 || Math.hypot(point.clientX - token.x, point.clientY - token.y) > 10) return;
+            try {
+              if (document.activeElement === field) {
+                if (!token.recover || this.recoverStaleTouchFocus?.() !== true) return;
+                field.blur();
+              }
+              anchor.prepare();
+              field.focus({ preventScroll: true });
+              if (document.activeElement === field) event.preventDefault();
+            } catch {
+            } finally {
+              if (document.activeElement !== field) anchor.reset();
+            }
+          };
+          const passive = { capture: true, passive: true };
+          document.addEventListener("touchstart", onTouchStart, passive);
+          document.addEventListener("touchmove", onTouchMove, passive);
+          document.addEventListener("touchcancel", onTouchCancel, passive);
+          document.addEventListener("touchend", onTouchEnd, { capture: true, passive: false });
+          this.initialTouchFocusCleanup = () => {
+            field.removeEventListener("focus", onEarlyFocus, true);
+            anchor.dispose();
+            this.settleTouchFocus = void 0;
+            this.resetTouchFocus = void 0;
+            tap = null;
+            document.removeEventListener("touchstart", onTouchStart, true);
+            document.removeEventListener("touchmove", onTouchMove, true);
+            document.removeEventListener("touchcancel", onTouchCancel, true);
+            document.removeEventListener("touchend", onTouchEnd, true);
+            this.initialTouchFocusCleanup = void 0;
+          };
+        }
         keyboardCleanup;
-        keyboardInsetLogical = 0;
+        screenDestroyed = false;
         renderingHistory = false;
         constructor() {
-          super("GlobalChat");
+          super("GlobalChat", true);
           App_default.title = "\u041E\u0431\u0449\u0438\u0439 \u0447\u0430\u0442";
           this.element.style.position = "relative";
           this.element.style.top = "0";
@@ -28898,15 +32645,36 @@
           this.element.style.width = "100%";
           this.element.style.height = App_default.height + "px";
           this.element.style.maxHeight = App_default.height + "px";
+          this.element.style.display = "flex";
+          this.element.style.flexDirection = "column";
           this.element.style.overflow = "hidden";
           this.element.style.boxSizing = "border-box";
           this.element.style.transformOrigin = "top left";
-          (async () => this.element.style.background = `url(${await getBackgroundImg("day3")}) 0% 0% / cover`)();
+          this.element.id = "bafia-global-chat";
+          void this.setBackdrop("day3");
+          const layoutStyle = document.createElement("style");
+          layoutStyle.textContent = `#bafia-global-chat .bgc-row{flex:0 0 auto;min-width:0}
+#bafia-global-chat .bgc-avatar{object-fit:cover;cursor:pointer}
+#bafia-global-chat .bgc-column{min-width:0;overflow-wrap:anywhere}
+#bafia-global-chat .bgc-nick{max-width:100%;overflow-wrap:anywhere;cursor:pointer}
+#bafia-global-chat .bgc-bubble{display:block;max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere;box-sizing:border-box}
+#bafia-global-chat .bgc-bubble img{max-width:100%;vertical-align:middle;object-fit:contain}
+#bafia-global-chat .bgc-send-hit{display:contents}
+#bafia-global-chat .bgc-send-hit.is-mobile{display:flex;width:64px;height:48px;flex:0 0 64px;align-items:center;justify-content:center;touch-action:none;cursor:pointer}
+#bafia-global-chat .bgc-send-hit.is-mobile .bgc-send{width:56px;min-width:56px;height:48px;min-height:48px;flex:0 0 56px;object-fit:contain}
+#bafia-global-chat .bgc-composer.is-mobile input.bgc-input{height:48px;min-height:48px;max-height:48px;box-sizing:border-box}
+#bafia-global-chat .bgc-composer.is-mobile :is(.bgc-emoji,.bgc-palette){width:48px!important;height:48px!important;min-width:48px;min-height:48px;flex:0 0 48px;box-sizing:border-box;object-fit:contain}
+#bafia-global-chat .bgc-online-user{flex:0 0 auto;min-width:0;max-width:100%}
+#bafia-global-chat .bgc-time{font-size:12px;flex:none;color:#333}
+    `;
+          this.element.appendChild(layoutStyle);
           const header = document.createElement("div");
-          header.className = "header";
+          header.className = "header bgc-header";
+          header.style.flexShrink = "0";
           this.element.appendChild(header);
           const back = document.createElement("button");
-          back.className = "back";
+          back.className = "back bgc-back";
+          back.setAttribute("aria-label", "\u041D\u0430\u0437\u0430\u0434");
           back.onclick = () => this.emit("back");
           header.appendChild(back);
           const backImg = document.createElement("img");
@@ -28914,90 +32682,215 @@
           getTexture(`ui/Jb.png`).then((e) => backImg.src = e);
           back.appendChild(backImg);
           const logo = document.createElement("label");
+          logo.className = "bgc-title";
           logo.textContent = "\u041E\u0431\u0449\u0438\u0439 \u0447\u0430\u0442";
           header.appendChild(logo);
+          this.on("back", () => {
+            this.input?.blur();
+            this.keyboardCleanup?.();
+            App_default.screen = new Dashboard();
+          });
+          this.on("message", (data2) => this.captureChatPacket(data2));
           this.init();
         }
+        chatTimers = /* @__PURE__ */ new Set();
+        chatFrames = /* @__PURE__ */ new Set();
+        chatDelay(callback, delay) {
+          if (this.lifecycleClosed) return 0;
+          const id = window.setTimeout(() => {
+            this.chatTimers.delete(id);
+            if (!this.lifecycleClosed) callback();
+          }, delay);
+          this.chatTimers.add(id);
+          return id;
+        }
+        clearChatDelay(id) {
+          if (this.chatTimers.delete(id)) window.clearTimeout(id);
+        }
+        chatFrame(callback) {
+          if (this.lifecycleClosed) return 0;
+          const id = requestAnimationFrame((time3) => {
+            this.chatFrames.delete(id);
+            if (!this.lifecycleClosed) callback(time3);
+          });
+          this.chatFrames.add(id);
+          return id;
+        }
+        clearChatFrame(id) {
+          if (this.chatFrames.delete(id)) cancelAnimationFrame(id);
+        }
+        historySocket;
+        chatHistory = [];
+        reconnect() {
+          void this.init();
+        }
+        earlyUsers;
+        earlyMessages = [];
+        captureChatPacket(data2) {
+          const socket = App_default.server.webSocket;
+          if (this.lifecycleClosed || this.loadSocket !== socket || !App_default.server.currentSocket(socket)) return;
+          if (data2[PacketDataKeys_default.TYPE] === PacketDataKeys_default.USERS && Array.isArray(data2[PacketDataKeys_default.USERS])) {
+            const users = data2[PacketDataKeys_default.USERS];
+            if (this.historySocket !== socket || !this.playersListElem) this.earlyUsers = users;
+            else this.applyChatUsers(users);
+          } else if (data2[PacketDataKeys_default.TYPE] === PacketDataKeys_default.MESSAGE && data2[PacketDataKeys_default.MESSAGE]) {
+            const m = data2[PacketDataKeys_default.MESSAGE];
+            if (this.historySocket !== socket || !this.input) this.earlyMessages.push(m);
+            else this.addMessage(m);
+          }
+        }
+        applyChatUsers(users) {
+          this.removeTimeout("global-chat-roster");
+          this.updateUsers(users);
+          if (!users.length) this.playersListElem.textContent = "\u0412 \u0447\u0430\u0442\u0435 \u043D\u0438\u043A\u043E\u0433\u043E \u043D\u0435\u0442";
+        }
+        waitForChatUsers(socket) {
+          if (!this.playersListElem) return;
+          this.playersListElem.textContent = "\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u0441\u043F\u0438\u0441\u043A\u0430 \u0438\u0433\u0440\u043E\u043A\u043E\u0432\u2026";
+          this.setTimeout("global-chat-roster", () => {
+            if (!this.currentLoad(socket)) return;
+            this.playersListElem.textContent = "\u0421\u043F\u0438\u0441\u043E\u043A \u0438\u0433\u0440\u043E\u043A\u043E\u0432 \u043F\u043E\u043A\u0430 \u043D\u0435 \u043F\u043E\u043B\u0443\u0447\u0435\u043D.";
+            const retry = document.createElement("button");
+            retry.type = "button";
+            retry.textContent = "\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C";
+            retry.style.cssText = "padding:5px 10px";
+            retry.onclick = () => {
+              if (!this.currentLoad(socket)) return;
+              this.loadSocket = void 0;
+              void this.init();
+            };
+            this.playersListElem.appendChild(retry);
+          }, 6e3);
+        }
+        finishChatJoin(socket, history2) {
+          const seen = new Set(this.chatHistory.map((m) => m[PacketDataKeys_default.OBJECT_ID]).filter(Boolean));
+          const append = (m) => {
+            if (!m) return;
+            const id = m[PacketDataKeys_default.OBJECT_ID];
+            if (id && seen.has(id)) return;
+            if (id) seen.add(id);
+            this.addMessage(m, false);
+          };
+          this.renderingHistory = true;
+          try {
+            for (const m of missingRoomSnapshotMessages(this.chatHistory, history2)) append(m);
+            for (const m of missingRoomSnapshotMessages(history2, this.earlyMessages)) append(m);
+          } finally {
+            this.renderingHistory = false;
+            this.earlyMessages = [];
+          }
+          this.historySocket = socket;
+          const users = this.earlyUsers;
+          this.earlyUsers = void 0;
+          if (users !== void 0) this.applyChatUsers(users);
+          else this.waitForChatUsers(socket);
+        }
         async init() {
-          App_default.server.send(PacketDataKeys_default.ADD_CLIENT_TO_CHAT, {
+          if (!this.beginLoad()) return;
+          const socket = App_default.server.webSocket;
+          this.historySocket = void 0;
+          this.earlyUsers = void 0;
+          this.earlyMessages = [];
+          this.removeTimeout("global-chat-roster");
+          if (this.playersListElem) this.playersListElem.textContent = "\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u0441\u043F\u0438\u0441\u043A\u0430 \u0438\u0433\u0440\u043E\u043A\u043E\u0432\u2026";
+          const pending = this.readPacket(PacketDataKeys_default.MESSAGES, 1e4, (packet) => Array.isArray(packet?.[PacketDataKeys_default.MESSAGES]));
+          const requested = App_default.server.send(PacketDataKeys_default.ADD_CLIENT_TO_CHAT, {
             [PacketDataKeys_default.USER_OBJECT_ID]: App_default.user.objectId,
             [PacketDataKeys_default.TOKEN]: App_default.user.token
           });
+          if (!requested) this.network.abort();
+          const data2 = await pending;
+          if (this.lifecycleClosed || this.loadSocket !== socket) return;
+          if (!requested || !this.currentLoad(socket) || !Array.isArray(data2?.[PacketDataKeys_default.MESSAGES])) {
+            this.earlyUsers = void 0;
+            this.earlyMessages = [];
+            this.loadSocket = void 0;
+            this.networkError("\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044C \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F.", () => void this.init());
+            return;
+          }
+          if (this.input) {
+            this.finishChatJoin(socket, data2[PacketDataKeys_default.MESSAGES]);
+            return;
+          }
           this.listPlayersFromInput = createElement("div", {
             css: {
               position: "absolute",
-              background: "rgba(255,255,255,.5)"
+              display: "none",
+              background: "rgba(255,255,255,.5)",
+              color: "black",
+              borderRadius: "3px",
+              zIndex: "21"
             }
           });
           this.element.appendChild(this.listPlayersFromInput);
           this.playersListElem = createElement("div", {
+            className: "bgc-online",
             css: {
               height: "155px",
-              overflow: "overlay",
+              flex: "0 0 auto",
+              minHeight: "0",
+              overflowX: "auto",
+              overflowY: "auto",
               margin: "10px",
               outline: "2px solid #c0c0c0",
               borderRadius: "3px",
               background: "rgba(255,255,255,.5)",
               display: "flex",
               flexWrap: "wrap",
-              flexDirection: "column"
+              flexDirection: "column",
+              alignContent: "flex-start",
+              alignItems: "flex-start"
             },
             appendTo: this.element
           });
+          this.playersListElem.setAttribute("aria-label", "\u0418\u0433\u0440\u043E\u043A\u0438 \u0432 \u0447\u0430\u0442\u0435");
           this.messagesElem = createElement("div", {
+            className: "bgc-messages",
             css: {
-              height: App_default.height - (isMobile() ? 270 : 250) + "px",
+              flex: "1 1 auto",
+              minHeight: "0",
+              height: "auto",
               textAlign: "center",
               overflowX: "hidden",
-              overflowY: "overlay",
+              overflowY: "auto",
               margin: "10px 10px 5px 10px",
               outline: "2px solid #c0c0c0",
               borderRadius: "3px",
               background: "rgba(255,255,255,.5)",
               display: "flex",
               flexDirection: "column",
-              justifyContent: "flex-start"
+              justifyContent: "flex-start",
+              boxSizing: "border-box"
             },
             appendTo: this.element
           });
-          const data2 = await App_default.server.awaitPacket(PacketDataKeys_default.MESSAGES);
-          this.renderingHistory = true;
-          for (const m of data2[PacketDataKeys_default.MESSAGES])
-            this.addMessage(m, false);
-          this.renderingHistory = false;
-          const pinMessagesToBottom = () => {
-            const maxScroll = Math.max(
-              0,
-              this.messagesElem.scrollHeight - this.messagesElem.clientHeight
-            );
-            this.messagesElem.scrollTop = maxScroll;
-          };
-          pinMessagesToBottom();
-          requestAnimationFrame(() => {
-            pinMessagesToBottom();
-            window.setTimeout(pinMessagesToBottom, 60);
-          });
+          this.messagesElem.style.setProperty("-webkit-overflow-scrolling", "touch");
+          this.messagesElem.style.overscrollBehavior = "contain";
           const footer = createElement("div", {
+            className: "bgc-footer",
             css: {
               position: "relative",
               display: "flex",
               flexDirection: "column",
               width: "100%",
+              flexShrink: "0",
               boxSizing: "border-box"
             },
             appendTo: this.element
           });
           const footer2 = createElement("div", {
+            className: "bgc-composer",
             css: {
               display: "flex",
               alignItems: "center",
               width: "100%",
+              flexShrink: "0",
               boxSizing: "border-box"
             },
             appendTo: footer
           });
           this.input = document.createElement("input");
-          this.input.className = "input-chat";
+          this.input.className = "input-chat bgc-input";
           this.input.type = `text`;
           this.input.placeholder = `\u0421\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0435`;
           this.input.style.fontSize = "16px";
@@ -29010,10 +32903,14 @@
             if (this.input.value == "")
               return;
             const msg = this.input.value;
-            this.input.value = "";
-            this.sendMessage(msg, {
+            if (!this.sendMessage(msg, {
               messageStyle: currentUserHasVip() ? selectedMessageStyle : 0
-            });
+            })) {
+              this.input.title = "\u0421\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0435 \u043D\u0435 \u043E\u0442\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u043E. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0441\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u0435.";
+              return;
+            }
+            this.input.title = "";
+            this.input.value = "";
             updateComposerAction();
           };
           this.input.addEventListener("keydown", (e) => {
@@ -29041,6 +32938,7 @@
             updateComposerAction();
           };
           const emojiPanel = createElement("div", {
+            className: "bgc-emoji-panel",
             css: {
               position: "absolute",
               left: "6px",
@@ -29090,6 +32988,7 @@
             };
           }
           const emojiBtn = createElement("img", {
+            className: "bgc-emoji",
             width: isMobile() ? 40 : 25,
             height: isMobile() ? 40 : 25,
             css: {
@@ -29100,6 +32999,8 @@
             appendTo: footer2
           });
           emojiBtn.draggable = false;
+          emojiBtn.alt = "\u042D\u043C\u043E\u0434\u0437\u0438";
+          emojiBtn.setAttribute("aria-label", "\u042D\u043C\u043E\u0434\u0437\u0438");
           getTexture("emoji/sm1.png").then((src) => emojiBtn.src = src);
           emojiBtn.onpointerdown = (event) => {
             event.preventDefault();
@@ -29114,15 +33015,27 @@
           emojiBtn.onclick = (event) => {
             event.preventDefault();
           };
-          this.on("keydown", (e) => e.key == "Enter" && this.input.focus());
+          this.on("keydown", (e) => {
+            if (e.key === "Enter" && !isIOS() && this.input.isConnected && !e.defaultPrevented && e.target !== this.input) this.input.focus();
+          });
           footer2.appendChild(this.input);
+          const sendHit = document.createElement("span");
+          sendHit.className = "bgc-send-hit";
+          footer2.classList.toggle("is-mobile", isMobile());
+          sendHit.classList.toggle("is-mobile", isMobile());
+          footer2.appendChild(sendHit);
           const sendBtn = createElement("img", {
+            className: "bgc-send",
             width: isMobile() ? 40 : 25,
             height: isMobile() ? 40 : 25,
             css: {},
-            appendTo: footer2
+            appendTo: sendHit
           });
-          getTexture("ui/6p.png").then((e) => sendBtn.src = e);
+          getTexture("ui/6p.png").then((src) => sendBtn.src = src);
+          sendBtn.alt = "\u041E\u0442\u043F\u0440\u0430\u0432\u0438\u0442\u044C";
+          sendBtn.setAttribute("aria-label", "\u041E\u0442\u043F\u0440\u0430\u0432\u0438\u0442\u044C \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0435");
+          sendBtn.setAttribute("role", "button");
+          sendBtn.tabIndex = 0;
           sendBtn.draggable = false;
           sendBtn.style.flexShrink = "0";
           sendBtn.style.touchAction = "none";
@@ -29134,22 +33047,23 @@
             if (sendTouchLocked)
               return;
             sendTouchLocked = true;
+            const hadFocus = document.activeElement === this.input;
             sendCurrentMessage();
-            requestAnimationFrame(() => {
-              if (document.activeElement !== this.input) {
-                this.input.focus({
-                  preventScroll: true
-                });
-              }
+            if (isIOS()) {
+              if (hadFocus && event.isTrusted && this.input.isConnected && document.activeElement !== this.input)
+                this.input.focus({ preventScroll: true });
+            } else this.chatFrame(() => {
+              if (!this.screenDestroyed && this.input.isConnected && document.activeElement !== this.input)
+                this.input.focus({ preventScroll: true });
             });
-            window.setTimeout(
+            this.chatDelay(
               () => {
                 sendTouchLocked = false;
               },
               220
             );
           };
-          sendBtn.addEventListener(
+          sendHit.addEventListener(
             "touchstart",
             sendFromArrow,
             {
@@ -29157,7 +33071,7 @@
               passive: false
             }
           );
-          sendBtn.addEventListener(
+          sendHit.addEventListener(
             "pointerdown",
             (event) => {
               if (event.pointerType === "touch")
@@ -29168,7 +33082,7 @@
               capture: true
             }
           );
-          sendBtn.addEventListener(
+          sendHit.addEventListener(
             "click",
             (event) => {
               event.preventDefault();
@@ -29178,7 +33092,11 @@
               capture: true
             }
           );
+          sendBtn.addEventListener("keydown", (event) => {
+            if (event.key === "Enter" || event.key === " ") sendFromArrow(event);
+          });
           const paletteBtn = makeMessageStylePaletteButton();
+          paletteBtn.classList.add("bgc-palette");
           footer2.appendChild(paletteBtn);
           let closeStylePicker;
           const openStylePicker = (event) => {
@@ -29188,7 +33106,8 @@
             emojiPanel.style.display = "none";
             this.input.blur();
             closeStylePicker?.();
-            window.setTimeout(() => {
+            this.chatDelay(() => {
+              if (this.screenDestroyed || !this.element.isConnected) return;
               closeStylePicker = openMessageStylePicker(
                 this.element,
                 selectedMessageStyle,
@@ -29212,21 +33131,29 @@
           updateComposerAction = () => {
             const showPalette = currentUserHasVip() && this.input.value.length === 0;
             sendBtn.style.display = showPalette ? "none" : "block";
+            sendHit.style.display = showPalette ? "none" : "";
             paletteBtn.style.display = showPalette ? "flex" : "none";
           };
           updateComposerAction();
-          this.on("message", (data3) => {
-            if (data3[PacketDataKeys_default.TYPE] == PacketDataKeys_default.MESSAGE) {
-              this.addMessage(data3[PacketDataKeys_default.MESSAGE]);
-            } else if (data3[PacketDataKeys_default.TYPE] == PacketDataKeys_default.USERS) {
-              this.updateUsers(data3[PacketDataKeys_default.USERS]);
-            }
-          });
           const viewport = window.visualViewport;
           const isStandaloneMode = window.matchMedia(
             "(display-mode: standalone)"
           ).matches || navigator.standalone === true;
+          const fitted = isStandaloneMode && isIOS() && isMobile() && App_default.win.isMaximum && !App_default.win.hasTitleBar ? chatViewport(this.element, this.input, App_default.element) : void 0;
           let keyboardFocused = false;
+          let keyboardEndTop = null;
+          const rememberChatEnd = () => {
+            const list = this.messagesElem;
+            keyboardEndTop = list.scrollHeight - list.clientHeight - list.scrollTop <= 2 ? list.scrollTop : null;
+          };
+          const pinMessagesToBottom = () => {
+            const list = this.messagesElem;
+            if (!keyboardFocused || !list.isConnected || list.scrollTop !== keyboardEndTop) return;
+            const end = list.scrollHeight - list.clientHeight;
+            if (end - list.scrollTop <= 2) return;
+            list.scrollTop = end;
+            keyboardEndTop = list.scrollTop;
+          };
           let viewportRaf = 0;
           let baselineRefreshTimer = 0;
           let keyboardOpenTransitionTimer = 0;
@@ -29245,44 +33172,63 @@
               return App_default.height;
             const offsetTop = Math.max(
               0,
-              Number(viewport.offsetTop) || 0
+              Number(
+                viewport.offsetTop
+              ) || 0
             );
             const height2 = Math.max(
               0,
-              Number(viewport.height) || 0
+              Number(
+                viewport.height
+              ) || 0
             );
             return offsetTop + height2;
           };
           let closedVisibleBottom = readVisibleBottom();
+          let closedViewportWidth = window.innerWidth;
+          const dismissalGuard = keyboardDismissalGuard(this.input, () => isStandaloneMode && isIOS() && isMobile());
+          this.recoverStaleTouchFocus = dismissalGuard.canRecoverOnTap;
           const refreshClosedBaseline = () => {
-            if (keyboardFocused)
-              return;
+            if (keyboardFocused || document.activeElement === this.input) return;
             const value2 = readVisibleBottom();
-            if (Number.isFinite(value2) && value2 > 300) {
-              closedVisibleBottom = value2;
+            if (!Number.isFinite(value2) || value2 <= 300) return;
+            if (isMobile() && viewport) {
+              if (Math.abs(Number(viewport.offsetTop) || 0) > 1 || Math.abs(window.scrollY || 0) > 1 || Math.abs(document.scrollingElement?.scrollTop || 0) > 1) return;
+              const width2 = window.innerWidth;
+              const rotated = Math.abs(width2 - closedViewportWidth) > 20;
+              if (value2 < window.innerHeight - 48 || !rotated && value2 < closedVisibleBottom - 48) return;
+              closedViewportWidth = width2;
             }
+            closedVisibleBottom = value2;
           };
           const startKeyboardOpenTransition = () => {
             if (isStandaloneMode)
               return;
-            window.clearTimeout(
+            this.clearChatDelay(
               keyboardOpenTransitionTimer
             );
-            this.messagesElem.style.transition = "height 120ms ease-out";
-            keyboardOpenTransitionTimer = window.setTimeout(
+            this.element.style.transition = "padding-bottom 120ms ease-out";
+            keyboardOpenTransitionTimer = this.chatDelay(
               () => {
-                this.messagesElem.style.transition = "";
+                this.element.style.transition = "";
               },
               420
             );
           };
           const stopKeyboardOpenTransition = () => {
-            window.clearTimeout(
+            this.clearChatDelay(
               keyboardOpenTransitionTimer
             );
-            this.messagesElem.style.transition = "";
+            this.element.style.transition = "";
           };
-          const resetDocumentOrigin = () => {
+          const normalLayout = () => {
+            if (this.screenDestroyed || keyboardFocused && viewport || !this.element.isConnected) return;
+            this.element.style.height = (fitted ? App_default.element.clientHeight : App_default.height) + "px";
+            this.element.style.maxHeight = (fitted ? App_default.element.clientHeight : App_default.height) + "px";
+            this.element.style.transform = "translate3d(0, 0, 0)";
+            this.element.style.willChange = "";
+            this.element.style.paddingBottom = "0px";
+            this.playersListElem.style.height = "155px";
             window.scrollTo(0, 0);
             const scrollingElement = document.scrollingElement;
             if (scrollingElement) {
@@ -29291,23 +33237,19 @@
             }
             document.documentElement.scrollTop = 0;
             document.body.scrollTop = 0;
-          };
-          const normalLayout = () => {
-            this.element.style.height = App_default.height + "px";
-            this.element.style.maxHeight = App_default.height + "px";
-            this.element.style.transform = "translate3d(0, 0, 0)";
-            this.element.style.willChange = "";
-            this.keyboardInsetLogical = 0;
-            this.#changeHeightMessagesElem();
-            resetDocumentOrigin();
+            this.normalizeGlobalViewportHost();
           };
           const applyStableKeyboardInset = () => {
-            this.element.style.height = App_default.height + "px";
-            this.element.style.maxHeight = App_default.height + "px";
+            this.element.style.height = (fitted ? App_default.element.clientHeight : App_default.height) + "px";
+            this.element.style.maxHeight = (fitted ? App_default.element.clientHeight : App_default.height) + "px";
             this.element.style.transform = "translate3d(0, 0, 0)";
             this.element.style.willChange = "";
-            this.keyboardInsetLogical = Math.ceil(stableKeyboardInset);
-            this.#changeHeightMessagesElem();
+            this.element.style.paddingBottom = `${Math.ceil(
+              stableKeyboardInset
+            )}px`;
+            const spaceForRoster = (fitted ? App_default.element.clientHeight : App_default.height) - stableKeyboardInset - 200;
+            this.playersListElem.style.height = Math.min(155, Math.max(52, spaceForRoster)) + "px";
+            this.settleTouchFocus?.();
           };
           const restoreKeyboardScrollOrigin = () => {
             if (!keyboardFocused || restoringKeyboardScroll) {
@@ -29325,19 +33267,42 @@
               scrollingElement.scrollTop = 0;
             document.documentElement.scrollTop = 0;
             document.body.scrollTop = 0;
-            window.scrollTo(0, 0);
+            window.scrollTo(
+              0,
+              0
+            );
             queueMicrotask(() => {
               restoringKeyboardScroll = false;
             });
           };
           const keyboardLayout = () => {
+            if (keyboardFocused && document.activeElement !== this.input) {
+              onKeyboardBlur();
+              return;
+            }
+            if (this.screenDestroyed || !this.element.isConnected) return;
+            dismissalGuard.observe(closedVisibleBottom);
             if (!keyboardFocused || !viewport) {
               normalLayout();
               return;
             }
+            if (fitted?.apply(closedVisibleBottom)) {
+              this.clearChatFrame(viewportRaf);
+              restoreKeyboardScrollOrigin();
+              this.playersListElem.style.height = Math.min(155, Math.max(52, this.element.clientHeight - 200)) + "px";
+              viewportRaf = this.chatFrame(() => {
+                if (!keyboardFocused) return;
+                this.settleTouchFocus?.();
+                dismissalGuard.observe(closedVisibleBottom);
+                pinMessagesToBottom();
+              });
+              return;
+            }
             const offsetTop = Math.max(
               0,
-              Number(viewport.offsetTop) || 0
+              Number(
+                viewport.offsetTop
+              ) || 0
             );
             const pageScroll = Math.max(
               window.scrollY || 0,
@@ -29348,11 +33313,15 @@
               applyStableKeyboardInset();
               return;
             }
-            cancelAnimationFrame(viewportRaf);
-            viewportRaf = requestAnimationFrame(() => {
+            this.clearChatFrame(
+              viewportRaf
+            );
+            viewportRaf = this.chatFrame(() => {
               const rafOffsetTop = Math.max(
                 0,
-                Number(viewport.offsetTop) || 0
+                Number(
+                  viewport.offsetTop
+                ) || 0
               );
               const rafPageScroll = Math.max(
                 window.scrollY || 0,
@@ -29365,13 +33334,16 @@
               }
               const visibleHeight = Math.max(
                 260,
-                Number(viewport.height) || App_default.height
+                Number(
+                  viewport.height
+                ) || App_default.height
               );
+              const visibleBottom = visibleHeight;
               const keyboardInset = Math.max(
                 0,
-                closedVisibleBottom - visibleHeight
+                closedVisibleBottom - visibleBottom
               );
-              const accessoryGap = isStandaloneMode || keyboardInset > 90 ? iosAccessoryGapLogical() : 0;
+              const accessoryGap = isStandaloneMode ? iosAccessoryGapLogical() * Math.min(1, keyboardInset / 90) : keyboardInset > 90 ? iosAccessoryGapLogical() : 0;
               stableKeyboardInset = Math.max(
                 0,
                 Math.min(
@@ -29380,14 +33352,22 @@
                 )
               );
               applyStableKeyboardInset();
-              requestAnimationFrame(
-                pinMessagesToBottom
-              );
+              this.chatFrame(pinMessagesToBottom);
             });
           };
           const onViewportChange = () => {
-            if (!keyboardFocused)
+            if (keyboardFocused && document.activeElement !== this.input) {
+              onKeyboardBlur();
               return;
+            }
+            if (fitted && keyboardFocused) {
+              keyboardLayout();
+              return;
+            }
+            if (!keyboardFocused) {
+              refreshClosedBaseline();
+              return;
+            }
             if ((window.scrollY || 0) > 1 || (Number(viewport?.offsetTop) || 0) > 1) {
               restoreKeyboardScrollOrigin();
               applyStableKeyboardInset();
@@ -29395,9 +33375,11 @@
             }
             keyboardLayout();
           };
-          const onKeyboardWindowScroll = () => {
+          const onKeyboardWindowScroll = (event) => {
             if (!keyboardFocused)
               return;
+            if (event.target === this.messagesElem && this.messagesElem.scrollTop !== keyboardEndTop)
+              rememberChatEnd();
             restoreKeyboardScrollOrigin();
           };
           window.addEventListener(
@@ -29421,68 +33403,82 @@
             () => {
               refreshClosedBaseline();
               keyboardFocused = true;
+              rememberChatEnd();
+              dismissalGuard.reset();
               stableKeyboardInset = 0;
               startKeyboardOpenTransition();
               keyboardLayout();
-              window.setTimeout(keyboardLayout, 60);
-              window.setTimeout(keyboardLayout, 180);
-              window.setTimeout(keyboardLayout, 320);
-            }
-          );
-          this.input.addEventListener(
-            "blur",
-            () => {
-              keyboardFocused = false;
-              stableKeyboardInset = 0;
-              restoringKeyboardScroll = false;
-              stopKeyboardOpenTransition();
-              emojiPanel.style.display = "none";
-              normalLayout();
-              window.clearTimeout(
-                baselineRefreshTimer
+              this.chatDelay(
+                keyboardLayout,
+                60
               );
-              for (const delay of [
-                50,
-                140,
-                280,
-                480,
-                750
-              ]) {
-                window.setTimeout(
-                  normalLayout,
-                  delay
-                );
-              }
-              baselineRefreshTimer = window.setTimeout(
-                () => {
-                  refreshClosedBaseline();
-                  normalLayout();
-                },
-                850
+              this.chatDelay(
+                keyboardLayout,
+                180
+              );
+              this.chatDelay(
+                keyboardLayout,
+                320
               );
             }
           );
+          const onKeyboardBlur = () => {
+            this.clearChatFrame(viewportRaf);
+            fitted?.reset();
+            this.resetTouchFocus?.();
+            keyboardFocused = false;
+            stableKeyboardInset = 0;
+            dismissalGuard.reset();
+            restoringKeyboardScroll = false;
+            stopKeyboardOpenTransition();
+            emojiPanel.style.display = "none";
+            normalLayout();
+            this.clearChatDelay(
+              baselineRefreshTimer
+            );
+            for (const delay of [
+              50,
+              140,
+              280,
+              480,
+              750
+            ]) {
+              this.chatDelay(
+                normalLayout,
+                delay
+              );
+            }
+            baselineRefreshTimer = this.chatDelay(
+              () => {
+                refreshClosedBaseline();
+                normalLayout();
+              },
+              850
+            );
+          };
+          this.input.addEventListener("blur", onKeyboardBlur);
           this.on("resize", () => {
             if (keyboardFocused) {
               keyboardLayout();
             } else {
               normalLayout();
-              window.clearTimeout(
+              this.clearChatDelay(
                 baselineRefreshTimer
               );
-              baselineRefreshTimer = window.setTimeout(
+              baselineRefreshTimer = this.chatDelay(
                 refreshClosedBaseline,
                 120
               );
             }
           });
           const onVisibilityChange = () => {
+            if (fitted && keyboardFocused && document.visibilityState === "visible") keyboardLayout();
             if (document.visibilityState === "visible" && !keyboardFocused) {
               normalLayout();
-              window.clearTimeout(
+              this.clearChatDelay(
                 baselineRefreshTimer
               );
-              baselineRefreshTimer = window.setTimeout(
+              baselineRefreshTimer = this.chatDelay(
                 refreshClosedBaseline,
                 120
               );
@@ -29492,9 +33488,21 @@
             "visibilitychange",
             onVisibilityChange
           );
+          window.addEventListener("pageshow", onViewportChange);
           this.keyboardCleanup = () => {
-            cancelAnimationFrame(viewportRaf);
-            window.clearTimeout(
+            this.input.removeEventListener("blur", onKeyboardBlur);
+            window.removeEventListener("pageshow", onViewportChange);
+            this.recoverStaleTouchFocus = void 0;
+            fitted?.reset();
+            dismissalGuard.reset();
+            keyboardFocused = false;
+            stableKeyboardInset = 0;
+            closeStylePicker?.();
+            this.initialTouchFocusCleanup?.();
+            this.clearChatFrame(
+              viewportRaf
+            );
+            this.clearChatDelay(
               baselineRefreshTimer
             );
             stopKeyboardOpenTransition();
@@ -29515,36 +33523,94 @@
               "visibilitychange",
               onVisibilityChange
             );
-            this.keyboardInsetLogical = 0;
             this.element.style.transform = "translate3d(0, 0, 0)";
-            resetDocumentOrigin();
+            this.element.style.paddingBottom = "0px";
+            this.playersListElem.style.height = "155px";
+            window.scrollTo(0, 0);
             this.keyboardCleanup = void 0;
           };
+          this.installInitialTouchFocus();
           normalLayout();
           refreshClosedBaseline();
-          requestAnimationFrame(() => {
-            normalLayout();
-            refreshClosedBaseline();
-          });
-          this.on("back", () => {
-            this.input?.blur();
-            this.keyboardCleanup?.();
-            App_default.screen = new Dashboard();
-          });
-        }
-        #changeHeightMessagesElem() {
-          const baseHeight = App_default.height - (isMobile() ? 270 : 250);
-          const height2 = Math.max(
-            120,
-            baseHeight - this.keyboardInsetLogical
+          this.chatFrame(
+            () => {
+              normalLayout();
+              refreshClosedBaseline();
+            }
           );
-          this.messagesElem.style.height = height2 + "px";
+          for (const delay of [
+            80,
+            220,
+            420,
+            700
+          ]) {
+            this.chatDelay(
+              () => {
+                if (document.activeElement !== this.input)
+                  normalLayout();
+              },
+              delay
+            );
+          }
+          this.finishChatJoin(socket, data2[PacketDataKeys_default.MESSAGES]);
         }
-        joinLeaveMessages = {};
+        joinLeaveMessages = /* @__PURE__ */ Object.create(null);
         lastMessage;
-        addMessage(m, deleteFirst = true) {
-          const childrenBefore = this.messagesElem.children.length;
-          const wasNearBottom = this.messagesElem.scrollHeight - this.messagesElem.clientHeight - this.messagesElem.scrollTop < 90;
+        renderGlobalBubble(msg, text2, type, objectId, isMe, messageStyle) {
+          let cleanText = noXSS(String(text2 ?? ""));
+          const name2 = noXSS(String(App_default.user.username ?? ""));
+          if (name2 && cleanText.includes(`[${name2}]`))
+            cleanText = cleanText.replaceAll(`[${name2}]`, () => `[<span style="${App_default.settings.data.hideUsername ? "filter: blur(5px)" : "color: #ab1457; font-weight: bold"}">${name2}</span>]`);
+          processEmojis(msg, cleanText);
+          applyMessageStyleBackground(msg, messageStyle);
+          msg.className = "black bgc-bubble" + (messageStyle ? " bgc-bubble-custom" : "");
+          msg.style.color = type == 9 ? "#186400" : type == 11 ? "gray" : type == 17 ? "#113B81" : type == 27 ? "#940000" : "black";
+          msg.style.userSelect = "text";
+        }
+        updateGlobalTime(group, created, isMe) {
+          const timestamp = Number(created);
+          if (!group.divM || !Number.isFinite(timestamp) || timestamp <= 0 || !Number.isFinite(new Date(timestamp).getTime())) return;
+          const time3 = group.time || document.createElement("span");
+          group.time = time3;
+          time3.className = "bgc-time";
+          time3.textContent = formatDate(timestamp);
+          time3.style.textAlign = "left";
+          time3.style.padding = "2px 3px 3px";
+          time3.style.userSelect = "text";
+          group.divM.appendChild(time3);
+        }
+        chatWindow;
+        chatAuthors = new ChatAuthors();
+        chatMessageIds = /* @__PURE__ */ new Set();
+        addMessage(m, _deleteFirst = false) {
+          if (this.lifecycleClosed || !m) return;
+          const messageId = m[PacketDataKeys_default.OBJECT_ID];
+          if (typeof messageId === "string" && messageId) {
+            if (this.chatMessageIds.has(messageId)) return;
+            this.chatMessageIds.add(messageId);
+          }
+          m = this.chatAuthors.compact(m, PacketDataKeys_default.USER);
+          this.chatHistory.push(m);
+          if (!this.chatWindow) {
+            this.chatWindow = new ChatWindow(this.messagesElem, (i, target, interrupted) => {
+              if (interrupted) this.lastMessage = {};
+              this.paintMessage(this.chatHistory[i], i, target);
+            }, () => {
+              this.lastMessage = {};
+              this.joinLeaveMessages = /* @__PURE__ */ Object.create(null);
+            }, () => {
+              for (const key3 of Object.keys(this.joinLeaveMessages)) {
+                if (!this.joinLeaveMessages[key3].isConnected) delete this.joinLeaveMessages[key3];
+              }
+            });
+          }
+          const presence = [2, 3].includes(Number(m[PacketDataKeys_default.MESSAGE_TYPE]));
+          this.chatWindow.append(
+            !this.renderingHistory && m[PacketDataKeys_default.USER]?.[PacketDataKeys_default.PLAYER_OBJECT_ID] === App_default.user.playerObjectId,
+            presence ? m[PacketDataKeys_default.USER]?.[PacketDataKeys_default.USERNAME] : void 0
+          );
+        }
+        paintMessage(m, index2, target) {
           const text2 = m[PacketDataKeys_default.TEXT];
           const type = m[PacketDataKeys_default.MESSAGE_TYPE];
           const sticker = m[PacketDataKeys_default.MESSAGE_STICKER];
@@ -29553,42 +33619,29 @@
           const objectId = user ? user[PacketDataKeys_default.OBJECT_ID] : "";
           const playerObjectId = user ? user[PacketDataKeys_default.PLAYER_OBJECT_ID] : "";
           const username = user?.[PacketDataKeys_default.USERNAME] ?? "";
+          const created = m[PacketDataKeys_default.CREATED];
+          const isMe = playerObjectId === App_default.user.playerObjectId;
+          const senderKey = String(playerObjectId || objectId || username);
           if (user ? type != 2 && type != 3 : user) {
-            if (this.lastMessage && this.lastMessage.divM && this.lastMessage.user[PacketDataKeys_default.USERNAME] == user[PacketDataKeys_default.USERNAME]) {
-              const msg = document.createElement("span");
-              let cleanText = noXSS(text2);
-              if (text2.includes(`[${App_default.user.username}]`))
-                cleanText = cleanText.replaceAll(`${App_default.user.username}`, `<span style="${App_default.settings.data.hideUsername ? "filter: blur(5px)" : "color: #ab1457; font-weight: bold"}">${App_default.user.username}</span>`);
-              processEmojis(
-                msg,
-                cleanText
-              );
-              msg.className = "black";
-              msg.style.userSelect = "text";
-              applyMessageStyleBackground(
-                msg,
-                messageStyle
-              );
-              this.lastMessage.divM.appendChild(
-                msg
-              );
+            const msg = document.createElement("span");
+            msg.dataset.chatIndex = String(index2);
+            this.renderGlobalBubble(msg, text2, type, objectId, isMe, messageStyle);
+            if (this.lastMessage?.divM && (this.messagesElem.contains(this.lastMessage.divM) || target.contains(this.lastMessage.divM)) && this.lastMessage.senderKey === senderKey) {
+              const column = this.lastMessage.divM;
+              if (this.lastMessage.time) column.insertBefore(msg, this.lastMessage.time);
+              else column.appendChild(msg);
+              this.updateGlobalTime(this.lastMessage, created, isMe);
             } else {
               const div2 = document.createElement("div");
-              div2.style.display = "flex";
-              div2.style.textAlign = "left";
-              div2.style.width = "100%";
-              div2.style.boxSizing = "border-box";
-              div2.style.alignItems = "flex-start";
+              div2.className = "bgc-row" + (isMe ? " bgc-row-own" : "");
+              Object.assign(div2.style, { display: "flex", textAlign: "left", width: "100%", boxSizing: "border-box", alignItems: "flex-start" });
               const divM = document.createElement("div");
-              divM.style.display = "flex";
-              divM.style.flexDirection = "column";
-              divM.style.justifyContent = "center";
-              divM.style.wordBreak = "auto-phrase";
-              divM.style.flex = "1 1 0";
-              divM.style.minWidth = "0";
-              divM.style.width = "0";
+              divM.className = "bgc-column";
+              Object.assign(divM.style, { display: "flex", flexDirection: "column", justifyContent: "center", wordBreak: "normal", flex: "1 1 0", minWidth: "0", width: "0" });
               const avatar = document.createElement("img");
-              getAvatarImg(user).then((e) => avatar.src = e);
+              avatar.className = "bgc-avatar";
+              avatar.alt = "";
+              bindChatAvatar(avatar, user);
               avatar.style.borderRadius = "100%";
               avatar.width = 35;
               avatar.height = 35;
@@ -29597,68 +33650,43 @@
               avatar.onmousedown = (e) => e.preventDefault();
               avatar.onclick = () => ProfileInfo(playerObjectId);
               const nick = document.createElement("span");
-              createElement("span", { css: { marginLeft: "2px" }, text: user[PacketDataKeys_default.VIP] ? username + ` ${user[PacketDataKeys_default.VIP]}` : username, appendTo: nick });
+              paintChatIdentity(nick, avatar, username, user, "message");
               if (username == App_default.user.username && App_default.settings.data.hideUsername) nick.style.filter = "blur(5px)";
-              nick.className = "black";
+              nick.className = "black bgc-nick";
+              keepChatInputFocus(nick, this.input);
               nick.onclick = () => this.addNickToInput(username);
-              const msg = document.createElement("span");
-              let cleanText = noXSS(text2);
-              if (text2.includes(`[${App_default.user.username}]`))
-                cleanText = cleanText.replaceAll(`${App_default.user.username}`, `<span style="${App_default.settings.data.hideUsername ? "filter: blur(5px)" : "color: #ab1457; font-weight: bold"}">${App_default.user.username}</span>`);
-              processEmojis(msg, cleanText);
-              msg.style.color = type == 9 ? "#186400" : type == 11 ? "gray" : type == 17 ? "#113B81" : type == 27 ? "#940000" : "black";
-              msg.style.userSelect = "text";
-              applyMessageStyleBackground(
-                msg,
-                messageStyle
-              );
               div2.appendChild(avatar);
               div2.appendChild(divM);
               divM.appendChild(nick);
               divM.appendChild(msg);
-              this.messagesElem.appendChild(div2);
-              this.lastMessage = {
-                user,
-                divM
-              };
+              target.appendChild(div2);
+              this.lastMessage = { user, senderKey, divM };
+              this.updateGlobalTime(this.lastMessage, created, isMe);
             }
           } else {
             const div2 = document.createElement("div");
-            const nickElement = `<span style="${text2 == App_default.user.username && App_default.settings.data.hideUsername ? "filter: blur(5px)" : ""}">${username}</span>`;
-            if (type == 2 || type == 3) div2.innerHTML = type == 2 ? `\u0418\u0433\u0440\u043E\u043A ${nickElement} \u0432\u043E\u0448\u0451\u043B` : `\u0418\u0433\u0440\u043E\u043A ${nickElement} \u0432\u044B\u0448\u0435\u043B`;
-            else div2.textContent = noXSS(text2);
+            if (type == 2 || type == 3) {
+              const nickElement = document.createElement("span");
+              nickElement.textContent = username;
+              if (App_default.settings.data.hideUsername && (username === App_default.user.username || text2 === App_default.user.username)) nickElement.style.filter = "blur(5px)";
+              div2.appendChild(document.createTextNode("\u0418\u0433\u0440\u043E\u043A "));
+              div2.appendChild(nickElement);
+              div2.appendChild(document.createTextNode(type == 2 ? " \u0432\u043E\u0448\u0451\u043B" : " \u0432\u044B\u0448\u0435\u043B"));
+            } else div2.textContent = noXSS(text2);
+            div2.dataset.chatIndex = String(index2);
+            div2.className = "bgc-system" + (type == 2 ? " bgc-system-join" : type == 3 ? " bgc-system-leave" : "");
             div2.style.color = type == 2 ? "#22640A" : type == 3 ? "#940000" : "black";
             div2.style.userSelect = "text";
             div2.style.margin = "3px";
-            this.messagesElem.appendChild(div2);
-            this.lastMessage = { user: void 0, divM: void 0 };
+            target.appendChild(div2);
+            this.lastMessage = {};
             if (type == 2 || type == 3) {
-              if (this.joinLeaveMessages[username])
-                this.joinLeaveMessages[username].remove();
+              if (this.joinLeaveMessages[username]) this.joinLeaveMessages[username].remove();
               this.joinLeaveMessages[username] = div2;
             }
           }
-          const appendedTopLevel = this.messagesElem.children.length > childrenBefore;
-          if (deleteFirst && appendedTopLevel && this.messagesElem.firstElementChild) {
-            this.messagesElem.removeChild(
-              this.messagesElem.firstElementChild
-            );
-          }
-          const isMe = playerObjectId === App_default.user.playerObjectId;
-          if (!this.renderingHistory && (isMe || wasNearBottom)) {
-            const pinToBottom = () => {
-              const maxScroll = Math.max(
-                0,
-                this.messagesElem.scrollHeight - this.messagesElem.clientHeight
-              );
-              this.messagesElem.scrollTop = maxScroll;
-            };
-            pinToBottom();
-            requestAnimationFrame(pinToBottom);
-          }
         }
         addNickToInput(username) {
-          const isFocused = document.activeElement == this.input;
           if (this.input.value.includes(`[${username}]`)) {
             const posStart = this.input.value.indexOf(`[${username}]`);
             const posEnd = this.input.value.lastIndexOf(`[${username}]`);
@@ -29672,20 +33700,20 @@
             }
           } else {
             if (["", " "].includes(this.input.value.substring((this.input.selectionStart ?? 1) - 1)))
-              insertAtCaret(this.input, `[${username}] `);
+              insertAtCaret(this.input, `[${username}] `, false);
             else
-              insertAtCaret(this.input, ` [${username}] `);
+              insertAtCaret(this.input, ` [${username}] `, false);
           }
           this.input.dispatchEvent(new Event("input", { bubbles: true }));
-          if (isMobile()) this.input.focus();
         }
         sendMessage(message, options = {}) {
+          if (!this.currentLoad(App_default.server.webSocket) || !App_default.server.canSend() || this.historySocket !== App_default.server.webSocket) return false;
           if (message.startsWith(App_default.settings.data.game.barmanEffect)) {
             const symbols = "?!&@#%^~<>*";
             message = Array.from({ length: [...message].length - 1 }, () => symbols[Math.random() * symbols.length | 0]).join("");
           }
-          if (CommandManager_default.executeCommand(message)) return;
-          App_default.server.send(PacketDataKeys_default.CHAT_MESSAGE_CREATE, {
+          if (CommandManager_default.executeCommand(message)) return true;
+          return App_default.server.send(PacketDataKeys_default.CHAT_MESSAGE_CREATE, {
             [PacketDataKeys_default.MESSAGE]: {
               [PacketDataKeys_default.MESSAGE_STYLE]: options.messageStyle ?? 0,
               [PacketDataKeys_default.MESSAGE_STICKER]: options.messageSticker ?? false,
@@ -29701,20 +33729,25 @@
             const playerUser = user[PacketDataKeys_default.PLAYER_USER];
             const playerObjectId = user[PacketDataKeys_default.PLAYER_OBJECT_ID];
             const div2 = document.createElement("div");
+            div2.className = "bgc-online-user";
             div2.style.display = "flex";
             div2.style.textAlign = "left";
             div2.style.alignItems = "center";
             const avatar = document.createElement("img");
-            getAvatarImg(user).then((e) => avatar.src = e);
+            bindChatAvatar(avatar, user);
             avatar.style.borderRadius = "100%";
             avatar.width = avatar.height = 25;
+            avatar.className = "bgc-avatar";
+            avatar.alt = "";
             avatar.style.margin = "5px";
+            avatar.style.flexShrink = "0";
             avatar.onmousedown = (e) => e.preventDefault();
             avatar.onclick = () => ProfileInfo(playerObjectId);
             const nick = document.createElement("span");
-            createElement("span", { css: { marginLeft: "2px" }, text: user[PacketDataKeys_default.VIP] ? username + ` ${user[PacketDataKeys_default.VIP]}` : username, appendTo: nick });
+            paintChatIdentity(nick, avatar, username, user, "online");
             if (username == App_default.user.username && App_default.settings.data.hideUsername) nick.style.filter = "blur(5px)";
-            nick.className = "black";
+            nick.className = "black bgc-nick";
+            keepChatInputFocus(nick, this.input);
             nick.onclick = () => this.addNickToInput(username);
             div2.appendChild(avatar);
             div2.appendChild(nick);
@@ -29722,16 +33755,29 @@
           }
         }
         destroy() {
+          this.earlyMessages = [];
+          this.earlyUsers = void 0;
+          this.chatWindow?.destroy();
+          this.screenDestroyed = true;
           this.input?.blur();
+          this.initialTouchFocusCleanup?.();
           this.keyboardCleanup?.();
-          super.destroy();
+          try {
+            super.destroy();
+          } finally {
+            for (const id of this.chatTimers) window.clearTimeout(id);
+            for (const id of this.chatFrames) cancelAnimationFrame(id);
+            this.chatTimers.clear();
+            this.chatFrames.clear();
+            this.restoreGlobalViewportHost();
+          }
         }
       };
     }
   });
 
   // game/src/screen/Ratings.ts
-  var import_lottie_web2, usernameAnimations2, Ratings;
+  var import_lottie_web2, Ratings;
   var init_Ratings = __esm({
     "game/src/screen/Ratings.ts"() {
       init_App();
@@ -29741,33 +33787,13 @@
       init_PacketDataKeys();
       init_Screen();
       import_lottie_web2 = __toESM(require_lottie());
-      init_arrows_0();
-      init_arrows_1();
-      init_arrows_2();
-      init_arrows_3();
-      init_gradient_0();
-      init_gradient_1();
-      init_gradient_2();
-      init_rings_0();
-      init_stars_pop_style_0();
-      init_dots_0();
-      init_dots_1();
-      init_sky_birds_0();
-      usernameAnimations2 = {
-        "arrows_0.json": arrows_0_default,
-        "arrows_1.json": arrows_1_default,
-        "arrows_2.json": arrows_2_default,
-        "arrows_3.json": arrows_3_default,
-        "gradient_0.json": gradient_0_default,
-        "gradient_1.json": gradient_1_default,
-        "gradient_2.json": gradient_2_default,
-        "rings_0.json": rings_0_default,
-        "stars_pop_style_0.json": stars_pop_style_0_default,
-        "dots_0.json": dots_0_default,
-        "dots_1.json": dots_1_default,
-        "sky_birds_0.json": sky_birds_0_default
-      };
+      init_Decorations();
       Ratings = class extends Screen {
+        ratingCleanup;
+        destroy() {
+          this.ratingCleanup?.();
+          super.destroy();
+        }
         constructor() {
           super("Ratings");
           App_default.title = "\u0420\u0435\u0439\u0442\u0438\u043D\u0433\u0438";
@@ -30025,11 +34051,67 @@
           ratingList.style.overflowY = "auto";
           ratingList.style.flex = "1";
           this.element.appendChild(ratingList);
+          const footer = document.createElement("div");
+          footer.className = "brt-footer";
+          footer.hidden = true;
+          this.element.appendChild(footer);
+          this.element.id = "classic-ratings";
+          const style = document.createElement("style");
+          style.textContent = `
+      #classic-ratings .brt-slot{box-sizing:border-box;height:82px;min-height:82px;margin-bottom:8px}
+      #classic-ratings .brt-footer{display:flex;flex:0 0 auto;align-items:center;gap:8px;padding:8px 14px;color:#111;background:rgba(210,198,190,.9);border-top:1px solid #888}
+      #classic-ratings .brt-footer[hidden]{display:none}
+      #classic-ratings .brt-footer-rank{font-size:18px;font-weight:bold;min-width:26px;text-align:center}
+      #classic-ratings .brt-footer-text{display:flex;flex:1;min-width:0;flex-direction:column;font-size:12px}
+      #classic-ratings .brt-footer button{font-size:14px;flex:0 0 auto;padding:6px 8px}
+      #classic-ratings .brt-state{padding:20px;text-align:center;color:white}
+    `;
+          this.element.appendChild(style);
+          let ownRow = null;
+          function syncFooter() {
+            paintRows();
+            if (!ownRow) {
+              footer.hidden = true;
+              return;
+            }
+            const row = ownRow.getBoundingClientRect(), list = ratingList.getBoundingClientRect();
+            const expandedBottom = list.bottom + (footer.hidden ? 0 : footer.getBoundingClientRect().height);
+            footer.hidden = row.top >= list.top && row.bottom <= expandedBottom + 1;
+          }
+          ratingList.addEventListener("scroll", syncFooter, { passive: true });
+          this.on("resize", syncFooter);
+          const animations = /* @__PURE__ */ new Map();
+          let paintRows = () => {
+          };
+          let disposed = false, loadingRating = false, pendingRating = false;
+          let jumpFrame = 0;
+          let releaseRows = () => {
+          };
+          const resetRows = () => {
+            cancelAnimationFrame(jumpFrame);
+            paintRows = () => {
+            };
+            avatarObserver?.disconnect();
+            releaseRows();
+            releaseRows = () => {
+            };
+            for (const animation of animations.values()) animation.destroy();
+            animations.clear();
+            ownRow = null;
+            footer.hidden = true;
+            footer.replaceChildren();
+            ratingList.replaceChildren();
+          };
+          this.ratingCleanup = () => {
+            disposed = true;
+            ratingList.removeEventListener("scroll", syncFooter);
+            resetRows();
+          };
           const avatarLoaders = /* @__PURE__ */ new WeakMap();
           const avatarObserver = typeof IntersectionObserver !== "undefined" ? new IntersectionObserver(
             (entries2) => {
               for (const entry of entries2) {
-                if (!entry.isIntersecting)
+                if (disposed || !ratingList.contains(entry.target) || !entry.isIntersecting)
                   continue;
                 const img = entry.target;
                 avatarObserver?.unobserve(img);
@@ -30044,42 +34126,55 @@
               threshold: 0.01
             }
           ) : null;
-          async function loadRating() {
-            avatarObserver?.disconnect();
-            ratingList.innerHTML = "";
+          const loadRating = async () => {
+            if (disposed) return;
+            if (loadingRating) {
+              pendingRating = true;
+              return;
+            }
+            loadingRating = true;
+            const socket = App_default.server.webSocket;
+            const requestMode = getRatingMode(), requestType = getRatingType(), requestMetric = selectedMetric;
+            resetRows();
             const loading = document.createElement("div");
             loading.textContent = "\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u0440\u0435\u0439\u0442\u0438\u043D\u0433\u0430...";
-            loading.style.padding = "20px";
-            loading.style.textAlign = "center";
-            loading.style.color = "white";
+            loading.className = "brt-state";
             ratingList.appendChild(loading);
             try {
-              App_default.server.send(PacketDataKeys_default.GET_RATING, {
-                [PacketDataKeys_default.RATING_MODE]: getRatingMode(),
-                [PacketDataKeys_default.RATING_TYPE]: getRatingType()
-              });
-              const data2 = await App_default.server.awaitPacket(PacketDataKeys_default.RATING);
+              if (!App_default.server.send(PacketDataKeys_default.GET_RATING, {
+                [PacketDataKeys_default.RATING_MODE]: requestMode,
+                [PacketDataKeys_default.RATING_TYPE]: requestType
+              })) throw new Error("\u041D\u0435\u0442 \u0441\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u044F");
+              const data2 = await this.readPacket(PacketDataKeys_default.RATING);
+              if (disposed || pendingRating) return;
+              if (!data2 || !App_default.server.currentSocket(socket)) throw new Error("\u0421\u0435\u0440\u0432\u0435\u0440 \u043D\u0435 \u043E\u0442\u0432\u0435\u0442\u0438\u043B");
               const users = data2[PacketDataKeys_default.RATING_USERS_LIST];
+              if (!Array.isArray(users)) throw new Error("\u041D\u0435\u043A\u043E\u0440\u0440\u0435\u043A\u0442\u043D\u044B\u0439 \u043E\u0442\u0432\u0435\u0442");
               ratingList.innerHTML = "";
-              users.forEach((user, index2) => {
-                const playerRow = document.createElement("div");
-                playerRow.style.display = "grid";
-                playerRow.style.gridTemplateColumns = "58px 1fr 45px";
-                playerRow.style.alignItems = "center";
-                playerRow.style.minHeight = "82px";
-                playerRow.style.padding = "8px 10px";
-                playerRow.style.marginBottom = "8px";
-                playerRow.style.boxSizing = "border-box";
-                playerRow.style.background = "rgba(210, 198, 190, 0.82)";
-                playerRow.style.borderRadius = "12px";
-                playerRow.style.color = "#111";
-                playerRow.style.cursor = "pointer";
-                playerRow.onclick = () => {
-                  ProfileInfo(
-                    user[PacketDataKeys_default.PLAYER_OBJECT_ID]
-                  );
+              ratingList.scrollTop = 0;
+              if (!users.length) {
+                const empty = document.createElement("div");
+                empty.className = "brt-state";
+                empty.textContent = "\u0412 \u044D\u0442\u043E\u043C \u0440\u0435\u0439\u0442\u0438\u043D\u0433\u0435 \u043F\u043E\u043A\u0430 \u043D\u0435\u0442 \u0438\u0433\u0440\u043E\u043A\u043E\u0432";
+                ratingList.appendChild(empty);
+              }
+              const renderRow = (playerRow, index2) => {
+                if (disposed || playerRow.firstChild) return;
+                const user = users[index2];
+                const playerId = user[PacketDataKeys_default.PLAYER_OBJECT_ID];
+                const isOwn = !!App_default.user?.playerObjectId && playerId === App_default.user.playerObjectId;
+                playerRow.className = "brt-row" + (isOwn ? " brt-own" : "");
+                Object.assign(playerRow.style, { display: "grid", gridTemplateColumns: "58px minmax(0,1fr) 45px", alignItems: "center", height: "82px", minHeight: "82px", padding: "8px 10px", marginBottom: "8px", boxSizing: "border-box", background: "rgba(210, 198, 190, 0.82)", borderRadius: "12px", color: "#111", cursor: "pointer" });
+                playerRow.tabIndex = 0;
+                playerRow.setAttribute("role", "button");
+                playerRow.onclick = () => ProfileInfo(playerId);
+                playerRow.onkeydown = (e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    playerRow.click();
+                  }
                 };
-                ratingList.appendChild(playerRow);
+                if (isOwn) ownRow = playerRow;
                 const avatarWrap = document.createElement("div");
                 avatarWrap.style.position = "relative";
                 avatarWrap.style.width = "56px";
@@ -30095,12 +34190,15 @@
                   user[PacketDataKeys_default.PLAYER_OBJECT_ID] ?? user[PacketDataKeys_default.OBJECT_ID] ?? ""
                 );
                 const avatarDecorations = user.dcrs ?? {};
+                const ratingVip = String(user.v ?? "").trim();
+                const hasRatingVip = !!ratingVip && !["0", "null", "undefined"].includes(ratingVip);
                 const photoBorder = avatarDecorations["8"];
                 if (photoBorder?.["1"]) {
                   avatar.style.border = `3px solid ${androidColorToCss4(photoBorder["1"])}`;
                   avatar.style.boxSizing = "border-box";
                 }
                 avatarWrap.appendChild(avatar);
+                avatar.dataset.bafiaAvatarPhoto = String(user[PacketDataKeys_default.PHOTO] ?? user.photo ?? "").trim();
                 const photo = user[PacketDataKeys_default.PHOTO];
                 const avatarUser = {
                   [PacketDataKeys_default.PLAYER_OBJECT_ID]: user[PacketDataKeys_default.PLAYER_OBJECT_ID],
@@ -30115,7 +34213,7 @@
                 const loadRealAvatar = () => {
                   getAvatarImg(
                     avatarUser,
-                    { foreground: true }
+                    { foreground: true, target: avatar }
                   ).then((src) => {
                     if (src)
                       avatar.src = src;
@@ -30153,7 +34251,8 @@
                 const playerNameRow = document.createElement("div");
                 playerNameRow.style.display = "flex";
                 playerNameRow.style.alignItems = "center";
-                playerNameRow.style.gap = "8px";
+                playerNameRow.style.gap = "4px";
+                playerNameRow.style.minWidth = "0";
                 playerNameRow.style.maxWidth = "100%";
                 playerInfo.appendChild(playerNameRow);
                 const playerName = document.createElement("div");
@@ -30173,16 +34272,18 @@
                 }
                 if (usernameShadow?.["1"]) {
                   const shadowColor = androidColorToCss4(usernameShadow["1"]);
-                  playerName.style.textShadow = `0 1px 4px ${shadowColor}`;
+                  playerName.style.textShadow = `0 0 3px ${shadowColor}, 0 0 7px ${shadowColor}`;
                 }
                 const playerNameWrap = document.createElement("div");
                 playerNameWrap.style.position = "relative";
                 playerNameWrap.style.display = "inline-flex";
                 playerNameWrap.style.alignItems = "center";
                 playerNameWrap.style.width = "fit-content";
-                playerNameWrap.style.flexShrink = "0";
+                playerNameWrap.style.flexShrink = "1";
+                playerNameWrap.style.minWidth = "0";
+                playerNameWrap.style.maxWidth = "100%";
                 playerNameWrap.style.overflow = "hidden";
-                playerNameWrap.style.borderRadius = "10px";
+                playerNameWrap.style.borderRadius = "0";
                 playerNameWrap.style.boxSizing = "border-box";
                 playerNameRow.appendChild(playerNameWrap);
                 playerNameWrap.appendChild(playerName);
@@ -30192,12 +34293,17 @@
                   playerNameWrap.style.borderRadius = "8px";
                 }
                 const usernameAnimation = user.dcrs?.["0"];
-                if (usernameAnimation?.["2"]) {
+                if (usernameAnimation?.["2"] && getUsernameAnimationAsset(usernameAnimation["2"])) {
                   if (!usernameBackground?.["1"]) {
                     playerNameWrap.style.background = "rgba(190, 190, 190, 0.55)";
                   }
-                  playerNameWrap.style.padding = "2px 16px";
+                  playerNameWrap.style.padding = "2px 10px";
+                  playerNameWrap.style.justifyContent = "center";
+                  playerName.style.textAlign = "center";
                   playerNameWrap.style.minHeight = "32px";
+                  playerNameRow.style.width = "100%";
+                  playerNameWrap.style.minWidth = hasRatingVip ? "min(125px, max(0px, calc(100% - 24px)))" : "min(125px, 100%)";
+                  if (!usernameBackground?.["1"]) playerNameWrap.style.borderRadius = "10px";
                   const animationLayer = document.createElement("div");
                   animationLayer.style.position = "absolute";
                   animationLayer.style.left = "0";
@@ -30212,21 +34318,24 @@
                   animationLayer.style.zIndex = "0";
                   playerName.style.position = "relative";
                   playerName.style.zIndex = "1";
+                  animationLayer.dataset.bafiaUsernameAnimation = "1";
                   playerNameWrap.insertBefore(animationLayer, playerName);
+                  applyNeutralAnimationContrast(playerNameWrap, decorations);
                   playerName.style.position = "relative";
                   playerName.style.zIndex = "2";
                   animationLayer.style.zIndex = "1";
-                  const animationData2 = usernameAnimations2[usernameAnimation?.["2"]];
+                  const animationData2 = getUsernameAnimationAsset(usernameAnimation?.["2"]);
                   const animation = import_lottie_web2.default.loadAnimation({
                     container: animationLayer,
                     renderer: "svg",
                     loop: true,
                     autoplay: true,
                     rendererSettings: {
-                      preserveAspectRatio: "none"
+                      preserveAspectRatio: USERNAME_ANIMATION_ASPECT
                     },
-                    animationData: JSON.parse(JSON.stringify(animationData2))
+                    ...usernameLottieInput(animationData2)
                   });
+                  animations.set(playerRow, animation);
                   const speed = Number(usernameAnimation["3"] ?? 100) / 100;
                   const alpha = Number(usernameAnimation["0"] ?? 100) / 100;
                   animation.setSpeed(speed);
@@ -30236,6 +34345,12 @@
                     animation.addEventListener("DOMLoaded", () => {
                       const svg = animationLayer.querySelector("svg");
                       if (!svg) return;
+                      if (directLightningTint(svg, usernameAnimation?.["2"], animationColor)) {
+                        animationLayer.style.filter = "";
+                        animationLayer.style.clipPath = "";
+                        animationLayer.dataset.bafiaDirectTint = "1";
+                        return;
+                      }
                       const rootGroup = svg.querySelector("g");
                       if (!rootGroup) return;
                       const ns = "http://www.w3.org/2000/svg";
@@ -30286,37 +34401,186 @@
                     });
                   }
                 }
-                const vipVariant = user.v;
-                if (vipVariant) {
+                const vipVariant = ratingVip;
+                if (hasRatingVip) {
                   const vip = document.createElement("span");
                   vip.textContent = vipVariant === "1" ? "\u{1F451}" : vipVariant;
                   vip.style.fontSize = "22px";
                   vip.style.flexShrink = "0";
                   playerNameRow.appendChild(vip);
                 }
+                const ratingLabel = requestMetric === "\u0421\u043E\u0440\u0435\u0432\u043D\u043E\u0432\u0430\u0442\u0435\u043B\u044C\u043D\u044B\u0439" ? "\u041E\u0447\u043A\u0438 \u0440\u0435\u0439\u0442\u0438\u043D\u0433\u0430" : requestMetric;
+                const actualValue = user[PacketDataKeys_default.RATING_VALUE] ?? 0;
                 const playerValue = document.createElement("div");
-                const ratingLabel = selectedMetric === "\u0421\u043E\u0440\u0435\u0432\u043D\u043E\u0432\u0430\u0442\u0435\u043B\u044C\u043D\u044B\u0439" ? "\u041E\u0447\u043A\u0438 \u0440\u0435\u0439\u0442\u0438\u043D\u0433\u0430" : selectedMetric;
-                playerValue.textContent = `${ratingLabel}: ${user[PacketDataKeys_default.RATING_VALUE] ?? 0}`;
-                playerValue.style.marginTop = "3px";
-                playerValue.style.fontSize = "18px";
+                playerValue.textContent = ratingLabel + ": " + actualValue;
+                Object.assign(playerValue.style, { marginTop: "3px", fontSize: "18px", overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" });
                 playerInfo.appendChild(playerValue);
                 const playerPlace = document.createElement("div");
-                playerPlace.textContent = `${index2 + 1}`;
-                playerPlace.style.fontSize = "27px";
-                playerPlace.style.fontWeight = "bold";
-                playerPlace.style.textAlign = "center";
+                playerPlace.textContent = String(index2 + 1);
+                Object.assign(playerPlace.style, { fontSize: index2 >= 9999 ? "16px" : "27px", fontWeight: "bold", textAlign: "center" });
                 playerRow.appendChild(playerPlace);
+                if (isOwn && !footer.childElementCount) {
+                  const rank = document.createElement("span");
+                  rank.className = "brt-footer-rank";
+                  rank.textContent = "#" + (index2 + 1);
+                  const details = document.createElement("div");
+                  details.className = "brt-footer-text";
+                  const heading = document.createElement("strong");
+                  heading.textContent = "\u0412\u0430\u0448\u0435 \u043C\u0435\u0441\u0442\u043E";
+                  const info = document.createElement("span");
+                  info.textContent = String(actualValue) + " \xB7 " + ratingLabel;
+                  details.append(heading, info);
+                  const jump = document.createElement("button");
+                  jump.textContent = "\u041C\u043E\u044F \u043F\u043E\u0437\u0438\u0446\u0438\u044F";
+                  let jumpGeneration = 0;
+                  jump.onclick = () => {
+                    const generation = ++jumpGeneration;
+                    let scale2 = 0, attempts = 0;
+                    const valid = () => generation === jumpGeneration && !disposed && ownRow === playerRow && ratingList.contains(playerRow);
+                    const measure = () => {
+                      const row = playerRow.getBoundingClientRect(), list = ratingList.getBoundingClientRect();
+                      return {
+                        row,
+                        list,
+                        visible: row.top >= list.top - 1 && row.bottom <= list.bottom + 1,
+                        delta: (row.top + row.bottom - list.top - list.bottom) / 2
+                      };
+                    };
+                    const move = (amount) => {
+                      const before = playerRow.getBoundingClientRect().top, start = ratingList.scrollTop;
+                      ratingList.scrollTop = Math.max(0, start + amount);
+                      const units = ratingList.scrollTop - start;
+                      const pixels = before - playerRow.getBoundingClientRect().top;
+                      if (Math.abs(units) > 0.25 && Math.abs(pixels) > 0.25 && pixels / units > 0)
+                        scale2 = pixels / units;
+                    };
+                    const correct = () => {
+                      if (!valid()) return;
+                      const current = measure();
+                      if (current.visible) {
+                        syncFooter();
+                        return;
+                      }
+                      if (!scale2) {
+                        const direction = current.delta >= 0 ? 1 : -1;
+                        move(32 * direction);
+                        if (!scale2) move(-32 * direction);
+                      }
+                      const next = measure();
+                      if (!next.visible) {
+                        const fallback = next.list.height / ratingList.clientHeight;
+                        const ratio = scale2 || (Number.isFinite(fallback) && fallback > 0 ? fallback : 1);
+                        move(next.delta / ratio);
+                      }
+                      syncFooter();
+                      if (valid() && !measure().visible && ++attempts < 5) jumpFrame = requestAnimationFrame(correct);
+                    };
+                    correct();
+                  };
+                  footer.replaceChildren(rank, details, jump);
+                }
+              };
+              const indexOf = /* @__PURE__ */ new WeakMap();
+              const slotClass = (index2) => {
+                const animation = users[index2].dcrs?.["0"]?.["2"];
+                return animation && getUsernameAnimationAsset(animation) ? "brt-slot brt-animated" : "brt-slot";
+              };
+              const release = (row, index2) => {
+                if (!row.firstChild || row === document.activeElement) return;
+                const img = row.querySelector("img");
+                if (img) {
+                  avatarObserver?.unobserve(img);
+                  avatarLoaders.delete(img);
+                }
+                animations.get(row)?.destroy();
+                animations.delete(row);
+                row.onclick = null;
+                row.onkeydown = null;
+                row.replaceChildren();
+                row.removeAttribute("style");
+                row.className = slotClass(index2);
+              };
+              const rows = [];
+              const mounted = /* @__PURE__ */ new Set();
+              const mount = (index2) => {
+                if (mounted.has(index2)) return;
+                renderRow(rows[index2], index2);
+                mounted.add(index2);
+              };
+              const useSlots = users.length > 24;
+              if (useSlots) {
+                const firstBelow = (y) => {
+                  let low = 0, high = rows.length;
+                  while (low < high) {
+                    const mid = low + high >>> 1;
+                    if (rows[mid].getBoundingClientRect().bottom < y) low = mid + 1;
+                    else high = mid;
+                  }
+                  return low;
+                };
+                paintRows = () => {
+                  if (disposed || !ratingList.isConnected) return;
+                  const bounds = ratingList.getBoundingClientRect();
+                  if (!bounds.height) return;
+                  const buffer = Math.min(350, bounds.height * 0.6);
+                  const start = firstBelow(bounds.top - buffer);
+                  const end = Math.min(firstBelow(bounds.bottom + buffer) + 1, rows.length);
+                  for (const i of mounted) {
+                    if (i >= start && i < end || document.activeElement === rows[i]) continue;
+                    release(rows[i], i);
+                    mounted.delete(i);
+                  }
+                  for (let i = start; i < end; i++) mount(i);
+                };
+                const ensureRow = (event) => {
+                  const row = event.target;
+                  const index2 = indexOf.get(row);
+                  if (index2 !== void 0) mount(index2);
+                };
+                ratingList.addEventListener("focusin", ensureRow);
+                ratingList.addEventListener("click", ensureRow, true);
+                releaseRows = () => {
+                  ratingList.removeEventListener("focusin", ensureRow);
+                  ratingList.removeEventListener("click", ensureRow, true);
+                };
+              }
+              const initial = Math.max(12, Math.ceil(ratingList.clientHeight / 90) + 3);
+              const fragment = document.createDocumentFragment();
+              users.forEach((user, index2) => {
+                const row = document.createElement("div");
+                fragment.appendChild(row);
+                rows.push(row);
+                if (useSlots) {
+                  indexOf.set(row, index2);
+                  row.tabIndex = 0;
+                  row.setAttribute("role", "button");
+                  row.setAttribute("aria-label", index2 + 1 + " \xB7 " + user[PacketDataKeys_default.USERNAME] + " \xB7 " + (user[PacketDataKeys_default.RATING_VALUE] ?? 0));
+                  row.className = slotClass(index2);
+                }
+                if (!useSlots || index2 < initial || App_default.user?.playerObjectId && user[PacketDataKeys_default.PLAYER_OBJECT_ID] === App_default.user.playerObjectId)
+                  mount(index2);
               });
+              ratingList.appendChild(fragment);
+              syncFooter();
             } catch (error2) {
-              ratingList.innerHTML = "";
+              if (disposed || pendingRating) return;
+              resetRows();
               const errorText = document.createElement("div");
               errorText.textContent = `\u041E\u0448\u0438\u0431\u043A\u0430 \u0437\u0430\u0433\u0440\u0443\u0437\u043A\u0438 \u0440\u0435\u0439\u0442\u0438\u043D\u0433\u0430: ${error2}`;
-              errorText.style.padding = "20px";
-              errorText.style.color = "white";
+              errorText.className = "brt-state";
               ratingList.appendChild(errorText);
+            } finally {
+              loadingRating = false;
+              if (pendingRating && !disposed) {
+                pendingRating = false;
+                void loadRating();
+              }
             }
-          }
-          loadRating();
+          };
+          this.reconnect = () => {
+            if (!disposed) void loadRating();
+          };
+          void loadRating();
           this.on("back", () => {
             App_default.screen = new Dashboard();
           });
@@ -30325,10 +34589,275 @@
     }
   });
 
+  // game/src/utils/NicknameChange.ts
+  function mountNicknameChange(app, group, profileName, storage, K) {
+    const server = app.server;
+    const account = String(app.user.objectId || "");
+    const player = String(app.user.playerObjectId || "");
+    const sameAccount = () => !!account && !!player && app.server === server && app.user.objectId === account && app.user.playerObjectId === player;
+    const locks = pendingNicknameChanges.get(server) || /* @__PURE__ */ new Set();
+    pendingNicknameChanges.set(server, locks);
+    const price = () => {
+      const value2 = Number(server.config.PRICE_USERNAME_SET);
+      return Number.isSafeInteger(value2) && value2 > 0 ? value2 : null;
+    };
+    const fmt = (value2) => value2.toLocaleString("ru-RU");
+    const el = (tag, cls, value2 = "") => {
+      const node = document.createElement(tag);
+      node.className = cls;
+      if (value2) node.textContent = value2;
+      return node;
+    };
+    const row = el("div", "bst-row");
+    const label = el("span", "bst-label", "\u041D\u0438\u043A\u043D\u0435\u0439\u043C");
+    const open = el("button", "bst-action", "\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C");
+    open.type = "button";
+    open.setAttribute("aria-expanded", "false");
+    row.append(label, open);
+    const form = el("div", "bst-row bst-sex-row bst-nick-form");
+    form.hidden = true;
+    form.id = "bst-nickname-form";
+    open.setAttribute("aria-controls", form.id);
+    const balanceLabel = el("div", "bst-note");
+    const priceLabel = el("div", "bst-value");
+    priceLabel.style.textAlign = "left";
+    const input = el("input", "bst-field");
+    input.type = "text";
+    input.placeholder = "\u041D\u043E\u0432\u044B\u0439 \u043D\u0438\u043A\u043D\u0435\u0439\u043C";
+    input.maxLength = 24;
+    input.autocomplete = "off";
+    input.autocapitalize = "off";
+    input.spellcheck = false;
+    input.setAttribute("aria-label", "\u041D\u043E\u0432\u044B\u0439 \u043D\u0438\u043A\u043D\u0435\u0439\u043C");
+    Object.assign(input.style, { width: "100%", maxWidth: "none" });
+    const controls = el("div", "bst-segment");
+    const cancel = el("button", "bst-sex-option", "\u041E\u0442\u043C\u0435\u043D\u0430");
+    const submit = el("button", "bst-action", "\u041F\u0440\u043E\u0434\u043E\u043B\u0436\u0438\u0442\u044C");
+    cancel.type = submit.type = "button";
+    controls.append(cancel, submit);
+    const status = el("div", "bst-note");
+    status.setAttribute("role", "status");
+    status.setAttribute("aria-live", "polite");
+    form.append(priceLabel, balanceLabel, input, controls, status);
+    group.append(row, form);
+    const style = el("style", "");
+    style.textContent = "#bafia-settings-screen .bst-nick-form[hidden]{display:none!important}";
+    form.append(style);
+    let actualName = String(app.user.username || "");
+    let balance = null, busy = false, approved = null;
+    const tell = (message, error2 = false) => {
+      status.textContent = message;
+      status.dataset.error = String(error2);
+    };
+    const readBalance = (value2) => {
+      if (value2 === null || value2 === void 0 || value2 === "") return null;
+      const amount = Number(value2);
+      return Number.isSafeInteger(amount) && amount >= 0 ? amount : null;
+    };
+    const candidate = () => input.value.trim();
+    const valid = () => {
+      const name2 = candidate();
+      const length2 = [...name2].length;
+      return length2 >= 3 && length2 <= 12 && name2 !== actualName;
+    };
+    const render = () => {
+      const cost = price(), locked = locks.has(account);
+      priceLabel.textContent = cost === null ? "\u0421\u0442\u043E\u0438\u043C\u043E\u0441\u0442\u044C \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0430" : "\u0421\u0442\u043E\u0438\u043C\u043E\u0441\u0442\u044C: " + fmt(cost) + " \u0441\u0435\u0440\u0435\u0431\u0440\u0430";
+      balanceLabel.textContent = balance === null ? busy ? "\u0411\u0430\u043B\u0430\u043D\u0441: \u043F\u0440\u043E\u0432\u0435\u0440\u044F\u0435\u043C \u0443 \u0441\u0435\u0440\u0432\u0435\u0440\u0430\u2026" : "\u0411\u0430\u043B\u0430\u043D\u0441: \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D" : "\u041D\u0430 \u0441\u0447\u0435\u0442\u0443: " + fmt(balance) + " \u0441\u0435\u0440\u0435\u0431\u0440\u0430";
+      input.disabled = busy || locked;
+      cancel.disabled = busy;
+      submit.disabled = busy || locked || !valid() || cost === null || balance === null || balance < cost;
+      submit.textContent = busy ? "\u041F\u0440\u043E\u0432\u0435\u0440\u043A\u0430\u2026" : approved ? "\u041F\u043E\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0442\u044C" : "\u041F\u0440\u043E\u0434\u043E\u043B\u0436\u0438\u0442\u044C";
+      open.disabled = !sameAccount() || busy;
+      if (locked && !busy) tell("\u041F\u0440\u0435\u0434\u044B\u0434\u0443\u0449\u0438\u0439 \u0437\u0430\u043F\u0440\u043E\u0441 \u0435\u0449\u0451 \u043D\u0435 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0451\u043D. \u041F\u0435\u0440\u0435\u0437\u0430\u0439\u0434\u0438\u0442\u0435 \u0432 \u0438\u0433\u0440\u0443 \u0438 \u043F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043D\u0438\u043A \u0438 \u0431\u0430\u043B\u0430\u043D\u0441.", true);
+    };
+    const request = (type, fields, accept, timeout = 6e3) => new Promise((resolve, reject) => {
+      if (!sameAccount() || server.webSocket?.readyState !== WebSocket.OPEN) {
+        reject(new Error("\u041D\u0435\u0442 \u0441\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u044F"));
+        return;
+      }
+      const socket = server.webSocket;
+      let done = false, timer;
+      let messageSub, closeSub;
+      const finish = (packet, error2) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        messageSub?.remove();
+        closeSub?.remove();
+        error2 ? reject(error2) : resolve(packet);
+      };
+      messageSub = server.on("message", (packet) => {
+        if (!sameAccount() || server.webSocket !== socket) {
+          finish(void 0, new Error("\u0421\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u0435 \u0438\u0437\u043C\u0435\u043D\u0438\u043B\u043E\u0441\u044C"));
+          return;
+        }
+        if (accept(packet)) finish(packet);
+      });
+      closeSub = server.on("close", () => finish(void 0, new Error("\u0421\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u0435 \u043F\u0440\u0435\u0440\u0432\u0430\u043D\u043E")));
+      timer = setTimeout(() => finish(void 0, new Error("\u0421\u0435\u0440\u0432\u0435\u0440 \u043D\u0435 \u043E\u0442\u0432\u0435\u0442\u0438\u043B")), timeout);
+      try {
+        server.send(type, { ...fields, [K.USER_OBJECT_ID]: account, [K.TOKEN]: app.user.token });
+      } catch {
+        finish(void 0, new Error("\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043E\u0442\u043F\u0440\u0430\u0432\u0438\u0442\u044C \u0437\u0430\u043F\u0440\u043E\u0441"));
+      }
+    });
+    const readOwn = async () => {
+      const data2 = await request(K.GET_USER_PROFILE, { [K.USER_RECEIVER]: player }, (packet) => {
+        if (packet?.[K.TYPE] !== K.USER_PROFILE) return false;
+        const p = packet?.[K.USER_PROFILE]?.[K.PROFILE_USER_DATA];
+        if (!p) return false;
+        const pid = String(p[K.PLAYER_OBJECT_ID] || "");
+        const uid = String(p[K.OBJECT_ID] || "");
+        return pid ? pid === player : uid === account || uid === player;
+      });
+      const payload = data2[K.USER_PROFILE];
+      return { name: payload[K.PROFILE_USER_DATA][K.USERNAME], balance: readBalance(payload[K.USER_ACCOUNT_COINS]?.[K.SILVER_COINS]) };
+    };
+    const applyOwn = (snapshot) => {
+      if (!sameAccount()) return;
+      if (typeof snapshot.name === "string" && snapshot.name) {
+        actualName = snapshot.name;
+        app.user.username = actualName;
+        profileName.textContent = app.settings.data.hideUsername ? "\u0421\u043A\u0440\u044B\u0442" : actualName;
+      }
+      balance = snapshot.balance;
+      if (balance !== null) app.user.sliverCoins = balance;
+    };
+    const persistName = async (name2) => {
+      if (!sameAccount()) return;
+      try {
+        const path = app.getPathProfiles();
+        const profiles = JSON.parse(await storage.readFile(path));
+        if (!Array.isArray(profiles) || !sameAccount()) return;
+        const profile = profiles.find((p) => String(p.userId || "") === account) || profiles.find((p) => !p.userId && String(p.playerUserId || "") === player);
+        if (profile) {
+          profile.name = name2;
+          await storage.writeFile(path, JSON.stringify(profiles));
+        }
+      } catch {
+      }
+    };
+    const close = () => {
+      form.hidden = true;
+      open.setAttribute("aria-expanded", "false");
+      approved = null;
+      input.value = "";
+      tell("");
+    };
+    open.onclick = async () => {
+      if (busy || !sameAccount()) return;
+      if (!form.hidden) {
+        close();
+        return;
+      }
+      form.hidden = false;
+      open.setAttribute("aria-expanded", "true");
+      approved = null;
+      input.value = "";
+      balance = null;
+      busy = true;
+      tell("");
+      render();
+      try {
+        applyOwn(await readOwn());
+        if (balance === null) tell("\u0421\u0435\u0440\u0432\u0435\u0440 \u043D\u0435 \u043F\u0435\u0440\u0435\u0434\u0430\u043B \u0431\u0430\u043B\u0430\u043D\u0441. \u0421\u043C\u0435\u043D\u0430 \u043D\u0438\u043A\u0430 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0430.", true);
+      } catch {
+        tell("\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u0440\u043E\u0432\u0435\u0440\u0438\u0442\u044C \u043F\u0440\u043E\u0444\u0438\u043B\u044C. \u0417\u0430\u043A\u0440\u043E\u0439\u0442\u0435 \u0438 \u043E\u0442\u043A\u0440\u043E\u0439\u0442\u0435 \u0444\u043E\u0440\u043C\u0443 \u0441\u043D\u043E\u0432\u0430.", true);
+      } finally {
+        busy = false;
+        render();
+      }
+    };
+    cancel.onclick = close;
+    input.oninput = () => {
+      approved = null;
+      tell("");
+      render();
+    };
+    submit.onclick = async () => {
+      if (busy || locks.has(account) || !sameAccount() || !valid() || balance === null) return;
+      const name2 = candidate(), cost = price();
+      if (cost === null || balance < cost) return;
+      if (!approved || approved.name !== name2 || approved.price !== cost) {
+        approved = { name: name2, price: cost };
+        tell("\u0421\u043C\u0435\u043D\u0438\u0442\u044C \u043D\u0438\u043A \u043D\u0430 \xAB" + name2 + "\xBB \u0437\u0430 " + fmt(cost) + " \u0441\u0435\u0440\u0435\u0431\u0440\u0430? \u041D\u0430\u0436\u043C\u0438\u0442\u0435 \xAB\u041F\u043E\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0442\u044C\xBB.");
+        render();
+        return;
+      }
+      busy = true;
+      render();
+      const oldName = actualName;
+      let sent = false, explicitFailure = false;
+      locks.add(account);
+      try {
+        const fresh = await readOwn();
+        applyOwn(fresh);
+        if (fresh.name === name2) {
+          tell("\u042D\u0442\u043E\u0442 \u043D\u0438\u043A \u0443\u0436\u0435 \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D.");
+          return;
+        }
+        if (!sameAccount() || fresh.name !== oldName || price() !== cost || balance === null || balance < cost) {
+          tell("\u041D\u0438\u043A, \u0446\u0435\u043D\u0430 \u0438\u043B\u0438 \u0431\u0430\u043B\u0430\u043D\u0441 \u0438\u0437\u043C\u0435\u043D\u0438\u043B\u0438\u0441\u044C. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0434\u0430\u043D\u043D\u044B\u0435 \u0438 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0442\u0435 \u0437\u0430\u043D\u043E\u0432\u043E.", true);
+          return;
+        }
+        const errors = {
+          [K.USERNAME_HAS_WRONG_SYMBOLS]: "\u041D\u0438\u043A \u0441\u043E\u0434\u0435\u0440\u0436\u0438\u0442 \u043D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u044B\u0435 \u0441\u0438\u043C\u0432\u043E\u043B\u044B.",
+          [K.USERNAME_IS_EMPTY]: "\u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u043D\u0438\u043A\u043D\u0435\u0439\u043C.",
+          [K.USERNAME_IS_EXISTS]: "\u042D\u0442\u043E\u0442 \u043D\u0438\u043A\u043D\u0435\u0439\u043C \u0443\u0436\u0435 \u0437\u0430\u043D\u044F\u0442.",
+          [K.USERNAME_IS_OUT_OF_BOUNDS]: "\u041D\u0438\u043A\u043D\u0435\u0439\u043C \u0434\u043E\u043B\u0436\u0435\u043D \u0441\u043E\u0434\u0435\u0440\u0436\u0430\u0442\u044C \u043E\u0442 3 \u0434\u043E 12 \u0441\u0438\u043C\u0432\u043E\u043B\u043E\u0432.",
+          [K.USER_SET_USERNAME_ERROR]: "\u0421\u0435\u0440\u0432\u0435\u0440 \u043E\u0442\u043A\u0430\u0437\u0430\u043B \u0432 \u0441\u043C\u0435\u043D\u0435 \u043D\u0438\u043A\u0430. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0431\u0430\u043B\u0430\u043D\u0441 \u0438 \u0443\u0441\u043B\u043E\u0432\u0438\u044F \u0438\u0433\u0440\u044B.",
+          [K.NO_CHANGES]: "\u0421\u0435\u0440\u0432\u0435\u0440 \u043D\u0435 \u043F\u0440\u0438\u043D\u044F\u043B \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u0435."
+        };
+        sent = true;
+        const reply = await request(K.USERNAME_SET, { [K.USERNAME]: name2 }, (packet) => {
+          const type = packet?.[K.TYPE];
+          if (type !== K.USERNAME_SET && !Object.hasOwn(errors, type)) return false;
+          if (packet?.[K.USER_OBJECT_ID] && String(packet[K.USER_OBJECT_ID]) !== account) return false;
+          return type !== K.USERNAME_SET || !packet[K.USERNAME] || String(packet[K.USERNAME]) === name2;
+        });
+        if (reply[K.TYPE] !== K.USERNAME_SET) {
+          explicitFailure = true;
+          tell(errors[reply[K.TYPE]], true);
+          return;
+        }
+        let snapshot = null;
+        try {
+          snapshot = await readOwn();
+        } catch {
+        }
+        if (snapshot?.name === name2 || reply[K.USERNAME] === name2) {
+          applyOwn({ name: name2, balance: snapshot?.name === name2 ? snapshot.balance : null });
+          await persistName(name2);
+          explicitFailure = true;
+          input.value = "";
+          tell("\u041D\u0438\u043A\u043D\u0435\u0439\u043C \u0438\u0437\u043C\u0435\u043D\u0451\u043D." + (balance === null ? " \u0411\u0430\u043B\u0430\u043D\u0441 \u043E\u0431\u043D\u043E\u0432\u0438\u0442\u0441\u044F \u0432 \u0433\u043B\u0430\u0432\u043D\u043E\u043C \u043C\u0435\u043D\u044E." : ""));
+        } else tell("\u041E\u0442\u0432\u0435\u0442 \u043F\u043E\u043B\u0443\u0447\u0435\u043D, \u043D\u043E \u043D\u043E\u0432\u044B\u0439 \u043D\u0438\u043A \u043D\u0435 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0451\u043D. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043F\u0440\u043E\u0444\u0438\u043B\u044C \u043F\u043E\u0441\u043B\u0435 \u0432\u0445\u043E\u0434\u0430.", true);
+      } catch {
+        tell(sent ? "\u041E\u0442\u0432\u0435\u0442 \u043D\u0430 \u0441\u043C\u0435\u043D\u0443 \u043D\u0435 \u043F\u043E\u043B\u0443\u0447\u0435\u043D. \u041D\u0435 \u043F\u043E\u0432\u0442\u043E\u0440\u044F\u0439\u0442\u0435 \u043E\u043F\u043B\u0430\u0442\u0443: \u043F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043F\u0440\u043E\u0444\u0438\u043B\u044C \u043F\u043E\u0441\u043B\u0435 \u0432\u0445\u043E\u0434\u0430." : "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u0440\u043E\u0432\u0435\u0440\u0438\u0442\u044C \u0434\u0430\u043D\u043D\u044B\u0435. \u041F\u043E\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u043E\u0442\u043A\u0440\u044B\u0442\u044C \u0444\u043E\u0440\u043C\u0443 \u0441\u043D\u043E\u0432\u0430.", true);
+      } finally {
+        if (!sent || explicitFailure) locks.delete(account);
+        busy = false;
+        approved = null;
+        render();
+      }
+    };
+    render();
+  }
+  var pendingNicknameChanges;
+  var init_NicknameChange = __esm({
+    "game/src/utils/NicknameChange.ts"() {
+      pendingNicknameChanges = /* @__PURE__ */ new WeakMap();
+    }
+  });
+
   // game/src/screen/Settings.ts
   var Settings;
   var init_Settings = __esm({
     "game/src/screen/Settings.ts"() {
+      init_ChatSizes();
+      init_NicknameChange();
+      init_fs();
       init_Screen();
       init_App();
       init_Resources();
@@ -30343,6 +34872,7 @@
       Settings = class extends Screen {
         constructor() {
           super("Settings");
+          this.element.id = "bafia-settings-screen";
           this.element.style.overflow = "hidden";
           App_default.title = "\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438";
           (async () => this.element.style.background = `url(${await getBackgroundImg("menu3")}) 0% 0% / cover`)();
@@ -30370,6 +34900,9 @@
           e.style.display = "flex";
           e.style.padding = "5px";
           e.style.flexDirection = "column";
+          e.style.overflowY = "auto";
+          e.style.minHeight = "0";
+          e.style.flex = "1";
           function addCheckbox(text2, onChange, value2 = false) {
             const d = document.createElement("div");
             d.style.borderRadius = "10px";
@@ -30464,6 +34997,209 @@
             d.appendChild(btn);
             return btn;
           }
+          const style = document.createElement("style");
+          style.textContent = `
+      #bafia-settings-screen .bst-row{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:5px;margin:2px;border-radius:10px;background:gray;min-height:30px;box-sizing:border-box;color:#171717}
+      #bafia-settings-screen .bst-label{margin-left:10px}
+      #bafia-settings-screen .bst-value{text-align:right;word-break:break-word}
+      #bafia-settings-screen .bst-sex-row{display:flex;flex-direction:column;align-items:stretch;gap:5px}
+      #bafia-settings-screen .bst-sex-row[hidden],#bafia-settings-screen .bst-save[hidden]{display:none!important}
+      #bafia-settings-screen .bst-sex-top{display:flex;justify-content:space-between;gap:5px}
+      #bafia-settings-screen .bst-segment{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+      #bafia-settings-screen .bst-note{font-size:13px;line-height:1.3}
+      #bafia-settings-screen .bst-note[data-error="true"]{color:#600}
+      #bafia-settings-screen .bst-note:empty{display:none}
+      #bafia-settings-screen .bst-sex-option[aria-pressed="true"]{border:2px solid #d93d47}
+      #bafia-settings-screen .bst-field{box-sizing:border-box;min-height:36px;font-size:16px}
+      #bafia-settings-screen .bst-chat-panel{display:flex;flex-direction:column;gap:10px;background:gray;color:#171717;padding:6px;border-radius:10px;margin:2px}
+      #bafia-settings-screen .bst-chat-panel[hidden]{display:none!important}
+    `;
+          this.element.appendChild(style);
+          const group = e;
+          const make = (tag, cls = "", value2 = "") => {
+            const node = document.createElement(tag);
+            if (cls) node.className = cls;
+            if (value2) node.textContent = value2;
+            return node;
+          };
+          const row = (text2) => {
+            const d = make("div", "bst-row");
+            d.append(make("span", "bst-label", text2));
+            group.append(d);
+            return d;
+          };
+          const nameRow = row("\u041F\u0440\u043E\u0444\u0438\u043B\u044C");
+          const profileName = make("span", "bst-value", App_default.settings.data.hideUsername ? "\u0421\u043A\u0440\u044B\u0442" : String(App_default.user.username || "\u2014"));
+          nameRow.append(profileName);
+          mountNicknameChange(App_default, group, profileName, fs_default, PacketDataKeys_default);
+          const dateRow = row("\u0414\u0430\u0442\u0430 \u0440\u0435\u0433\u0438\u0441\u0442\u0440\u0430\u0446\u0438\u0438");
+          const dateValue = make("span", "bst-value", "\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430\u2026");
+          dateRow.append(dateValue);
+          const genderRow = make("div", "bst-row bst-sex-row");
+          const genderTop = make("div", "bst-sex-top");
+          genderTop.append(make("span", "bst-label", "\u041F\u043E\u043B"));
+          const genderValue = make("span", "bst-value", "\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430\u2026");
+          genderTop.append(genderValue);
+          const segment = make("div", "bst-segment");
+          const male = make("button", "bst-sex-option", "\u2642  \u041C\u0443\u0436\u0441\u043A\u043E\u0439");
+          const female = make("button", "bst-sex-option", "\u2640  \u0416\u0435\u043D\u0441\u043A\u0438\u0439");
+          male.type = female.type = "button";
+          male.disabled = female.disabled = true;
+          segment.append(male, female);
+          const saveGender = make("button", "bst-action bst-save", "\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C \u043F\u043E\u043B");
+          saveGender.type = "button";
+          saveGender.disabled = true;
+          saveGender.hidden = true;
+          const profileNote = make("div", "bst-note");
+          profileNote.setAttribute("role", "status");
+          profileNote.setAttribute("aria-live", "polite");
+          genderRow.append(genderTop, segment, saveGender, profileNote);
+          group.append(genderRow);
+          const accountId = String(App_default.user.objectId || "");
+          const playerId = String(App_default.user.playerObjectId || "");
+          let alive = true, loading = true, known = null, selected = null, genderRequested = false;
+          let cancelProfileRequest = null;
+          const sameAccount = () => alive && String(App_default.user.objectId || "") === accountId && String(App_default.user.playerObjectId || "") === playerId;
+          const parseSex = (v) => v === 0 || v === "0" ? 0 : v === 1 || v === "1" ? 1 : null;
+          const formatCreated = (v) => {
+            if (v === null || v === void 0 || v === "") return "";
+            let t;
+            if (typeof v === "number" || typeof v === "string" && /^\d+$/.test(v)) {
+              t = Number(v);
+              if (t < 1e12) t *= 1e3;
+            } else if (typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v)) t = Date.parse(v);
+            else return "";
+            if (!Number.isFinite(t) || t < Date.UTC(2e3, 0, 1) || t > Date.now() + 864e5) return "";
+            return new Intl.DateTimeFormat("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" }).format(t);
+          };
+          const renderGender = () => {
+            male.disabled = female.disabled = loading || known === null;
+            male.setAttribute("aria-pressed", String(selected === 0));
+            female.setAttribute("aria-pressed", String(selected === 1));
+            genderValue.textContent = known === 0 ? "\u041C\u0443\u0436\u0441\u043A\u043E\u0439" : known === 1 ? "\u0416\u0435\u043D\u0441\u043A\u0438\u0439" : loading ? "\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430\u2026" : "\u041D\u0435 \u0443\u043A\u0430\u0437\u0430\u043D";
+            saveGender.disabled = loading || known === null || selected === null || selected === known;
+            saveGender.textContent = genderRequested ? "\u0421\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u0438\u0435\u2026" : "\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C \u043F\u043E\u043B";
+            saveGender.hidden = !genderRequested && (known === null || selected === known);
+          };
+          const note = (message, error2 = false) => {
+            profileNote.textContent = message;
+            profileNote.dataset.error = String(error2);
+          };
+          const readOwnProfile = () => new Promise((resolve, reject) => {
+            if (!sameAccount() || !accountId || !playerId) {
+              reject(new Error("\u041F\u0440\u043E\u0444\u0438\u043B\u044C \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D"));
+              return;
+            }
+            let finished = false;
+            let timer;
+            let sub2;
+            const finish = (value2, error2) => {
+              if (finished) return;
+              finished = true;
+              clearTimeout(timer);
+              sub2?.remove();
+              cancelProfileRequest = null;
+              error2 ? reject(error2) : resolve(value2);
+            };
+            cancelProfileRequest = () => finish(void 0, new Error("\u0417\u0430\u043A\u0440\u044B\u0442\u043E"));
+            sub2 = App_default.server.on("message", (packet) => {
+              if (packet?.[PacketDataKeys_default.TYPE] !== PacketDataKeys_default.USER_PROFILE) return;
+              const profile = packet?.[PacketDataKeys_default.USER_PROFILE]?.[PacketDataKeys_default.PROFILE_USER_DATA];
+              if (!profile) return;
+              const returnedPlayer = String(profile[PacketDataKeys_default.PLAYER_OBJECT_ID] || "");
+              const returnedAccount = String(profile[PacketDataKeys_default.OBJECT_ID] || "");
+              if (returnedPlayer ? returnedPlayer !== playerId : returnedAccount !== accountId && returnedAccount !== playerId) return;
+              finish(profile);
+            });
+            timer = window.setTimeout(() => finish(void 0, new Error("\u0421\u0435\u0440\u0432\u0435\u0440 \u043D\u0435 \u043E\u0442\u0432\u0435\u0442\u0438\u043B")), 4e3);
+            try {
+              if (!App_default.server.send(PacketDataKeys_default.GET_USER_PROFILE, { [PacketDataKeys_default.USER_RECEIVER]: playerId, [PacketDataKeys_default.USER_OBJECT_ID]: accountId, [PacketDataKeys_default.TOKEN]: App_default.user.token })) finish(void 0, new Error("\u041D\u0435\u0442 \u0441\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u044F"));
+            } catch {
+              finish(void 0, new Error("\u041D\u0435\u0442 \u0441\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u044F"));
+            }
+          });
+          const applyProfile = (profile) => {
+            known = parseSex(profile[PacketDataKeys_default.SEX]);
+            selected = known;
+            if (known !== null) App_default.user.sex = known;
+            const date = formatCreated(profile[PacketDataKeys_default.CREATED]) || formatCreated(App_default.user.created);
+            dateValue.textContent = date || "\u041D\u0435 \u043F\u0435\u0440\u0435\u0434\u0430\u043D\u0430 \u0441\u0435\u0440\u0432\u0435\u0440\u043E\u043C";
+          };
+          const loadProfile = async () => {
+            try {
+              const profile = await readOwnProfile();
+              if (!sameAccount()) return;
+              applyProfile(profile);
+              if (known === null) note("\u0421\u0435\u0440\u0432\u0435\u0440 \u043D\u0435 \u043F\u0435\u0440\u0435\u0434\u0430\u043B \u043F\u043E\u043B \u0430\u043A\u043A\u0430\u0443\u043D\u0442\u0430.");
+            } catch {
+              if (!sameAccount()) return;
+              known = null;
+              selected = null;
+              dateValue.textContent = formatCreated(App_default.user.created) || "\u041D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0430";
+              note("\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043E\u0431\u043D\u043E\u0432\u0438\u0442\u044C \u0434\u0430\u043D\u043D\u044B\u0435 \u043F\u0440\u043E\u0444\u0438\u043B\u044F.", true);
+            } finally {
+              if (sameAccount()) {
+                loading = false;
+                renderGender();
+              }
+            }
+          };
+          male.onclick = () => {
+            selected = 0;
+            renderGender();
+          };
+          female.onclick = () => {
+            selected = 1;
+            renderGender();
+          };
+          saveGender.onclick = async () => {
+            if (!sameAccount() || loading || known === null || selected === null || selected === known) return;
+            const desired = selected;
+            loading = true;
+            genderRequested = true;
+            renderGender();
+            note("\u041F\u0440\u043E\u0432\u0435\u0440\u044F\u0435\u043C \u043E\u0442\u0432\u0435\u0442 \u0441\u0435\u0440\u0432\u0435\u0440\u0430\u2026");
+            try {
+              if (!App_default.server.send(PacketDataKeys_default.USER_CHANGE_SEX, { [PacketDataKeys_default.SEX]: desired, [PacketDataKeys_default.USER_OBJECT_ID]: accountId, [PacketDataKeys_default.TOKEN]: App_default.user.token })) throw new Error("\u041D\u0435\u0442 \u0441\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u044F");
+              let confirmed = false;
+              for (const delay of [450, 900]) {
+                await new Promise((resolve) => window.setTimeout(resolve, delay));
+                if (!sameAccount()) return;
+                const profile = await readOwnProfile();
+                if (!sameAccount()) return;
+                applyProfile(profile);
+                if (known === desired) {
+                  confirmed = true;
+                  break;
+                }
+              }
+              if (confirmed) {
+                App_default.user.sex = desired;
+                note("\u041F\u043E\u043B \u0438\u0437\u043C\u0435\u043D\u0451\u043D.");
+              } else note("\u0421\u0435\u0440\u0432\u0435\u0440 \u043D\u0435 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u043B \u0441\u043C\u0435\u043D\u0443 \u043F\u043E\u043B\u0430.", true);
+            } catch {
+              if (sameAccount()) {
+                selected = known;
+                note("\u0421\u0435\u0440\u0432\u0435\u0440 \u043D\u0435 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u043B \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u0435. \u041E\u0442\u043A\u0440\u043E\u0439\u0442\u0435 \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u0441\u043D\u043E\u0432\u0430, \u0447\u0442\u043E\u0431\u044B \u043F\u0440\u043E\u0432\u0435\u0440\u0438\u0442\u044C.", true);
+              }
+            } finally {
+              if (sameAccount()) {
+                loading = false;
+                genderRequested = false;
+                renderGender();
+              }
+            }
+          };
+          const profileCleanup = App_default.on("screenChange", (next) => {
+            if (next !== this) {
+              alive = false;
+              cancelProfileRequest?.();
+              profileCleanup.remove();
+            }
+          });
+          window.setTimeout(() => {
+            if (sameAccount()) void loadProfile();
+          }, 0);
           let notificationButton;
           const refreshNotificationButton = () => {
             if (!notificationButton)
@@ -30474,43 +35210,54 @@
             "\u041B\u0438\u0447\u043D\u044B\u0435 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F",
             App_default.privateMessageNotificationsEnabled ? "\u0412\u044B\u043A\u043B\u044E\u0447\u0438\u0442\u044C" : "\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C",
             async () => {
-              if (App_default.privateMessageNotificationsEnabled) {
-                App_default.disablePrivateMessageNotifications();
+              if (notificationButton.disabled) return;
+              notificationButton.disabled = true;
+              try {
+                if (App_default.privateMessageNotificationsEnabled) {
+                  const stopped = await App_default.disablePrivateMessageNotifications();
+                  refreshNotificationButton();
+                  await MessageBox_default(
+                    stopped ? "\u0421\u0438\u0441\u0442\u0435\u043C\u043D\u044B\u0435 \u0438 \u0444\u043E\u043D\u043E\u0432\u044B\u0435 \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F \u0432\u044B\u043A\u043B\u044E\u0447\u0435\u043D\u044B." : "\u041E\u0431\u044B\u0447\u043D\u044B\u0435 \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F \u0432\u044B\u043A\u043B\u044E\u0447\u0435\u043D\u044B, \u043D\u043E \u043E\u0442\u043C\u0435\u043D\u0438\u0442\u044C \u0444\u043E\u043D\u043E\u0432\u0443\u044E \u043F\u043E\u0434\u043F\u0438\u0441\u043A\u0443 \u043F\u043E\u043A\u0430 \u043D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C. \u041E\u0442\u043A\u043B\u044E\u0447\u0438\u0442\u0435 \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F \u0411\u0430\u0444\u0438\u0438 \u0432 \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0430\u0445 \u0442\u0435\u043B\u0435\u0444\u043E\u043D\u0430."
+                  );
+                  return;
+                }
+                const result = await App_default.enablePrivateMessageNotifications();
                 refreshNotificationButton();
+                if (result === "enabled-background") {
+                  await MessageBox_default("\u0423\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F \u0432\u043A\u043B\u044E\u0447\u0435\u043D\u044B, \u0444\u043E\u043D\u043E\u0432\u0430\u044F \u043F\u043E\u0434\u043F\u0438\u0441\u043A\u0430 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0430 \u0441\u0435\u0440\u0432\u0435\u0440\u043E\u043C. \u0414\u043E\u0441\u0442\u0430\u0432\u043A\u0443 \u043F\u0440\u0438 \u0431\u043B\u043E\u043A\u0438\u0440\u043E\u0432\u043A\u0435 \u0442\u0435\u043B\u0435\u0444\u043E\u043D\u0430 \u043C\u043E\u0436\u043D\u043E \u043F\u0440\u043E\u0432\u0435\u0440\u0438\u0442\u044C \u0440\u0435\u0430\u043B\u044C\u043D\u044B\u043C \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0435\u043C.");
+                  return;
+                }
+                if (result === "enabled") {
+                  await MessageBox_default(
+                    "\u041E\u0431\u044B\u0447\u043D\u044B\u0435 \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F \u0432\u043A\u043B\u044E\u0447\u0435\u043D\u044B, \u043D\u043E \u0444\u043E\u043D\u043E\u0432\u0443\u044E \u043F\u043E\u0434\u043F\u0438\u0441\u043A\u0443 \u0441\u0435\u0440\u0432\u0435\u0440 \u043F\u043E\u043A\u0430 \u043D\u0435 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u043B. \u041F\u0440\u0438 \u0441\u043B\u0435\u0434\u0443\u044E\u0449\u0435\u043C \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0438 \u0411\u0430\u0444\u0438\u044F \u043F\u043E\u043F\u0440\u043E\u0431\u0443\u0435\u0442 \u0441\u043D\u043E\u0432\u0430."
+                  );
+                  return;
+                }
+                if (result === "insecure") {
+                  await MessageBox_default(
+                    "\u0414\u043B\u044F \u0441\u0438\u0441\u0442\u0435\u043C\u043D\u044B\u0445 \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u0439 \u043D\u0443\u0436\u0435\u043D HTTPS. \u041D\u0430 iPhone \u043F\u0440\u043E\u0432\u0435\u0440\u044F\u0439\u0442\u0435 \u0447\u0435\u0440\u0435\u0437 \u043E\u043F\u0443\u0431\u043B\u0438\u043A\u043E\u0432\u0430\u043D\u043D\u0443\u044E HTTPS-\u0432\u0435\u0440\u0441\u0438\u044E \u0411\u0430\u0444\u0438\u0438, \u0430 \u043D\u0435 \u0447\u0435\u0440\u0435\u0437 \u043E\u0431\u044B\u0447\u043D\u044B\u0439 http://IP:8080."
+                  );
+                  return;
+                }
+                if (result === "denied") {
+                  await MessageBox_default(
+                    "\u0420\u0430\u0437\u0440\u0435\u0448\u0435\u043D\u0438\u0435 \u043D\u0430 \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F \u043D\u0435 \u0432\u044B\u0434\u0430\u043D\u043E. \u0415\u0441\u043B\u0438 \u0432\u044B \u0443\u0436\u0435 \u043D\u0430\u0436\u0430\u043B\u0438 \xAB\u041D\u0435 \u0440\u0430\u0437\u0440\u0435\u0448\u0430\u0442\u044C\xBB, \u0432\u043A\u043B\u044E\u0447\u0438\u0442\u0435 \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F \u0434\u043B\u044F \u0411\u0430\u0444\u0438\u0438 \u0432 \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0430\u0445 \u0441\u0438\u0441\u0442\u0435\u043C\u044B/\u0431\u0440\u0430\u0443\u0437\u0435\u0440\u0430 \u0438 \u043F\u043E\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0441\u043D\u043E\u0432\u0430."
+                  );
+                  return;
+                }
+                if (result === "unsupported") {
+                  await MessageBox_default(
+                    "\u042D\u0442\u043E\u0442 \u0440\u0435\u0436\u0438\u043C \u0431\u0440\u0430\u0443\u0437\u0435\u0440\u0430 \u043D\u0435 \u043F\u043E\u0434\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u0435\u0442 \u043D\u0443\u0436\u043D\u044B\u0435 \u0441\u0438\u0441\u0442\u0435\u043C\u043D\u044B\u0435 \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F. \u041D\u0430 iPhone \u0438\u0441\u043F\u043E\u043B\u044C\u0437\u0443\u0439\u0442\u0435 \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u043D\u0443\u044E \u043D\u0430 \u044D\u043A\u0440\u0430\u043D \xAB\u0414\u043E\u043C\u043E\u0439\xBB PWA-\u0432\u0435\u0440\u0441\u0438\u044E \u0411\u0430\u0444\u0438\u0438."
+                  );
+                  return;
+                }
                 await MessageBox_default(
-                  "\u0421\u0438\u0441\u0442\u0435\u043C\u043D\u044B\u0435 \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F \u043E \u043B\u0438\u0447\u043D\u044B\u0445 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F\u0445 \u0432\u044B\u043A\u043B\u044E\u0447\u0435\u043D\u044B."
+                  "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u043E\u0434\u0433\u043E\u0442\u043E\u0432\u0438\u0442\u044C \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 HTTPS \u0438 service worker."
                 );
-                return;
+              } finally {
+                notificationButton.disabled = false;
+                refreshNotificationButton();
               }
-              const result = await App_default.enablePrivateMessageNotifications();
-              refreshNotificationButton();
-              if (result === "enabled") {
-                await MessageBox_default(
-                  "\u0423\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F \u0432\u043A\u043B\u044E\u0447\u0435\u043D\u044B. \u041F\u043E\u043A\u0430 \u0411\u0430\u0444\u0438\u044F \u0437\u0430\u043F\u0443\u0449\u0435\u043D\u0430 \u0438\u043B\u0438 \u043E\u0441\u0442\u0430\u0451\u0442\u0441\u044F \u0436\u0438\u0432\u043E\u0439 \u0432 \u0444\u043E\u043D\u0435, \u0432\u0445\u043E\u0434\u044F\u0449\u0438\u0435 \u043B\u0438\u0447\u043D\u044B\u0435 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F \u0441\u043C\u043E\u0433\u0443\u0442 \u043F\u043E\u044F\u0432\u043B\u044F\u0442\u044C\u0441\u044F \u043A\u0430\u043A \u0441\u0438\u0441\u0442\u0435\u043C\u043D\u044B\u0435 \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F."
-                );
-                return;
-              }
-              if (result === "insecure") {
-                await MessageBox_default(
-                  "\u0414\u043B\u044F \u0441\u0438\u0441\u0442\u0435\u043C\u043D\u044B\u0445 \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u0439 \u043D\u0443\u0436\u0435\u043D HTTPS. \u041D\u0430 iPhone \u043F\u0440\u043E\u0432\u0435\u0440\u044F\u0439\u0442\u0435 \u0447\u0435\u0440\u0435\u0437 \u043E\u043F\u0443\u0431\u043B\u0438\u043A\u043E\u0432\u0430\u043D\u043D\u0443\u044E HTTPS-\u0432\u0435\u0440\u0441\u0438\u044E \u0411\u0430\u0444\u0438\u0438, \u0430 \u043D\u0435 \u0447\u0435\u0440\u0435\u0437 \u043E\u0431\u044B\u0447\u043D\u044B\u0439 http://IP:8080."
-                );
-                return;
-              }
-              if (result === "denied") {
-                await MessageBox_default(
-                  "\u0420\u0430\u0437\u0440\u0435\u0448\u0435\u043D\u0438\u0435 \u043D\u0430 \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F \u043D\u0435 \u0432\u044B\u0434\u0430\u043D\u043E. \u0415\u0441\u043B\u0438 \u0432\u044B \u0443\u0436\u0435 \u043D\u0430\u0436\u0430\u043B\u0438 \xAB\u041D\u0435 \u0440\u0430\u0437\u0440\u0435\u0448\u0430\u0442\u044C\xBB, \u0432\u043A\u043B\u044E\u0447\u0438\u0442\u0435 \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F \u0434\u043B\u044F \u0411\u0430\u0444\u0438\u0438 \u0432 \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0430\u0445 \u0441\u0438\u0441\u0442\u0435\u043C\u044B/\u0431\u0440\u0430\u0443\u0437\u0435\u0440\u0430 \u0438 \u043F\u043E\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0441\u043D\u043E\u0432\u0430."
-                );
-                return;
-              }
-              if (result === "unsupported") {
-                await MessageBox_default(
-                  "\u042D\u0442\u043E\u0442 \u0440\u0435\u0436\u0438\u043C \u0431\u0440\u0430\u0443\u0437\u0435\u0440\u0430 \u043D\u0435 \u043F\u043E\u0434\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u0435\u0442 \u043D\u0443\u0436\u043D\u044B\u0435 \u0441\u0438\u0441\u0442\u0435\u043C\u043D\u044B\u0435 \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F. \u041D\u0430 iPhone \u0438\u0441\u043F\u043E\u043B\u044C\u0437\u0443\u0439\u0442\u0435 \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u043D\u0443\u044E \u043D\u0430 \u044D\u043A\u0440\u0430\u043D \xAB\u0414\u043E\u043C\u043E\u0439\xBB PWA-\u0432\u0435\u0440\u0441\u0438\u044E \u0411\u0430\u0444\u0438\u0438."
-                );
-                return;
-              }
-              await MessageBox_default(
-                "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u043E\u0434\u0433\u043E\u0442\u043E\u0432\u0438\u0442\u044C \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 HTTPS \u0438 service worker."
-              );
             }
           );
           addButton(
@@ -30534,7 +35281,16 @@
               }
             }
           );
-          addButton("\u041E\u0444\u043E\u0440\u043C\u043B\u0435\u043D\u0438\u0435", "\u041D\u0430\u0441\u0442\u0440\u043E\u0438\u0442\u044C", () => MessageBox_default("\u0421\u043A\u043E\u0440\u043E.. \u0421\u043A\u043E\u0440\u043E.. \u0421\u043A\u043E\u0440\u043E.. \u0421\u043A\u043E\u0440\u043E.. \u0421\u043A\u043E\u0440\u043E.. \u0421\u043A\u043E\u0440\u043E.. \u0421\u043A\u043E\u0440\u043E.."));
+          let sizes2 = null;
+          const sizesButton = addButton("\u0420\u0430\u0437\u043C\u0435\u0440\u044B \u0447\u0430\u0442\u0430", "\u041D\u0430\u0441\u0442\u0440\u043E\u0438\u0442\u044C", () => {
+            if (!sizes2) {
+              sizes2 = createChatSizesPanel(App_default.element);
+              sizesButton.parentElement?.after(sizes2);
+            }
+            sizes2.hidden = !sizes2.hidden && sizes2.dataset.open === "1";
+            sizes2.dataset.open = sizes2.hidden ? "0" : "1";
+            if (!sizes2.hidden) sizes2.scrollIntoView({ block: "nearest" });
+          });
           addButton("\u042F\u0437\u044B\u043A \u0441\u0435\u0440\u0432\u0435\u0440\u0430", "\u0412\u044B\u0431\u0440\u0430\u0442\u044C", () => {
             const box = new Box({ title: "\u042F\u0417\u042B\u041A \u0421\u0415\u0420\u0412\u0415\u0420\u0410", width: 325, height: 255, canCloseAnywhere: true });
             const e2 = createElement("div", {
@@ -30573,6 +35329,7 @@
                 [PacketDataKeys_default.USER_OBJECT_ID]: App_default.user.objectId
               });
               const data2 = await App_default.server.awaitPacket([PacketDataKeys_default.SERVER_LANGUAGE, PacketDataKeys_default.SET_SERVER_LANGUAGE_TIME_ERROR]);
+              if (!data2) return;
               if (data2[PacketDataKeys_default.TYPE] == PacketDataKeys_default.SERVER_LANGUAGE)
                 await MessageBox_default("\u042F\u0437\u044B\u043A \u0441\u0435\u0440\u0432\u0435\u0440\u0430 \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\n\u0420\u0443\u0441\u0441\u043A\u0438\u0439");
               else if (data2[PacketDataKeys_default.TYPE] == PacketDataKeys_default.SET_SERVER_LANGUAGE_TIME_ERROR)
@@ -30593,6 +35350,7 @@
                 [PacketDataKeys_default.USER_OBJECT_ID]: App_default.user.objectId
               });
               const data2 = await App_default.server.awaitPacket([PacketDataKeys_default.SERVER_LANGUAGE, PacketDataKeys_default.SET_SERVER_LANGUAGE_TIME_ERROR]);
+              if (!data2) return;
               if (data2[PacketDataKeys_default.TYPE] == PacketDataKeys_default.SERVER_LANGUAGE)
                 await MessageBox_default("\u042F\u0437\u044B\u043A \u0441\u0435\u0440\u0432\u0435\u0440\u0430 \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\nEnglish");
               else if (data2[PacketDataKeys_default.TYPE] == PacketDataKeys_default.SET_SERVER_LANGUAGE_TIME_ERROR)
@@ -30681,69 +35439,200 @@
       init_App();
       init_Screen();
       init_Resources();
-      init_DOM();
       init_Dashboard();
       init_PacketDataKeys();
       init_MessageBox();
       init_ProfileInfo();
       init_enums();
       init_Room();
-      init_format();
       init_Decorations();
       Matchmaking = class extends Screen {
-        online = 0;
-        el;
+        phase = "loading";
+        queue;
+        found;
+        accepted;
+        size = 12;
+        until;
+        inRoom = false;
+        resumeSent = false;
+        joinIntent = false;
+        recoverOffers = false;
+        expiryChecked = false;
+        cancelled = false;
+        notice = "";
+        closeBinding;
+        lastAction = -Infinity;
+        roleInputs = /* @__PURE__ */ new Map();
+        roleNumbers = /* @__PURE__ */ new Map();
+        ui = (key3) => this.element.querySelector('[data-mm="' + key3 + '"]');
+        action = () => this.ui("action");
         constructor() {
-          super("Matchmaking");
+          super("Matchmaking", true);
           App_default.title = "\u0421\u043E\u0440\u0435\u0432\u043D\u043E\u0432\u0430\u0442\u0435\u043B\u044C\u043D\u044B\u0439";
-          this.element.style.height = "100%";
-          this.element.style.maxHeight = "100%";
-          this.element.style.display = "flex";
-          this.element.style.flexDirection = "column";
-          this.element.style.overflow = "hidden";
-          this.element.style.boxSizing = "border-box";
-          (async () => this.element.style.background = `url(${await getBackgroundImg("menu3")}) 0% 0% / cover`)();
+          Object.assign(this.element.style, { height: "100%", maxHeight: "100%", display: "flex", flexDirection: "column", overflow: "hidden", boxSizing: "border-box" });
+          void getBackgroundImg("menu3").then((src) => {
+            if (!this.lifecycleClosed) this.element.style.background = `url(${src}) 0% 0% / cover`;
+          });
           const header = document.createElement("div");
           header.className = "header";
-          this.element.appendChild(header);
           const back = document.createElement("button");
           back.className = "back";
           back.onclick = () => this.emit("back");
-          header.appendChild(back);
-          const backImg = document.createElement("img");
-          backImg.width = 24;
-          getTexture(`ui/Jb.png`).then((e) => backImg.src = e);
-          back.appendChild(backImg);
-          const titleElem = document.createElement("label");
-          titleElem.textContent = "\u0421\u043E\u0440\u0435\u0432\u043D\u043E\u0432\u0430\u0442\u0435\u043B\u044C\u043D\u044B\u0439";
-          header.appendChild(titleElem);
+          const img = document.createElement("img");
+          img.width = 24;
+          void getTexture("ui/Jb.png").then((src) => img.src = src);
+          back.append(img);
+          header.append(back);
+          const title = document.createElement("label");
+          title.textContent = "\u0421\u043E\u0440\u0435\u0432\u043D\u043E\u0432\u0430\u0442\u0435\u043B\u044C\u043D\u044B\u0439";
+          header.append(title);
+          this.element.append(header);
+          const make = (tag, parent2, key3, style, text2 = "") => {
+            const e = document.createElement(tag);
+            if (key3) e.dataset.mm = key3;
+            Object.assign(e.style, style);
+            e.textContent = text2;
+            parent2.append(e);
+            return e;
+          };
+          const body = make("div", this.element, "", { flex: "1 1 auto", minHeight: "0", display: "flex", flexDirection: "column", width: "100%", padding: "18px 18px 22px", boxSizing: "border-box", overflowY: "auto", overflowX: "hidden" });
+          const scoreRow = make("div", body, "summary", { display: "flex", justifyContent: "center", flexShrink: "0" });
+          const scoreCard = make("div", scoreRow, "", { minWidth: "76px", height: "52px", padding: "0 12px", display: "flex", alignItems: "center", justifyContent: "center", gap: "7px", boxSizing: "border-box", background: "rgba(211,198,190,.88)", borderRadius: "11px", color: "#111", fontSize: "25px", fontWeight: "bold" });
+          make("span", scoreCard, "", { fontSize: "27px" }, "\u{1F3C6}");
+          make("span", scoreCard, "score", {}, "\u2014");
+          make("div", body, "spacer", { flex: "0 1 clamp(115px,20vh,205px)" });
+          const pedestal = make("div", body, "podium", { width: "100%", flexShrink: "0" });
+          make("div", pedestal, "", { textAlign: "center", fontSize: "25px", fontWeight: "bold", color: "#111", marginBottom: "8px" }, "\u0421\u0435\u0433\u043E\u0434\u043D\u044F \u043D\u0430 \u043F\u044C\u0435\u0434\u0435\u0441\u0442\u0430\u043B\u0435");
+          make("div", pedestal, "list", { width: "100%" });
+          const bottom = make("div", body, "bottom", { marginTop: "auto", width: "100%", flexShrink: "0" });
+          const info = make("div", bottom, "info", { width: "100%", minHeight: "55px", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", boxSizing: "border-box", padding: "8px 12px", marginBottom: "10px", borderRadius: "9px", background: "rgba(211,198,190,.88)", color: "#111", fontSize: "22px", textAlign: "center" });
+          make("div", info, "queue", {}, "\u0412 \u043E\u0447\u0435\u0440\u0435\u0434\u0438 \u043D\u0430 12: \u2014");
+          make("div", info, "title", { fontSize: "18px" });
+          make("div", info, "time", { fontWeight: "bold" });
+          const progress = make("div", info, "progress", { fontSize: "18px" });
+          make("span", progress, "label", {}, "");
+          make("span", progress, "count", { marginLeft: "5px" }, "");
+          make("div", info, "note", { fontSize: "16px" });
+          make("div", bottom, "roles", {});
+          make("button", bottom, "return", { width: "100%", minHeight: "52px", marginBottom: "10px", borderRadius: "8px", fontSize: "20px" }, "\u0412\u0435\u0440\u043D\u0443\u0442\u044C\u0441\u044F \u0432 \u0438\u0433\u0440\u0443");
+          make("button", bottom, "action", { width: "100%", minHeight: "58px", border: "1px solid #7c1c22", borderRadius: "9px", background: "#d93d47", color: "white", fontSize: "22px", fontWeight: "bold" });
+          make("button", bottom, "leave", { width: "100%", minHeight: "44px", marginTop: "10px", borderRadius: "8px", fontSize: "17px" }, "\u0412\u044B\u0439\u0442\u0438 \u0438\u0437 \u043F\u043E\u0438\u0441\u043A\u0430");
+          const css = document.createElement("style");
+          css.textContent = "[data-mm][hidden]{display:none!important}";
+          this.element.append(css);
           this.on("back", () => {
-            App_default.screen = new Dashboard();
+            if (App_default.screen === this) App_default.screen = new Dashboard();
           });
+          this.on("message", (d) => this.receive(d));
+          this.closeBinding = App_default.server.on("close", () => this.disconnect());
+          document.addEventListener("visibilitychange", this.tickClock);
+          window.addEventListener("pageshow", this.tickClock);
+          this.ui("leave").onclick = () => {
+            if (this.phase === "offer" && this.live()) this.cancel();
+          };
+          this.ui("return").onclick = () => {
+            if (this.phase === "idle" && this.live() && this.inRoom) this.returnToAssignedRoom();
+          };
           this.init();
         }
-        async init() {
-          App_default.server.send("mmgsk", {
-            [PacketDataKeys_default.USER_OBJECT_ID]: App_default.user.objectId,
-            [PacketDataKeys_default.TOKEN]: App_default.user.token
-          });
+        live() {
+          return this.currentLoad(App_default.server.webSocket) && App_default.server.canSend();
+        }
+        disconnect() {
+          if (this.lifecycleClosed) return;
+          if (this.joinIntent || ["sent", "accepted", "roles", "return", "enter"].includes(this.phase)) this.resumeSent = true;
+          if (!this.cancelled && (this.joinIntent || ["search", "offer", "sent", "accepted", "roles", "return", "enter"].includes(this.phase))) this.recoverOffers = true;
+          this.stopClock();
+          this.removeTimeout("status");
+          this.removeTimeout("accept-status");
+          this.removeTimeout("queue-refresh");
+          this.phase = "offline";
+          this.render();
+        }
+        reconnect() {
+          if (!this.lifecycleClosed && this.loadSocket !== App_default.server.webSocket) {
+            this.disconnect();
+            if (App_default.server.canSend()) this.init();
+          }
+        }
+        destroy() {
+          if (this.lifecycleClosed) return;
+          if (this.live() && (this.phase === "search" || this.phase === "offer")) App_default.server.send("mmruk", {});
+          this.closeBinding.remove();
+          document.removeEventListener("visibilitychange", this.tickClock);
+          window.removeEventListener("pageshow", this.tickClock);
+          super.destroy();
+        }
+        init() {
+          if (!this.beginLoad()) return;
+          this.phase = "loading";
+          this.notice = "";
+          this.queue = void 0;
+          this.render();
+          if (!this.requestStatus()) {
+            this.disconnect();
+            return;
+          }
+          this.requestQueueCount();
+        }
+        requestStatus() {
+          if (!App_default.server.send("mmgsk", { [PacketDataKeys_default.USER_OBJECT_ID]: App_default.user.objectId, [PacketDataKeys_default.TOKEN]: App_default.user.token })) return false;
+          this.watchStatus();
+          return true;
+        }
+        requestQueueCount() {
           App_default.server.send("mmguiabk", { mmbpa: 12 });
-          App_default.server.awaitPacket("mmuiabk").then((e) => this.online = e.mmuiabk);
-          const data2 = await App_default.server.awaitPacket(["mmms", "mmrr", "mmag"]);
-          if (data2.ty == "mmrr") {
-            App_default.screen = new Room(data2.rr.o, {
-              isMM: true,
-              sendRoomEnter: false,
-              dontWaitForAnswer: true,
-              selectedRoles: data2.rr.sr
-            });
-            return;
+          this.scheduleQueueRefresh();
+        }
+        scheduleQueueRefresh() {
+          this.setTimeout("queue-refresh", () => {
+            if (!this.live() || this.phase === "offline" || this.phase === "enter") return;
+            if (document.hidden || this.phase === "roles" || this.phase === "return") {
+              this.scheduleQueueRefresh();
+              return;
+            }
+            this.requestQueueCount();
+          }, 5e3);
+        }
+        watchStatus() {
+          this.setTimeout("status", () => this.unanswered(), 1e4);
+        }
+        scheduleMatchRecovery() {
+          if (this.timeouts.has("match-recover")) return;
+          this.setTimeout("match-recover", () => {
+            if (!this.live() || !["sent", "accepted", "roles", "return"].includes(this.phase)) return;
+            if (!this.timeouts.has("status")) this.requestStatus();
+            this.scheduleMatchRecovery();
+          }, 5e3);
+        }
+        unanswered() {
+          if (!this.live()) return;
+          this.removeTimeout("status");
+          this.notice = "\u041D\u0435\u0442 \u043E\u0442\u0432\u0435\u0442\u0430. \u041E\u0431\u043D\u043E\u0432\u0438\u0442\u0435 \u0441\u0442\u0430\u0442\u0443\u0441 \u043F\u043E\u0434\u0431\u043E\u0440\u0430.";
+          this.render();
+        }
+        refresh() {
+          if (this.joinIntent || ["sent", "accepted", "roles", "return", "enter"].includes(this.phase)) this.resumeSent = true;
+          if (!this.cancelled && ["search", "offer", "sent", "accepted", "roles", "return"].includes(this.phase)) this.recoverOffers = true;
+          this.stopClock();
+          this.removeTimeout("accept-status");
+          this.notice = "";
+          this.loadSocket = void 0;
+          this.init();
+        }
+        returnToAssignedRoom() {
+          if (!this.live() || this.phase === "enter" || this.phase === "return") return false;
+          this.joinIntent = true;
+          this.resumeSent = true;
+          this.recoverOffers = true;
+          this.phase = "return";
+          if (!App_default.server.send("mmrtr", {})) {
+            this.disconnect();
+            return false;
           }
-          if (data2.ty == "mmsr") {
-            this.selectRole(data2.mmlt, data2.mmcusr);
-            return;
-          }
-          this.search(data2);
+          this.watchStatus();
+          this.render();
+          return true;
         }
         androidColorToCss(color) {
           if (!color) return "";
@@ -30763,18 +35652,20 @@
                 [PacketDataKeys_default.TOKEN]: App_default.user.token
               }
             );
-            const data2 = await App_default.server.awaitPacket(
+            const socket = App_default.server.webSocket;
+            const data2 = await this.readPacket(
               PacketDataKeys_default.DASHBOARD
             );
+            if (!data2 || !this.currentLoad(socket)) return;
             const db = data2?.[PacketDataKeys_default.DASHBOARD];
             const du = db?.[PacketDataKeys_default.DASHBOARD_USER];
-            if (du)
-              App_default.user.update(du);
+            if (!du || !Number.isFinite(du[PacketDataKeys_default.MATCH_MAKING_SCORE])) return;
+            App_default.user.update(du);
             scoreValue.textContent = `${Number(
               du?.[PacketDataKeys_default.MATCH_MAKING_SCORE]
             ) || 0}`;
           } catch {
-            scoreValue.textContent = "0";
+            scoreValue.textContent = "\u2014";
           }
         }
         async loadPedestal(pedestalList) {
@@ -30794,9 +35685,11 @@
                 [PacketDataKeys_default.RATING_TYPE]: "matchMakingScore"
               }
             );
-            const data2 = await App_default.server.awaitPacket(
+            const socket = App_default.server.webSocket;
+            const data2 = await this.readPacket(
               PacketDataKeys_default.RATING
             );
+            if (!data2 || !this.currentLoad(socket)) return;
             const users = data2?.[PacketDataKeys_default.RATING_USERS_LIST] ?? [];
             pedestalList.innerHTML = "";
             const topUsers = users.slice(0, 3);
@@ -30856,6 +35749,7 @@
                 avatar.style.borderRadius = "50%";
                 avatar.style.background = "#777";
                 avatar.style.boxSizing = "border-box";
+                avatar.dataset.bafiaAvatarPhoto = String(user[PacketDataKeys_default.PHOTO] ?? user.photo ?? "").trim();
                 avatar.dataset.bafiaAvatarId = String(
                   user[PacketDataKeys_default.PLAYER_OBJECT_ID] ?? user[PacketDataKeys_default.OBJECT_ID] ?? ""
                 );
@@ -30880,7 +35774,7 @@
                     [PacketDataKeys_default.OBJECT_ID]: user[PacketDataKeys_default.OBJECT_ID],
                     [PacketDataKeys_default.PHOTO]: user[PacketDataKeys_default.PHOTO]
                   },
-                  { foreground: true }
+                  { foreground: true, target: avatar }
                 ).then((src) => {
                   if (src)
                     avatar.src = src;
@@ -30966,341 +35860,423 @@
             pedestalList.appendChild(failed);
           }
         }
-        async search(data2) {
-          this.removeInterval("selection");
-          this.removeInterval("search");
-          this.removeByKey("search");
-          let isSearching = false;
-          let isAccepting = false;
-          let timer = 0;
-          let roomMM = false;
-          this.el = createElement("div", {
-            css: {
-              flex: "1 1 auto",
-              minHeight: "0",
-              display: "flex",
-              flexDirection: "column",
-              width: "100%",
-              padding: "18px 18px 22px",
-              boxSizing: "border-box",
-              overflow: "hidden"
-            },
-            appendTo: this.element
-          });
-          const scoreRow = document.createElement("div");
-          scoreRow.style.display = "flex";
-          scoreRow.style.justifyContent = "center";
-          scoreRow.style.flexShrink = "0";
-          this.el.appendChild(scoreRow);
-          const scoreCard = document.createElement("div");
-          scoreCard.style.minWidth = "76px";
-          scoreCard.style.height = "52px";
-          scoreCard.style.padding = "0 12px";
-          scoreCard.style.display = "flex";
-          scoreCard.style.alignItems = "center";
-          scoreCard.style.justifyContent = "center";
-          scoreCard.style.gap = "7px";
-          scoreCard.style.boxSizing = "border-box";
-          scoreCard.style.background = "rgba(211, 198, 190, 0.88)";
-          scoreCard.style.borderRadius = "11px";
-          scoreCard.style.color = "#111";
-          scoreCard.style.fontSize = "25px";
-          scoreCard.style.fontWeight = "bold";
-          scoreRow.appendChild(scoreCard);
-          const scoreTrophy = document.createElement("span");
-          scoreTrophy.textContent = "\u{1F3C6}";
-          scoreTrophy.style.fontSize = "27px";
-          scoreCard.appendChild(scoreTrophy);
-          const scoreValue = document.createElement("span");
-          scoreValue.textContent = "0";
-          scoreCard.appendChild(scoreValue);
-          void this.loadOwnCompetitiveScore(
-            scoreValue
-          );
-          const visualSpacer = document.createElement("div");
-          visualSpacer.style.flex = "0 1 clamp(115px, 20vh, 205px)";
-          this.el.appendChild(visualSpacer);
-          const pedestal = document.createElement("div");
-          pedestal.style.width = "100%";
-          pedestal.style.flexShrink = "0";
-          this.el.appendChild(pedestal);
-          const pedestalTitle = document.createElement("div");
-          pedestalTitle.textContent = "\u0421\u0435\u0433\u043E\u0434\u043D\u044F \u043D\u0430 \u043F\u044C\u0435\u0434\u0435\u0441\u0442\u0430\u043B\u0435";
-          pedestalTitle.style.textAlign = "center";
-          pedestalTitle.style.fontSize = "25px";
-          pedestalTitle.style.fontWeight = "bold";
-          pedestalTitle.style.color = "#111";
-          pedestalTitle.style.marginBottom = "8px";
-          pedestal.appendChild(pedestalTitle);
-          const pedestalList = document.createElement("div");
-          pedestalList.style.width = "100%";
-          pedestal.appendChild(pedestalList);
-          void this.loadPedestal(
-            pedestalList
-          );
-          const bottom = document.createElement("div");
-          bottom.style.marginTop = "auto";
-          bottom.style.width = "100%";
-          bottom.style.flexShrink = "0";
-          this.el.appendChild(bottom);
-          const info = createElement("div", {
-            text: "\u0421\u0435\u0439\u0447\u0430\u0441 \u0438\u0433\u0440\u0430\u044E\u0442: " + this.online,
-            css: {
-              width: "100%",
-              minHeight: "55px",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              boxSizing: "border-box",
-              padding: "8px 12px",
-              marginBottom: "10px",
-              borderRadius: "9px",
-              background: "rgba(211, 198, 190, 0.88)",
-              color: "#111",
-              fontSize: "22px",
-              textAlign: "center"
-            },
-            appendTo: bottom
-          });
-          const btn2 = createElement("button", {
-            text: "\u0412\u0435\u0440\u043D\u0443\u0442\u044C\u0441\u044F \u0432 \u0438\u0433\u0440\u0443",
-            appendTo: bottom,
-            hide: true
-          });
-          btn2.style.width = "100%";
-          btn2.style.minHeight = "52px";
-          btn2.style.marginBottom = "10px";
-          btn2.style.borderRadius = "8px";
-          btn2.style.fontSize = "20px";
-          const btn = createElement("button", {
-            text: "\u041D\u0430\u0447\u0430\u0442\u044C \u043F\u043E\u0438\u0441\u043A",
-            appendTo: bottom
-          });
-          btn.style.width = "100%";
-          btn.style.minHeight = "58px";
-          btn.style.border = "1px solid #7c1c22";
-          btn.style.borderRadius = "9px";
-          btn.style.background = "#d93d47";
-          btn.style.color = "white";
-          btn.style.fontSize = "22px";
-          btn.style.fontWeight = "bold";
-          if (data2.ty == "mmag") {
-            timer = data2.mmlt;
-            isAccepting = true;
-            btn.innerHTML = `\u041F\u0440\u0438\u043D\u044F\u0442\u044C (${timer})`;
-            info.innerText = `\u041F\u0440\u0438\u043D\u044F\u043B\u0438: ${data2.mmagua}`;
-          }
-          this.setInterval("search", () => {
-            if (!isAccepting) return;
-            try {
-              timer--;
-              btn.innerHTML = `\u041F\u0440\u0438\u043D\u044F\u0442\u044C (${timer})`;
-            } catch {
+        count(n, max = Number.MAX_SAFE_INTEGER) {
+          return Number.isSafeInteger(n) && n >= 0 && n <= max ? n : void 0;
+        }
+        stopClock() {
+          this.removeInterval("match");
+          this.until = void 0;
+          this.expiryChecked = false;
+        }
+        clock(seconds, same = false) {
+          const n = this.count(seconds);
+          if (!same) this.stopClock();
+          if (n !== void 0) this.until = Math.min(this.until ?? Infinity, Date.now() + n * 1e3);
+          this.tickClock();
+        }
+        left() {
+          return this.until === void 0 ? void 0 : Math.max(0, Math.ceil((this.until - Date.now()) / 1e3));
+        }
+        tickClock = () => {
+          if (this.lifecycleClosed) return;
+          const left = this.left();
+          const clock = this.ui("time");
+          clock.hidden = left === void 0;
+          if (left === void 0) return;
+          clock.textContent = String(Math.floor(left / 60)).padStart(2, "0") + ":" + String(left % 60).padStart(2, "0");
+          if (!left || document.hidden) this.removeInterval("match");
+          else if (!this.intervals.has("match")) this.setInterval("match", this.tickClock, 250);
+          if (!left) {
+            if (!this.expiryChecked && this.live() && ["offer", "sent", "accepted", "roles"].includes(this.phase)) {
+              this.expiryChecked = true;
+              this.requestStatus();
             }
-          }, 1e3);
-          if (data2.mmms) {
-            if (data2.mmms.mmuir) {
-              btn2.style.display = "block";
-              btn2.onclick = () => {
-                App_default.server.send("mmrtr", {});
-              };
-              roomMM = true;
-            }
+            this.render();
           }
-          btn.onclick = async () => {
-            if (isAccepting) {
-              App_default.server.send("mmag", {});
-              btn.disabled = true;
+        };
+        render() {
+          const phase = this.phase;
+          if (["sent", "accepted", "roles", "return"].includes(phase)) this.scheduleMatchRecovery();
+          else this.removeTimeout("match-recover");
+          const roles = phase === "roles";
+          const offer = ["offer", "sent", "accepted"].includes(phase);
+          const searching = phase === "search";
+          const expired = this.left() === 0;
+          const timed = offer || roles;
+          this.ui("summary").hidden = roles;
+          this.ui("spacer").hidden = roles;
+          this.ui("podium").hidden = roles;
+          this.ui("return").hidden = phase !== "idle" || !this.inRoom;
+          this.ui("queue").textContent = "\u0412 \u043E\u0447\u0435\u0440\u0435\u0434\u0438 \u043D\u0430 12: " + String(this.queue ?? "\u2014");
+          this.ui("roles").hidden = !roles;
+          this.ui("time").hidden = !timed || this.until === void 0;
+          this.ui("progress").hidden = !searching && !offer;
+          if (searching || offer) {
+            const value2 = searching ? this.found : this.accepted;
+            this.ui("label").textContent = searching ? "\u041D\u0430\u0439\u0434\u0435\u043D\u043E \u0438\u0433\u0440\u043E\u043A\u043E\u0432" : "\u041F\u0440\u0438\u043D\u044F\u043B\u0438 \u043C\u0430\u0442\u0447";
+            this.ui("count").textContent = (value2 ?? "\u2014") + " / " + this.size;
+          }
+          const title = {
+            loading: "\u041F\u0440\u043E\u0432\u0435\u0440\u044F\u0435\u043C \u0441\u0442\u0430\u0442\u0443\u0441",
+            idle: this.inRoom ? "\u041C\u0430\u0442\u0447 \u0443\u0436\u0435 \u0438\u0434\u0451\u0442" : "\u041F\u043E\u0438\u0441\u043A \u043C\u0430\u0442\u0447\u0430",
+            search: "\u0418\u0449\u0435\u043C \u0438\u0433\u0440\u043E\u043A\u043E\u0432",
+            offer: "\u041C\u0430\u0442\u0447 \u043D\u0430\u0439\u0434\u0435\u043D",
+            sent: "\u041E\u0442\u0432\u0435\u0442 \u043E\u0442\u043F\u0440\u0430\u0432\u043B\u0435\u043D",
+            accepted: "\u0412\u044B \u043F\u0440\u0438\u043D\u044F\u043B\u0438 \u043C\u0430\u0442\u0447",
+            roles: "\u0412\u044B\u0431\u043E\u0440 \u0440\u043E\u043B\u0435\u0439",
+            return: "\u0412\u043E\u0437\u0432\u0440\u0430\u0449\u0430\u0435\u043C\u0441\u044F \u0432 \u043C\u0430\u0442\u0447",
+            enter: "\u0412\u0445\u043E\u0434\u0438\u043C \u0432 \u043C\u0430\u0442\u0447",
+            offline: "\u041D\u0435\u0442 \u0441\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u044F"
+          }[phase];
+          this.ui("title").textContent = timed && expired ? "\u0412\u0440\u0435\u043C\u044F \u0432\u044B\u0448\u043B\u043E" : title;
+          let note = this.notice;
+          let label = "", primary = true;
+          if (phase === "idle") {
+            label = this.inRoom ? "" : "\u041D\u0430\u0447\u0430\u0442\u044C \u043F\u043E\u0438\u0441\u043A";
+            if (!note && !this.inRoom) note = "\u0417\u0430 \u0441\u0442\u043E\u043B\u043E\u043C 12 \u0438\u0433\u0440\u043E\u043A\u043E\u0432.";
+          } else if (searching) {
+            label = "\u041E\u0442\u043C\u0435\u043D\u0438\u0442\u044C \u043F\u043E\u0438\u0441\u043A";
+            primary = false;
+          } else if (timed) {
+            if (expired) {
+              note = "\u0416\u0434\u0451\u043C \u0440\u0435\u0448\u0435\u043D\u0438\u044F \u0441\u0435\u0440\u0432\u0435\u0440\u0430.";
+              label = "\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C \u0441\u0442\u0430\u0442\u0443\u0441";
+              primary = false;
+            } else if (phase === "offer") {
+              label = "\u041F\u0440\u0438\u043D\u044F\u0442\u044C \u043C\u0430\u0442\u0447";
+              if (this.until === void 0 && !note) note = "\u0421\u0435\u0440\u0432\u0435\u0440 \u043D\u0435 \u043F\u0435\u0440\u0435\u0434\u0430\u043B \u043E\u0441\u0442\u0430\u0432\u0448\u0435\u0435\u0441\u044F \u0432\u0440\u0435\u043C\u044F.";
+            } else if (phase === "sent") {
+              if (note) {
+                label = "\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C \u0441\u0442\u0430\u0442\u0443\u0441";
+                primary = false;
+              } else note = "\u0416\u0434\u0451\u043C \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u044F \u0441\u0435\u0440\u0432\u0435\u0440\u0430.";
+            } else if (phase === "accepted" && !note) note = this.accepted === this.size ? "\u0416\u0434\u0451\u043C \u043D\u0430\u0447\u0430\u043B\u0430 \u043C\u0430\u0442\u0447\u0430." : "\u0416\u0434\u0451\u043C \u043E\u0441\u0442\u0430\u043B\u044C\u043D\u044B\u0445 \u0438\u0433\u0440\u043E\u043A\u043E\u0432.";
+            if (roles) for (const input of this.roleInputs.values()) input.disabled = this.left() === 0;
+          } else if (phase === "offline") {
+            note = "\u041F\u043E\u0441\u043B\u0435 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044F \u043F\u0440\u043E\u0432\u0435\u0440\u0438\u043C \u0441\u0442\u0430\u0442\u0443\u0441 \u043C\u0430\u0442\u0447\u0430.";
+            if (this.live()) label = "\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C \u0441\u0442\u0430\u0442\u0443\u0441";
+          } else if (this.notice) label = "\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C \u0441\u0442\u0430\u0442\u0443\u0441";
+          this.ui("note").textContent = note;
+          this.ui("note").hidden = !note;
+          let button = this.action();
+          if (button.dataset.phase !== phase || button.textContent !== label) {
+            const fresh = button.cloneNode(false);
+            fresh.dataset.phase = phase;
+            button.replaceWith(fresh);
+            button = fresh;
+          }
+          button.hidden = !label;
+          button.disabled = !label;
+          button.style.background = primary ? "#d93d47" : "rgba(211,198,190,.88)";
+          button.style.color = primary ? "white" : "#111";
+          button.textContent = label;
+          this.ui("leave").hidden = phase !== "offer" || expired;
+          button.onclick = () => {
+            if (!this.live() || phase !== this.phase || button !== this.action() || button.hidden || document.hidden) return;
+            if (label === "\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C \u0441\u0442\u0430\u0442\u0443\u0441") {
+              this.refresh();
               return;
             }
-            if (isSearching) {
-              App_default.server.send("mmruk", {});
-              App_default.server.send(
-                "mmguiabk",
-                { mmbpa: 12 }
-              );
-              btn.innerHTML = "\u041D\u0430\u0447\u0430\u0442\u044C \u043F\u043E\u0438\u0441\u043A";
-              info.innerText = "\u0421\u0435\u0439\u0447\u0430\u0441 \u0438\u0433\u0440\u0430\u044E\u0442: " + this.online;
-              if (roomMM)
-                btn2.style.display = "block";
-            } else {
-              App_default.server.send(
-                "mmauk",
-                { mmbpa: 12 }
-              );
-              btn.innerHTML = "\u041E\u0442\u043C\u0435\u043D\u0438\u0442\u044C \u043F\u043E\u0438\u0441\u043A";
-              info.innerText = "\u0412 \u043F\u043E\u0438\u0441\u043A\u0435..";
-              btn2.style.display = "none";
+            if (phase === "offer") {
+              if (this.left() === 0) {
+                this.tickClock();
+                return;
+              }
+              this.joinIntent = true;
+              this.notice = "";
+              if (!App_default.server.send("mmag", {})) {
+                this.disconnect();
+                return;
+              }
+              this.phase = "sent";
+              this.setTimeout("accept-status", () => {
+                if (this.phase === "sent" && this.live()) this.requestStatus();
+              }, 3e3);
+            } else if (searching) {
+              if (performance.now() - this.lastAction < 350) return;
+              this.cancel();
+              return;
+            } else if (phase === "idle") {
+              if (performance.now() - this.lastAction < 350) return;
+              this.lastAction = performance.now();
+              if (this.inRoom) {
+                this.cancelled = false;
+                this.returnToAssignedRoom();
+                return;
+              }
+              if (!App_default.server.send("mmauk", { mmbpa: 12 })) {
+                this.disconnect();
+                return;
+              }
+              this.phase = "search";
+              this.cancelled = false;
+              this.joinIntent = false;
+              this.resumeSent = false;
+              this.recoverOffers = false;
+              this.notice = "";
+              this.found = void 0;
+              this.size = 12;
             }
-            isSearching = !isSearching;
+            this.render();
           };
-          this.on("message", (d) => {
-            if (d[PacketDataKeys_default.TYPE] == "mmfun") {
-              info.innerText = "\u041D\u0430\u0439\u0434\u0435\u043D\u043E \u0438\u0433\u0440\u043E\u043A\u043E\u0432 (" + d.mmfun + "/12)";
-            } else if (d[PacketDataKeys_default.TYPE] == "mmuiabk") {
-              this.online = d.mmuiabk;
-              if (!isSearching)
-                info.innerText = "\u0421\u0435\u0439\u0447\u0430\u0441 \u0438\u0433\u0440\u0430\u044E\u0442: " + this.online;
-            } else if (d[PacketDataKeys_default.TYPE] == "mmag") {
-              isAccepting = true;
-              btn.innerHTML = "\u041F\u0440\u0438\u043D\u044F\u0442\u044C";
-              info.innerText = "\u041F\u0440\u0438\u043D\u044F\u043B\u0438: 0";
-            } else if (d[PacketDataKeys_default.TYPE] == "mmagu") {
-              info.innerText = "\u041F\u0440\u0438\u043D\u044F\u043B\u0438: " + d.mmagua;
-            } else if (d[PacketDataKeys_default.TYPE] == "mmsr") {
-              this.selectRole(
-                d.mmlt,
-                d.mmcusr
-              );
-            } else if (d[PacketDataKeys_default.TYPE] == "mmib") {
-              const type = d.mmbt;
-              const timeout = d.mmbut;
-              const reason = type == 1 ? `\u0412\u044B \u043D\u0435 \u043F\u0440\u0438\u0441\u043E\u0435\u0434\u0438\u043D\u0438\u043B\u0438\u0441\u044C \u043A \u043F\u0440\u0435\u0434\u044B\u0434\u0443\u0449\u0435\u0439 \u0438\u0433\u0440\u0435` : `\u0442\u0438\u043F \u043F\u0440\u0438\u0447\u0438\u043D\u044B: ${type}`;
-              isSearching = false;
-              btn.innerHTML = "\u041D\u0430\u0447\u0430\u0442\u044C \u043F\u043E\u0438\u0441\u043A";
-              info.innerText = "\u0421\u0435\u0439\u0447\u0430\u0441 \u0438\u0433\u0440\u0430\u044E\u0442: " + this.online;
-              MessageBox_default(
-                `\u041F\u043E\u0438\u0441\u043A \u0438\u0433\u0440 \u0432\u0440\u0435\u043C\u0435\u043D\u043D\u043E \u0437\u0430\u0431\u043B\u043E\u043A\u0438\u0440\u043E\u0432\u0430\u043D.
-
-${reason}
-
-\u041E\u0441\u0442\u0430\u0432\u0448\u0435\u0435\u0441\u044F \u0432\u0440\u0435\u043C\u044F \u0431\u043B\u043E\u043A\u0438\u0440\u043E\u0432\u043A\u0438:
-${format_default(timeout, "genitive")}`,
-                { height: 250 }
-              );
-            } else if (d[PacketDataKeys_default.TYPE] == "mmrr") {
-              const room = {
-                objectId: d[PacketDataKeys_default.OBJECT_ID]
-              };
-              App_default.server.send("mmruk", {});
-              App_default.screen = new Room(
-                room.objectId,
-                {
-                  isMM: true,
-                  sendRoomEnter: false,
-                  dontWaitForAnswer: true
-                }
-              );
-            }
-          }).key("search");
         }
-        async selectRole(timer = 30, roles = []) {
-          const self2 = this;
-          this.removeInterval("search");
-          this.removeInterval("selection");
-          this.removeByKey("search");
-          try {
-            this.el.remove();
-          } catch {
+        idle(note = "") {
+          this.stopClock();
+          this.removeTimeout("status");
+          this.phase = "idle";
+          this.resumeSent = false;
+          this.joinIntent = false;
+          this.recoverOffers = false;
+          this.removeTimeout("accept-status");
+          this.notice = note;
+          this.accepted = this.found = void 0;
+          this.render();
+        }
+        cancel() {
+          if (!App_default.server.send("mmruk", {})) {
+            this.disconnect();
+            return;
           }
-          this.el = createElement("div", {
-            css: {
-              display: "flex",
-              flexDirection: "column",
-              padding: "20px"
-            },
-            appendTo: this.element
-          });
-          const info = createElement("div", {
-            text: "" + timer,
-            css: {
-              margin: "5px"
-            },
-            appendTo: this.el
-          });
-          const eroles = {};
-          function addRole(role) {
-            const e = createElement("div", {
-              css: {
-                display: "flex",
-                alignItems: "center",
-                width: "100%",
-                padding: "5px",
-                margin: "3px",
-                borderRadius: "5px",
-                background: "linear-gradient(90deg, transparent, #81be81)"
-              },
-              appendTo: self2.el
-            });
-            const img = createElement("img", {
-              width: 30,
-              appendTo: e
-            });
-            const inp = createElement("input", {
-              type: "checkbox",
-              css: {
-                zoom: 2
-              },
-              checked: true,
-              appendTo: e
-            });
-            const span = createElement("span", {
-              text: RuRoles[role - 1],
-              css: {
-                marginLeft: "5px"
-              },
-              appendTo: e
-            });
-            const right = createElement("span", {
-              text: "12 / 12",
-              css: {
-                marginLeft: "5px",
-                marginRight: "0 auto"
-              },
-              appendTo: e
-            });
-            inp.onchange = () => {
-              if (inp.checked) {
-                App_default.server.send("mmsr", { r: role });
-              } else {
-                App_default.server.send("mmusr", { r: role });
-              }
-            };
-            getRoleImg(role).then((e2) => img.src = e2);
-            eroles[role + ""] = { element: e, right, many: 12 };
-          }
-          addRole(6 /* TERRORIST */);
-          addRole(9 /* BARMAN */);
-          addRole(11 /* INFORMER */);
-          addRole(2 /* DOCTOR */);
-          addRole(5 /* LOVER */);
-          addRole(7 /* JOURNALIST */);
-          addRole(8 /* BODYGUARD */);
-          addRole(10 /* SPY */);
-          this.setInterval("selection", () => {
-            try {
-              timer--;
-              info.innerHTML = "" + timer;
-            } catch {
+          this.cancelled = true;
+          this.lastAction = performance.now();
+          this.idle("\u0412\u044B \u0432\u044B\u0448\u043B\u0438 \u0438\u0437 \u043F\u043E\u0438\u0441\u043A\u0430.");
+          this.requestQueueCount();
+        }
+        receive(d) {
+          if (!this.live() || this.phase === "enter" || this.phase === "offline" || !d) return;
+          const initial = this.phase === "loading";
+          const offering = ["offer", "sent", "accepted"].includes(this.phase);
+          const recover = (this.recoverOffers || this.resumeSent) && !this.cancelled;
+          if (d.ty === "mmuiabk") {
+            if (this.count(d.mmuiabk) !== void 0) {
+              this.queue = d.mmuiabk;
+              this.ui("queue").textContent = "\u0412 \u043E\u0447\u0435\u0440\u0435\u0434\u0438 \u043D\u0430 12: " + String(this.queue);
+              this.scheduleQueueRefresh();
             }
-          }, 1e3);
-          this.on("message", (d) => {
-            if (d[PacketDataKeys_default.TYPE] == "mmrc") {
-              for (let r in d.mmrc) {
-                const i = d.mmrc[r];
-                const e = eroles[r];
-                if (e) {
-                  e.many = i;
-                  if (e.many > 5) {
-                    e.element.style.background = "linear-gradient(90deg, transparent, #81be81)";
-                  } else {
-                    e.element.style.background = "linear-gradient(90deg, transparent, #c05656)";
-                  }
-                  e.right.innerHTML = `${i} / 12`;
-                }
-              }
-            } else if (d[PacketDataKeys_default.TYPE] == "mmrr") {
-              const room = {
-                objectId: d[PacketDataKeys_default.OBJECT_ID]
-              };
-              App_default.server.send("mmruk", {});
-              App_default.screen = new Room(room.objectId, {
+            return;
+          }
+          if (d.ty === "mmrr") {
+            if (!initial && !["return", "roles", "sent", "accepted"].includes(this.phase) && !(this.joinIntent && !this.cancelled && recover)) return;
+            const id = d.rr?.o ?? d.o;
+            if (typeof id !== "string" || !id.trim() || d.rr?.o && d.o && d.o !== d.rr.o) return;
+            this.joinIntent = true;
+            this.phase = "enter";
+            this.stopClock();
+            this.removeTimeout("status");
+            this.removeTimeout("accept-status");
+            this.removeTimeout("match-recover");
+            queueMicrotask(() => {
+              if (!this.live() || this.phase !== "enter") return;
+              if (!initial) App_default.server.send("mmruk", {});
+              App_default.screen = new Room(id, {
                 isMM: true,
                 sendRoomEnter: false,
-                dontWaitForAnswer: true
+                dontWaitForAnswer: true,
+                selectedRoles: Array.isArray(d.rr?.sr) ? d.rr.sr : void 0
               });
+            });
+            return;
+          }
+          if (initial && ["mmms", "mmag", "mmsr", "mmis", "mmib", "mmss", "mmunag", "mmneue", "nelfmm"].includes(d.ty)) {
+            this.removeTimeout("status");
+            this.notice = "";
+            void this.loadOwnCompetitiveScore(this.ui("score"));
+            void this.loadPedestal(this.ui("list"));
+          }
+          switch (d.ty) {
+            case "mmms": {
+              const hasRoom = !!d.mmms?.mmuir;
+              if (hasRoom && this.joinIntent && !this.cancelled && this.phase !== "return") {
+                this.inRoom = true;
+                this.removeTimeout("status");
+                this.removeTimeout("accept-status");
+                this.stopClock();
+                this.returnToAssignedRoom();
+                return;
+              }
+              if (!initial && this.phase !== "idle") {
+                this.removeTimeout("status");
+                return;
+              }
+              this.inRoom = hasRoom;
+              const keepRecovery = !hasRoom && recover;
+              const priorIntent = this.joinIntent;
+              this.idle();
+              if (keepRecovery) {
+                this.recoverOffers = true;
+                this.resumeSent = priorIntent;
+                this.joinIntent = priorIntent;
+                this.cancelled = false;
+              }
+              return;
             }
-          });
+            case "mmis":
+              if (!initial && this.phase !== "idle" && this.phase !== "search") return;
+              if (!initial && (this.cancelled || this.inRoom)) return;
+              this.removeTimeout("status");
+              this.inRoom = false;
+              this.notice = "";
+              this.joinIntent = recover && this.joinIntent;
+              this.resumeSent = this.joinIntent;
+              this.cancelled = false;
+              this.phase = "search";
+              this.size = 12;
+              break;
+            case "mmfun":
+              if (this.count(d.mmfun, this.size) === void 0 || this.phase !== "search" && !(["idle", "loading"].includes(this.phase) && recover)) return;
+              this.phase = "search";
+              this.found = d.mmfun;
+              this.removeTimeout("status");
+              break;
+            case "mmag": {
+              if (!initial && this.phase !== "search" && !offering && !(this.phase === "idle" && recover)) return;
+              const priorUncertain = this.resumeSent;
+              if (!offering) {
+                this.inRoom = false;
+                this.size = this.count(d.mmbpa, 100) || 12;
+                this.accepted = void 0;
+                this.phase = "offer";
+                this.cancelled = false;
+                this.joinIntent = priorUncertain && d.mmcuag !== false;
+                this.resumeSent = false;
+                this.recoverOffers = this.joinIntent;
+                this.notice = priorUncertain ? "\u041F\u0440\u043E\u0432\u0435\u0440\u0438\u043B\u0438 \u0441\u0442\u0430\u0442\u0443\u0441. \u041F\u0440\u0438\u043C\u0438\u0442\u0435 \u043C\u0430\u0442\u0447, \u0435\u0441\u043B\u0438 \u0441\u0435\u0440\u0432\u0435\u0440 \u0435\u0449\u0451 \u0436\u0434\u0451\u0442 \u043E\u0442\u0432\u0435\u0442." : "";
+              }
+              if (d.mmcuag === true) {
+                this.phase = "accepted";
+                this.joinIntent = true;
+                this.notice = "";
+                this.removeTimeout("accept-status");
+              } else if (d.mmcuag === false && this.phase === "sent") {
+                this.phase = "offer";
+                this.joinIntent = false;
+                this.notice = "\u0421\u0435\u0440\u0432\u0435\u0440 \u043D\u0435 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u043B \u043F\u0440\u0438\u043D\u044F\u0442\u0438\u0435.";
+                this.removeTimeout("accept-status");
+              }
+              if (this.count(d.mmagua, this.size) !== void 0 && (!offering || this.accepted === void 0))
+                this.accepted = d.mmagua;
+              this.removeTimeout("status");
+              this.clock(d.mmlt, offering);
+              break;
+            }
+            case "mmagu":
+              if (!offering || this.count(d.mmagua, this.size) === void 0) return;
+              this.accepted = d.mmagua;
+              break;
+            case "mmcuag":
+              if (!offering || this.cancelled || d.mmcuag !== void 0 && d.mmcuag !== true) return;
+              this.phase = "accepted";
+              this.joinIntent = true;
+              this.resumeSent = false;
+              this.notice = "";
+              this.removeTimeout("accept-status");
+              this.removeTimeout("status");
+              break;
+            case "mmsr": {
+              if (!initial && !["roles", "sent", "accepted"].includes(this.phase) && !(recover && this.joinIntent)) return;
+              const same = this.phase === "roles";
+              this.phase = "roles";
+              this.inRoom = false;
+              this.joinIntent = true;
+              this.cancelled = false;
+              this.notice = "";
+              this.removeTimeout("accept-status");
+              this.removeTimeout("status");
+              if (!same) {
+                this.size = this.count(d.mmbpa, 100) || this.size;
+                this.buildRoles();
+              }
+              this.updateRoles(d);
+              this.clock(d.mmlt, same);
+              break;
+            }
+            case "mmrc":
+            case "mmcusr":
+              if (this.phase === "roles") this.updateRoles(d);
+              return;
+            case "mmunag": {
+              if (!offering && !initial) return;
+              const confirmed = this.phase === "accepted";
+              const stay = confirmed || this.phase === "sent" || this.joinIntent || initial && this.resumeSent;
+              this.stopClock();
+              this.removeTimeout("status");
+              this.removeTimeout("accept-status");
+              this.accepted = this.found = void 0;
+              this.joinIntent = false;
+              this.resumeSent = false;
+              if (stay) {
+                this.cancelled = false;
+                this.recoverOffers = true;
+                this.phase = confirmed ? "search" : "loading";
+                this.notice = confirmed ? "\u041D\u0435 \u0432\u0441\u0435 \u043F\u0440\u0438\u043D\u044F\u043B\u0438 \u043C\u0430\u0442\u0447. \u041F\u0440\u043E\u0434\u043E\u043B\u0436\u0430\u0435\u043C \u043F\u0440\u043E\u0432\u0435\u0440\u044F\u0442\u044C \u043E\u0447\u0435\u0440\u0435\u0434\u044C." : "\u041F\u0440\u043E\u0432\u0435\u0440\u044F\u0435\u043C, \u043E\u0441\u0442\u0430\u043B\u0438\u0441\u044C \u043B\u0438 \u0432\u044B \u0432 \u043E\u0447\u0435\u0440\u0435\u0434\u0438.";
+                this.requestStatus();
+                this.render();
+              } else {
+                this.cancelled = true;
+                this.idle("\u041D\u0435 \u0432\u0441\u0435 \u0438\u0433\u0440\u043E\u043A\u0438 \u043F\u0440\u0438\u043D\u044F\u043B\u0438 \u043C\u0430\u0442\u0447.");
+              }
+              return;
+            }
+            case "mmss":
+            case "mmib":
+            case "mmneue":
+            case "nelfmm": {
+              if (this.phase === "idle" && d.ty !== "mmib" && !recover) return;
+              this.cancelled = true;
+              if (d.ty === "mmib") {
+                const reason = { 0: "\u0412\u044B \u043D\u0435 \u043F\u0440\u0438\u043D\u044F\u043B\u0438 \u043F\u0440\u0435\u0434\u044B\u0434\u0443\u0449\u0443\u044E \u0438\u0433\u0440\u0443.", 1: "\u0412\u044B \u043D\u0435 \u043F\u0440\u0438\u0441\u043E\u0435\u0434\u0438\u043D\u0438\u043B\u0438\u0441\u044C \u043A \u043F\u0440\u0435\u0434\u044B\u0434\u0443\u0449\u0435\u0439 \u0438\u0433\u0440\u0435.", 2: "\u0412\u044B \u0431\u044B\u043B\u0438 \u043D\u0435\u0430\u043A\u0442\u0438\u0432\u043D\u044B \u0432 \u043F\u0440\u0435\u0434\u044B\u0434\u0443\u0449\u0435\u0439 \u0438\u0433\u0440\u0435." }[String(d.mmbt)] ?? "\u0421\u0435\u0440\u0432\u0435\u0440 \u043D\u0435 \u0443\u043A\u0430\u0437\u0430\u043B \u0438\u0437\u0432\u0435\u0441\u0442\u043D\u0443\u044E \u043F\u0440\u0438\u0447\u0438\u043D\u0443.";
+                const seconds = Number(d.mmbut);
+                const duration = d.mmbut !== void 0 && d.mmbut !== null && String(d.mmbut).trim() !== "" && Number.isSafeInteger(seconds) && seconds >= 0 ? " \u041E\u0441\u0442\u0430\u043B\u043E\u0441\u044C: " + Math.floor(seconds / 3600) + " \u0447 " + Math.floor(seconds % 3600 / 60) + " \u043C\u0438\u043D " + seconds % 60 + " \u0441." : "";
+                const ban = "\u041F\u043E\u0438\u0441\u043A \u0432\u0440\u0435\u043C\u0435\u043D\u043D\u043E \u0437\u0430\u0431\u043B\u043E\u043A\u0438\u0440\u043E\u0432\u0430\u043D. " + reason + duration;
+                this.idle(ban);
+                MessageBox_default(ban, { height: 240 });
+                return;
+              }
+              this.idle({ mmss: "\u041F\u043E\u0438\u0441\u043A \u043E\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D.", mmneue: "\u041D\u0435\u0434\u043E\u0441\u0442\u0430\u0442\u043E\u0447\u043D\u043E \u044D\u043D\u0435\u0440\u0433\u0438\u0438.", nelfmm: "\u041D\u0435\u0434\u043E\u0441\u0442\u0430\u0442\u043E\u0447\u043D\u044B\u0439 \u0443\u0440\u043E\u0432\u0435\u043D\u044C." }[d.ty]);
+              return;
+            }
+            default:
+              return;
+          }
+          this.render();
+        }
+        buildRoles() {
+          const box = this.ui("roles");
+          box.replaceChildren();
+          this.roleInputs.clear();
+          this.roleNumbers.clear();
+          for (const r of [6 /* TERRORIST */, 9 /* BARMAN */, 11 /* INFORMER */, 2 /* DOCTOR */, 5 /* LOVER */, 7 /* JOURNALIST */, 8 /* BODYGUARD */, 10 /* SPY */]) {
+            const row = document.createElement("label");
+            Object.assign(row.style, { display: "flex", alignItems: "center", width: "100%", padding: "5px", margin: "3px 0", boxSizing: "border-box", borderRadius: "5px", background: "linear-gradient(90deg, transparent, #81be81)" });
+            const img = document.createElement("img");
+            img.width = 30;
+            getRoleImg(r).then((src) => img.src = src);
+            const input = document.createElement("input");
+            input.type = "checkbox";
+            input.checked = true;
+            input.style.zoom = "2";
+            const count = document.createElement("b");
+            count.textContent = "\u2014";
+            count.style.marginLeft = "auto";
+            row.append(img, input, RuRoles[r - 1], count);
+            box.append(row);
+            this.roleInputs.set(r, input);
+            this.roleNumbers.set(r, count);
+            input.onchange = () => {
+              if (this.phase !== "roles" || !this.live() || this.left() === 0 || document.hidden || this.roleInputs.get(r) !== input || !App_default.server.send(input.checked ? "mmsr" : "mmusr", { r })) input.checked = !input.checked;
+            };
+          }
+        }
+        updateRoles(d) {
+          for (const [r, input] of this.roleInputs) {
+            if (Array.isArray(d.mmcusr) && d.mmcusr.every(Number.isInteger)) input.checked = d.mmcusr.includes(r);
+            const votes = this.count(d.mmrc?.[r], this.size);
+            if (votes !== void 0) {
+              const label = this.roleNumbers.get(r);
+              label.textContent = votes + " / " + this.size;
+              if (label.parentElement) label.parentElement.style.background = votes > 5 ? "linear-gradient(90deg, transparent, #81be81)" : "linear-gradient(90deg, transparent, #c05656)";
+            }
+          }
         }
       };
     }
@@ -31332,6 +36308,7 @@ ${format_default(timeout, "genitive")}`,
   `;
   }
   function renderTintedLottie(container, animationData2, color) {
+    releaseDecoration(container);
     container.innerHTML = "";
     if (!animationData2) {
       return null;
@@ -31342,14 +36319,16 @@ ${format_default(timeout, "genitive")}`,
       loop: true,
       autoplay: true,
       rendererSettings: {
-        preserveAspectRatio: "none"
+        preserveAspectRatio: USERNAME_ANIMATION_ASPECT
       },
-      animationData: JSON.parse(JSON.stringify(animationData2))
+      ...usernameLottieInput(animationData2)
     });
+    trackDecoration(container, animation);
     if (color) {
       animation.addEventListener("DOMLoaded", () => {
         const svg = container.querySelector("svg");
         if (!svg) return;
+        if (directLightningTint(svg, animationData2, color)) return;
         const rootGroup = svg.querySelector("g");
         if (!rootGroup) return;
         const ns = "http://www.w3.org/2000/svg";
@@ -31442,7 +36421,10 @@ ${format_default(timeout, "genitive")}`,
     body.style.overflowY = "auto";
     body.style.setProperty("-webkit-overflow-scrolling", "touch");
     panel.appendChild(body);
+    let closed = false;
     const close = () => {
+      if (closed) return;
+      closed = true;
       cleanup.forEach((fn) => {
         try {
           fn();
@@ -31460,7 +36442,7 @@ ${format_default(timeout, "genitive")}`,
     );
     root.appendChild(overlay);
   }
-  var import_lottie_web3, usernameAnimations3, Shop;
+  var import_lottie_web3, Shop;
   var init_Shop = __esm({
     "game/src/screen/Shop.ts"() {
       init_App();
@@ -31471,33 +36453,13 @@ ${format_default(timeout, "genitive")}`,
       import_lottie_web3 = __toESM(require_lottie());
       init_mobile();
       init_Decorations();
-      init_arrows_0();
-      init_arrows_1();
-      init_arrows_2();
-      init_arrows_3();
-      init_gradient_0();
-      init_gradient_1();
-      init_gradient_2();
-      init_rings_0();
-      init_stars_pop_style_0();
-      init_dots_0();
-      init_dots_1();
-      init_sky_birds_0();
-      usernameAnimations3 = {
-        "arrows_0.json": arrows_0_default,
-        "arrows_1.json": arrows_1_default,
-        "arrows_2.json": arrows_2_default,
-        "arrows_3.json": arrows_3_default,
-        "gradient_0.json": gradient_0_default,
-        "gradient_1.json": gradient_1_default,
-        "gradient_2.json": gradient_2_default,
-        "rings_0.json": rings_0_default,
-        "stars_pop_style_0.json": stars_pop_style_0_default,
-        "dots_0.json": dots_0_default,
-        "dots_1.json": dots_1_default,
-        "sky_birds_0.json": sky_birds_0_default
-      };
       Shop = class extends Screen {
+        shopCleanup = null;
+        destroy() {
+          this.shopCleanup?.();
+          this.shopCleanup = null;
+          super.destroy();
+        }
         constructor() {
           super("Shop");
           App_default.title = "\u041C\u0430\u0433\u0430\u0437\u0438\u043D";
@@ -31506,9 +36468,14 @@ ${format_default(timeout, "genitive")}`,
           this.element.style.overflow = "hidden";
           this.element.style.display = "flex";
           this.element.style.flexDirection = "column";
+          const style = document.createElement("style");
+          style.textContent = ".classic-shop-color:enabled:is(:hover,:active){background:var(--classic-shop-color)!important;transform:none}";
+          this.element.append(style);
           (async () => {
-            this.element.style.background = `url(${await getBackgroundImg("menu3")}) 0% 0% / cover`;
-          })();
+            const bg = await getBackgroundImg("menu3");
+            if (!this.lifecycleClosed) this.element.style.background = `url(${bg}) 0% 0% / cover`;
+          })().catch(() => {
+          });
           const header = document.createElement("div");
           header.className = "header";
           this.element.appendChild(header);
@@ -31518,7 +36485,10 @@ ${format_default(timeout, "genitive")}`,
           header.appendChild(back);
           const backImg = document.createElement("img");
           backImg.width = 24;
-          getTexture("ui/Jb.png").then((e) => backImg.src = e);
+          getTexture("ui/Jb.png").then((e) => {
+            if (!this.lifecycleClosed) backImg.src = e;
+          }).catch(() => {
+          });
           back.appendChild(backImg);
           const title = document.createElement("label");
           title.textContent = "\u041C\u0430\u0433\u0430\u0437\u0438\u043D";
@@ -31537,19 +36507,19 @@ ${format_default(timeout, "genitive")}`,
           (async () => {
             try {
               let updateShopBalances = function(accountCoins) {
-                if (!accountCoins) {
-                  return;
+                const sc = coinAmount(accountCoins?.[PacketDataKeys_default.SILVER_COINS]);
+                const gc = coinAmount(accountCoins?.[PacketDataKeys_default.GOLD_COINS]);
+                if (sc !== null) {
+                  silver = sc;
+                  silverText.textContent = silver.toLocaleString("ru-RU");
+                  App_default.user.sliverCoins = silver;
                 }
-                gold = Number(
-                  accountCoins[PacketDataKeys_default.GOLD_COINS]
-                ) || 0;
-                silver = Number(
-                  accountCoins[PacketDataKeys_default.SILVER_COINS]
-                ) || 0;
-                goldText.textContent = `${gold}`;
-                silverText.textContent = `${silver.toLocaleString("ru-RU")}`;
-                App_default.user.goldCoins = gold;
-                App_default.user.sliverCoins = silver;
+                if (gc !== null) {
+                  gold = gc;
+                  goldText.textContent = gold.toLocaleString("ru-RU");
+                  App_default.user.goldCoins = gold;
+                }
+                return sc !== null;
               }, updateVipPrice = function() {
                 const selected = vipGoldOffers.find(
                   (offer) => `${offer.moid}` === vipSelect.value
@@ -31575,22 +36545,24 @@ ${format_default(timeout, "genitive")}`,
                 goldBuy.textContent = "\u041A\u0443\u043F\u0438\u0442\u044C";
               };
               loading.textContent = "\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0430...";
-              App_default.server.send(PacketDataKeys_default.MARKET_GET, {
+              const marketPromise = this.readPacket(PacketDataKeys_default.MARKET_GET, 1e4, (packet) => !!packet?.[PacketDataKeys_default.MARKET]);
+              const sent = App_default.server.send(PacketDataKeys_default.MARKET_GET, {
                 [PacketDataKeys_default.USER_OBJECT_ID]: App_default.user.objectId,
                 [PacketDataKeys_default.TOKEN]: App_default.user.token
               });
-              const data2 = await App_default.server.awaitPacket(PacketDataKeys_default.MARKET_GET);
-              const market = data2[PacketDataKeys_default.MARKET];
-              console.log("MARKET:", market);
+              const data2 = await marketPromise;
+              if (this.lifecycleClosed || App_default.screen !== this) return;
+              const market = data2?.[PacketDataKeys_default.MARKET];
+              if (!sent || !market) throw new Error("\u041D\u0435\u0442 \u0434\u0430\u043D\u043D\u044B\u0445 \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0430");
               const coins = market[PacketDataKeys_default.USER_ACCOUNT_COINS];
               content2.innerHTML = "";
               content2.style.padding = "0";
               content2.style.color = "#111";
               let gold = Number(coins?.[PacketDataKeys_default.GOLD_COINS]) || 0;
               let silver = Number(coins?.[PacketDataKeys_default.SILVER_COINS]) || 0;
-              const vipItems = market?.mitms ?? [];
-              const silverItems = market?.[PacketDataKeys_default.MARKET_SILVER_COIN_ITEMS] ?? [];
-              const goldItems = market?.[PacketDataKeys_default.MARKET_BILLING_ITEM] ?? [];
+              const vipItems = Array.isArray(market?.mitms) ? market.mitms : [];
+              const silverItems = Array.isArray(market?.[PacketDataKeys_default.MARKET_SILVER_COIN_ITEMS]) ? market[PacketDataKeys_default.MARKET_SILVER_COIN_ITEMS] : [];
+              const goldItems = Array.isArray(market?.[PacketDataKeys_default.MARKET_BILLING_ITEM]) ? market[PacketDataKeys_default.MARKET_BILLING_ITEM] : [];
               const moneyHeader = document.createElement("div");
               moneyHeader.style.background = "#d93d47";
               moneyHeader.style.padding = "14px 18px 16px";
@@ -31674,89 +36646,168 @@ ${format_default(timeout, "genitive")}`,
               content2.appendChild(shopList);
               let decorationPurchasePending = null;
               let decorationPurchaseTimer = null;
-              this.on("message", (json) => {
-                if (!decorationPurchasePending) {
-                  return;
-                }
-                const pending = decorationPurchasePending;
-                decorationPurchasePending = null;
-                if (decorationPurchaseTimer) {
-                  clearTimeout(
-                    decorationPurchaseTimer
-                  );
-                  decorationPurchaseTimer = null;
-                }
-                pending.restore();
-                console.log(
-                  "BUY_DECORATION RESPONSE:",
-                  json
-                );
-                if (json?.ty === "umbds") {
-                  updateShopBalances(
-                    json?.[PacketDataKeys_default.USER_ACCOUNT_COINS]
-                  );
-                  openShopModal(
-                    this.element,
-                    "\u041F\u041E\u041A\u0423\u041F\u041A\u0410 \u0423\u0421\u041F\u0415\u0428\u041D\u0410",
-                    (body) => {
-                      const message = document.createElement("div");
-                      message.innerHTML = `
-          <b>${pending.title}</b> \u043A\u0443\u043F\u043B\u0435\u043D.<br><br>
-          \u0417\u043E\u043B\u043E\u0442\u043E: <b>${gold.toLocaleString("ru-RU")}</b><br>
-          \u0421\u0435\u0440\u0435\u0431\u0440\u043E: <b>${silver.toLocaleString("ru-RU")}</b>
-        `;
-                      message.style.fontSize = "17px";
-                      message.style.lineHeight = "1.4";
-                      message.style.color = "#111";
-                      body.appendChild(message);
-                    }
-                  );
-                  return;
-                }
-                if (json?.ty === "nece") {
-                  openShopModal(
-                    this.element,
-                    "\u041D\u0415\u0414\u041E\u0421\u0422\u0410\u0422\u041E\u0427\u041D\u041E \u041C\u041E\u041D\u0415\u0422",
-                    (body) => {
-                      const message = document.createElement("div");
-                      message.textContent = `\u0421\u0435\u0440\u0432\u0435\u0440 \u043E\u0442\u043A\u043B\u043E\u043D\u0438\u043B \u043F\u043E\u043A\u0443\u043F\u043A\u0443. \u041D\u0435 \u0445\u0432\u0430\u0442\u0430\u0435\u0442 ${json?.data ?? ""} \u043C\u043E\u043D\u0435\u0442.`;
-                      message.style.fontSize = "17px";
-                      message.style.lineHeight = "1.4";
-                      message.style.color = "#111";
-                      body.appendChild(message);
-                    }
-                  );
-                  return;
-                }
-                openShopModal(
-                  this.element,
-                  "\u041E\u0422\u0412\u0415\u0422 \u0421\u0415\u0420\u0412\u0415\u0420\u0410",
-                  (body) => {
-                    const result = document.createElement("pre");
-                    result.textContent = JSON.stringify(json, null, 2);
-                    result.style.margin = "0";
-                    result.style.whiteSpace = "pre-wrap";
-                    result.style.wordBreak = "break-word";
-                    result.style.fontSize = "12px";
-                    result.style.color = "#111";
-                    body.appendChild(result);
+              let confirming = false;
+              let purchaseBlocked = false;
+              let destroyed = false;
+              const purchaseButtons = /* @__PURE__ */ new Set();
+              const purchaseRestorers = /* @__PURE__ */ new Map();
+              const coinAmount = (raw) => {
+                if (typeof raw !== "number" && typeof raw !== "string" || String(raw).trim() === "") return null;
+                const n = Number(raw);
+                return Number.isSafeInteger(n) && n >= 0 ? n : null;
+              };
+              const silverOffer = (offer) => coinAmount(offer?.moct) === 0 && Number.isSafeInteger(Number(offer?.mop)) && Number(offer.mop) > 0 && Number.isSafeInteger(Number(offer?.mod)) && Number(offer.mod) > 0 && coinAmount(offer?.moid) !== null;
+              updateShopBalances(coins);
+              const accountCurrent = (p) => decorationPurchasePending === p && !destroyed && !this.lifecycleClosed && App_default.screen === this && String(App_default.user.objectId) === p.account;
+              const connectionCurrent = (p) => accountCurrent(p) && App_default.server.currentSocket(p.socket);
+              const notify = (heading, message) => {
+                if (destroyed || this.lifecycleClosed || App_default.screen !== this) return;
+                openShopModal(this.element, heading, (body) => {
+                  const info = document.createElement("div");
+                  info.textContent = message;
+                  info.style.fontSize = "17px";
+                  info.style.lineHeight = "1.4";
+                  info.style.color = "#111";
+                  body.appendChild(info);
+                });
+              };
+              const refreshPurchase = () => {
+                for (const button of purchaseButtons) {
+                  const p = decorationPurchasePending;
+                  if (purchaseBlocked || p || confirming) {
+                    button.disabled = true;
+                    if (button === p?.button || purchaseBlocked) button.textContent = purchaseBlocked ? "\u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0440\u044E\u043A\u0437\u0430\u043A" : p.checking ? "\u041F\u0440\u043E\u0432\u0435\u0440\u043A\u0430..." : "\u041F\u041E\u041A\u0423\u041F\u041A\u0410...";
+                  } else {
+                    purchaseRestorers.get(button)?.();
                   }
-                );
+                }
+              };
+              const finish = (p, heading, message, block = false) => {
+                if (decorationPurchasePending !== p) return;
+                const visible = accountCurrent(p);
+                decorationPurchasePending = null;
+                clearTimeout(decorationPurchaseTimer);
+                decorationPurchaseTimer = null;
+                purchaseBlocked = block;
+                refreshPurchase();
+                if (visible) notify(heading, message);
+              };
+              const inventoryRows = (packet) => {
+                const data3 = packet?.bp;
+                if (!data3 || typeof data3 !== "object" || Array.isArray(data3)) return null;
+                if (data3.bds == null) return coinAmount(data3.bps) === null ? null : [];
+                return Array.isArray(data3.bds) ? data3.bds : null;
+              };
+              const itemId = (item) => typeof item?.bio === "string" && item.bio.trim() !== "" || typeof item?.bio === "number" && Number.isSafeInteger(item.bio) ? String(item.bio) : null;
+              const snapshot = (packet) => {
+                const rows = inventoryRows(packet);
+                if (!rows) return null;
+                const ids = /* @__PURE__ */ new Set();
+                for (const item of rows) {
+                  const id = itemId(item);
+                  if (id === null || ids.has(id)) return null;
+                  ids.add(id);
+                }
+                return { rows, ids };
+              };
+              const colorKey = (value2) => typeof value2 === "string" ? value2.trim().toLowerCase() : "";
+              const fileKey = (value2) => typeof value2 === "string" ? value2.trim().replace(/\.json$/i, "") : "";
+              const matchesPurchase = (item, p) => {
+                if (coinAmount(item?.dt) !== p.type || !item?.dp || colorKey(item.dp["1"]) !== p.color || !p.color) return false;
+                if (p.type === 0 && (!p.file || fileKey(item.dp["2"]) !== p.file)) return false;
+                if (item.did != null && String(item.did) !== String(p.did)) return false;
+                return coinAmount(item.bid) === p.duration;
+              };
+              const readSnapshot = async (p, type, accepts, timeout = 7e3) => {
+                if (!connectionCurrent(p)) return null;
+                try {
+                  const response = this.readPacket(type, timeout, accepts);
+                  if (!App_default.server.send(type, { [PacketDataKeys_default.USER_OBJECT_ID]: App_default.user.objectId, [PacketDataKeys_default.TOKEN]: App_default.user.token })) return null;
+                  const result = await response;
+                  return connectionCurrent(p) ? result : null;
+                } catch {
+                  return null;
+                }
+              };
+              const balanceTextFor = (known) => known ? " \u0421\u0435\u0440\u0435\u0431\u0440\u043E: " + silver.toLocaleString("ru-RU") + "." : " \u0411\u0430\u043B\u0430\u043D\u0441 \u043D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043E\u0431\u043D\u043E\u0432\u0438\u0442\u044C.";
+              const unknown = (p) => finish(
+                p,
+                "\u041F\u041E\u041A\u0423\u041F\u041A\u0410 \u041D\u0415 \u041F\u041E\u0414\u0422\u0412\u0415\u0420\u0416\u0414\u0415\u041D\u0410",
+                "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0434\u043E\u0441\u0442\u043E\u0432\u0435\u0440\u043D\u043E \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0442\u044C \u043F\u043E\u043A\u0443\u043F\u043A\u0443. \u041F\u0440\u043E\u0432\u0435\u0440\u044C \u0440\u044E\u043A\u0437\u0430\u043A \u0438 \u0431\u0430\u043B\u0430\u043D\u0441 \u043F\u0435\u0440\u0435\u0434 \u0441\u043B\u0435\u0434\u0443\u044E\u0449\u0435\u0439 \u043F\u043E\u043A\u0443\u043F\u043A\u043E\u0439. \u0417\u0430\u043F\u0440\u043E\u0441 \u043D\u0435 \u043F\u043E\u0432\u0442\u043E\u0440\u044F\u043B\u0441\u044F.",
+                true
+              );
+              const checkOutcome = async (p) => {
+                if (decorationPurchasePending !== p || p.checking) return;
+                p.checking = true;
+                clearTimeout(decorationPurchaseTimer);
+                decorationPurchaseTimer = null;
+                refreshPurchase();
+                if (!connectionCurrent(p)) {
+                  unknown(p);
+                  return;
+                }
+                const [bp, mr] = await Promise.all([
+                  readSnapshot(p, PacketDataKeys_default.BACKPACK_GET, (packet) => snapshot(packet) !== null),
+                  readSnapshot(p, PacketDataKeys_default.MARKET_GET, (packet) => coinAmount(packet?.[PacketDataKeys_default.MARKET]?.[PacketDataKeys_default.USER_ACCOUNT_COINS]?.[PacketDataKeys_default.SILVER_COINS]) !== null)
+                ]);
+                if (decorationPurchasePending !== p) return;
+                if (!connectionCurrent(p)) {
+                  unknown(p);
+                  return;
+                }
+                const known = updateShopBalances(mr?.[PacketDataKeys_default.MARKET]?.[PacketDataKeys_default.USER_ACCOUNT_COINS]);
+                const after = snapshot(bp);
+                const matching = after && p.before ? after.rows.filter((item) => {
+                  const id = itemId(item);
+                  return id !== null && !p.before.ids.has(id) && matchesPurchase(item, p);
+                }) : [];
+                if (matching.length === 1) finish(p, "\u041F\u041E\u041A\u0423\u041F\u041A\u0410 \u0423\u0421\u041F\u0415\u0428\u041D\u0410", p.title + " \u043F\u0440\u0438\u043E\u0431\u0440\u0435\u0442\u0435\u043D\u043E." + balanceTextFor(known));
+                else unknown(p);
+              };
+              this.on("message", (json) => {
+                const p = decorationPurchasePending;
+                if (!p || !p.sent || !connectionCurrent(p) || json?.ty !== "umbds" && json?.ty !== "nece") return;
+                if (json.ty === "umbds") {
+                  if (json.dt != null && coinAmount(json.dt) !== p.type) return;
+                  const coins2 = json[PacketDataKeys_default.USER_ACCOUNT_COINS];
+                  const sc = coinAmount(coins2?.[PacketDataKeys_default.SILVER_COINS]);
+                  if (sc !== null && sc <= p.balanceBefore - p.price) {
+                    updateShopBalances(coins2);
+                    finish(p, "\u041F\u041E\u041A\u0423\u041F\u041A\u0410 \u0423\u0421\u041F\u0415\u0428\u041D\u0410", p.title + " \u043F\u0440\u0438\u043E\u0431\u0440\u0435\u0442\u0435\u043D\u043E." + balanceTextFor(true));
+                  } else void checkOutcome(p);
+                } else finish(p, "\u041D\u0415\u0414\u041E\u0421\u0422\u0410\u0422\u041E\u0427\u041D\u041E \u041C\u041E\u041D\u0415\u0422", "\u0421\u0435\u0440\u0432\u0435\u0440 \u043E\u0442\u043A\u043B\u043E\u043D\u0438\u043B \u043F\u043E\u043A\u0443\u043F\u043A\u0443. \u041D\u0435 \u0445\u0432\u0430\u0442\u0430\u0435\u0442 \u0441\u0435\u0440\u0435\u0431\u0440\u0430.");
               });
+              this.shopCleanup = () => {
+                destroyed = true;
+                clearTimeout(decorationPurchaseTimer);
+                decorationPurchasePending = null;
+                confirming = false;
+                this.element.querySelectorAll("*").forEach(releaseDecoration);
+              };
               const buyDecoration = (title2, decorationId, offer, selectedParameters, button, restoreButton) => {
-                if (!offer || decorationPurchasePending) {
-                  return;
-                }
-                const coinType = Number(offer.moct);
+                if (destroyed || this.lifecycleClosed || App_default.screen !== this || confirming || decorationPurchasePending || purchaseBlocked || !silverOffer(offer)) return;
+                const entry = decorationItems.find((e) => coinAmount(e?.mdcr?.did) === decorationId);
+                const type = coinAmount(entry?.mdcr?.dt);
+                if (type === null || ![0, 1, 2, 8].includes(type)) return;
+                const values = entry?.mdcr?.dp;
+                const color = colorKey(values?.["1"]?.[String(selectedParameters["1"])]);
+                const file = fileKey(values?.["2"]?.[String(selectedParameters["2"])]);
+                if (!color || type === 0 && !file || !Object.values(selectedParameters).every(Number.isSafeInteger)) return;
                 const price = Number(offer.mop);
-                const currentBalance = coinType === 1 ? gold : silver;
-                const coinName = coinType === 1 ? "\u0437\u043E\u043B\u043E\u0442\u044B\u0445 \u043C\u043E\u043D\u0435\u0442" : "\u0441\u0435\u0440\u0435\u0431\u0440\u044F\u043D\u044B\u0445 \u043C\u043E\u043D\u0435\u0442";
-                const days = Math.round(
-                  Number(offer.mod) / 86400
-                );
-                if (price <= 0) {
-                  return;
-                }
+                const currentBalance = silver;
+                const coinName = "\u0441\u0435\u0440\u0435\u0431\u0440\u044F\u043D\u044B\u0445 \u043C\u043E\u043D\u0435\u0442";
+                const days = Math.round(Number(offer.mod) / 86400);
+                const product = {
+                  title: title2,
+                  type,
+                  did: decorationId,
+                  offerId: Number(offer.moid),
+                  duration: Number(offer.mod),
+                  price,
+                  color,
+                  file,
+                  parameters: { ...selectedParameters }
+                };
                 if (currentBalance < price) {
                   openShopModal(
                     this.element,
@@ -31772,10 +36823,16 @@ ${format_default(timeout, "genitive")}`,
                   );
                   return;
                 }
+                confirming = true;
+                refreshPurchase();
                 openShopModal(
                   this.element,
                   "\u041F\u041E\u0414\u0422\u0412\u0415\u0420\u0416\u0414\u0415\u041D\u0418\u0415 \u041F\u041E\u041A\u0423\u041F\u041A\u0418",
-                  (body, close) => {
+                  (body, close, addCleanup) => {
+                    addCleanup(() => {
+                      confirming = false;
+                      refreshPurchase();
+                    });
                     const warning = document.createElement("div");
                     warning.innerHTML = `
         \u0411\u0443\u0434\u0435\u0442 \u043A\u0443\u043F\u043B\u0435\u043D\u043E: <b>${title2}</b><br>
@@ -31812,52 +36869,50 @@ ${format_default(timeout, "genitive")}`,
                     buy.style.fontSize = "17px";
                     buy.style.fontWeight = "bold";
                     buttons.appendChild(buy);
-                    buy.onclick = () => {
+                    buy.onclick = async () => {
+                      if (destroyed || this.lifecycleClosed || App_default.screen !== this || decorationPurchasePending || purchaseBlocked || !confirming || silver < price) return;
+                      buy.disabled = true;
+                      const p = {
+                        ...product,
+                        button,
+                        account: String(App_default.user.objectId),
+                        socket: App_default.server.webSocket,
+                        before: null,
+                        sent: false,
+                        checking: false,
+                        balanceBefore: silver
+                      };
+                      decorationPurchasePending = p;
+                      close();
+                      refreshPurchase();
+                      if (!connectionCurrent(p) || !App_default.server.canSend()) {
+                        finish(p, "\u041E\u0428\u0418\u0411\u041A\u0410", "\u041D\u0435\u0442 \u0441\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u044F. \u041F\u043E\u043A\u0443\u043F\u043A\u0430 \u043D\u0435 \u043E\u0442\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0430.");
+                        return;
+                      }
+                      p.before = snapshot(await readSnapshot(p, PacketDataKeys_default.BACKPACK_GET, (packet) => snapshot(packet) !== null, 3500));
+                      if (decorationPurchasePending !== p) return;
+                      if (!connectionCurrent(p) || !App_default.server.canSend()) {
+                        finish(p, "\u041E\u0428\u0418\u0411\u041A\u0410", "\u0421\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u0435 \u0438\u0437\u043C\u0435\u043D\u0438\u043B\u043E\u0441\u044C. \u041F\u043E\u043A\u0443\u043F\u043A\u0430 \u043D\u0435 \u043E\u0442\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0430.");
+                        return;
+                      }
                       const request = {
                         [PacketDataKeys_default.USER_OBJECT_ID]: App_default.user.objectId,
                         [PacketDataKeys_default.TOKEN]: App_default.user.token,
                         [PacketDataKeys_default.BUY_DECORATION_REQUEST]: {
-                          [PacketDataKeys_default.DECORATION_ID]: Number(decorationId),
-                          [PacketDataKeys_default.MARKET_OFFER_ID]: Number(offer.moid),
-                          [PacketDataKeys_default.SELECTED_PARAMETERS_IDS]: selectedParameters
+                          [PacketDataKeys_default.DECORATION_ID]: product.did,
+                          [PacketDataKeys_default.MARKET_OFFER_ID]: product.offerId,
+                          [PacketDataKeys_default.SELECTED_PARAMETERS_IDS]: product.parameters
                         }
                       };
-                      console.log(
-                        "BUY_DECORATION REQUEST:",
-                        request
-                      );
-                      close();
-                      decorationPurchasePending = {
-                        button,
-                        restore: restoreButton,
-                        title: title2
-                      };
-                      button.textContent = "\u041F\u041E\u041A\u0423\u041F\u041A\u0410...";
-                      App_default.server.send(
-                        PacketDataKeys_default.BUY_DECORATION,
-                        request
-                      );
+                      p.sent = true;
                       decorationPurchaseTimer = setTimeout(() => {
-                        if (!decorationPurchasePending) {
-                          return;
-                        }
-                        const pending = decorationPurchasePending;
-                        decorationPurchasePending = null;
-                        decorationPurchaseTimer = null;
-                        pending.restore();
-                        openShopModal(
-                          this.element,
-                          "\u041D\u0415\u0422 \u041E\u0422\u0412\u0415\u0422\u0410",
-                          (body2) => {
-                            const text2 = document.createElement("div");
-                            text2.textContent = "\u0421\u0435\u0440\u0432\u0435\u0440 \u043D\u0435 \u043F\u0440\u0438\u0441\u043B\u0430\u043B \u043E\u0442\u0432\u0435\u0442 \u0437\u0430 5 \u0441\u0435\u043A\u0443\u043D\u0434. \u041F\u043E\u043A\u0443\u043F\u043A\u0443 \u0430\u0432\u0442\u043E\u043C\u0430\u0442\u0438\u0447\u0435\u0441\u043A\u0438 \u043F\u043E\u0432\u0442\u043E\u0440\u044F\u0442\u044C \u043D\u0435 \u0431\u0443\u0434\u0435\u043C.";
-                            text2.style.fontSize = "17px";
-                            text2.style.lineHeight = "1.35";
-                            text2.style.color = "#111";
-                            body2.appendChild(text2);
-                          }
-                        );
+                        if (decorationPurchasePending === p) void checkOutcome(p);
                       }, 5e3);
+                      try {
+                        if (!App_default.server.send(PacketDataKeys_default.BUY_DECORATION, request)) void checkOutcome(p);
+                      } catch {
+                        void checkOutcome(p);
+                      }
                     };
                   }
                 );
@@ -31911,6 +36966,8 @@ ${format_default(timeout, "genitive")}`,
               vipInfo.style.fontWeight = "bold";
               vipBottom.appendChild(vipInfo);
               const vipBuy = document.createElement("button");
+              vipBuy.disabled = true;
+              vipBuy.title = "\u041F\u043E\u043A\u0430 \u043D\u0435 \u0440\u0435\u0430\u043B\u0438\u0437\u043E\u0432\u0430\u043D\u043E";
               vipBuy.style.height = "48px";
               vipBuy.style.background = "#d93d47";
               vipBuy.style.color = "white";
@@ -31974,6 +37031,8 @@ ${format_default(timeout, "genitive")}`,
               });
               const silverBuy = document.createElement("button");
               silverBuy.style.width = "100%";
+              silverBuy.disabled = true;
+              silverBuy.title = "\u041F\u043E\u043A\u0430 \u043D\u0435 \u0440\u0435\u0430\u043B\u0438\u0437\u043E\u0432\u0430\u043D\u043E";
               silverBuy.style.height = "48px";
               silverBuy.style.marginTop = "10px";
               silverBuy.style.background = "#d93d47";
@@ -32033,6 +37092,8 @@ ${format_default(timeout, "genitive")}`,
               });
               const goldBuy = document.createElement("button");
               goldBuy.style.width = "100%";
+              goldBuy.disabled = true;
+              goldBuy.title = "\u041F\u043E\u043A\u0430 \u043D\u0435 \u0440\u0435\u0430\u043B\u0438\u0437\u043E\u0432\u0430\u043D\u043E";
               goldBuy.style.height = "48px";
               goldBuy.style.marginTop = "10px";
               goldBuy.style.background = "#d93d47";
@@ -32044,7 +37105,7 @@ ${format_default(timeout, "genitive")}`,
               goldCard.appendChild(goldBuy);
               goldSelect.onchange = updateGoldItem;
               updateGoldItem();
-              const decorationItems = market?.mdcrs ?? [];
+              const decorationItems = Array.isArray(market?.mdcrs) ? market.mdcrs : [];
               const usernameAnimationMarketItem = decorationItems.find(
                 (entry) => Number(entry?.mdcr?.dt) === 0
               );
@@ -32101,13 +37162,14 @@ ${format_default(timeout, "genitive")}`,
                       borderRadius: "9px"
                     }
                   );
+                  applyNeutralAnimationContrast(previewWrap, { "0": { "1": String(animationColors[selectedColorId] ?? ""), "2": filename } });
                 }, renderPickerPreview = function() {
                   if (currentButtonAnimation) {
                     currentButtonAnimation.destroy();
                     currentButtonAnimation = null;
                   }
                   const filename = getSelectedFilename();
-                  const animationData2 = usernameAnimations3[filename];
+                  const animationData2 = getUsernameAnimationAsset(filename);
                   if (!animationData2) {
                     animationPickerPreview.innerHTML = "";
                     return;
@@ -32120,9 +37182,17 @@ ${format_default(timeout, "genitive")}`,
                 }, updateColorPicker = function() {
                   colorSwatch.style.background = getSelectedColor();
                 }, updateTariff = function() {
+                  purchaseButtons.add(animationBuy);
+                  purchaseRestorers.set(animationBuy, updateTariff);
+                  if (decorationPurchasePending || confirming || purchaseBlocked) {
+                    animationBuy.disabled = true;
+                    return;
+                  }
+                  animationBuy.disabled = !selectedColorId || !selectedFileId;
                   const offer = getSelectedOffer();
                   if (!offer) {
                     tariffText.textContent = "\u23F1 \u2014";
+                    animationBuy.disabled = true;
                     animationBuy.textContent = "\u2014";
                     return;
                   }
@@ -32146,9 +37216,9 @@ ${format_default(timeout, "genitive")}`,
                 const parameters = decoration.dp ?? {};
                 const animationColors = parameters["1"] ?? {};
                 const animationFiles = parameters["2"] ?? {};
-                const animationOffers = usernameAnimationMarketItem.mos ?? [];
-                const fileEntries = Object.entries(animationFiles);
-                const colorEntries = Object.entries(animationColors);
+                const animationOffers = (Array.isArray(usernameAnimationMarketItem.mos) ? usernameAnimationMarketItem.mos : []).filter(silverOffer);
+                const fileEntries = Object.entries(animationFiles).filter(([id, f]) => coinAmount(id) !== null && typeof f === "string" && !!getUsernameAnimationAsset(f));
+                const colorEntries = Object.entries(animationColors).filter(([id, c]) => coinAmount(id) !== null && typeof c === "string" && CSS.supports("color", androidColorToCss2(c)));
                 let selectedFileId = fileEntries[0]?.[0] ?? "";
                 let selectedColorId = colorEntries[0]?.[0] ?? "";
                 let selectedOfferId = animationOffers[0] ? `${animationOffers[0].moid}` : "";
@@ -32199,6 +37269,7 @@ ${format_default(timeout, "genitive")}`,
                 previewName.style.whiteSpace = "nowrap";
                 previewName.style.overflow = "hidden";
                 previewName.style.textOverflow = "ellipsis";
+                if (App_default.settings?.data?.hideUsername) previewName.style.filter = "blur(5px)";
                 previewWrap.appendChild(previewName);
                 const animationRight = document.createElement("div");
                 animationRight.style.display = "flex";
@@ -32283,7 +37354,7 @@ ${format_default(timeout, "genitive")}`,
                           cell.style.boxSizing = "border-box";
                           cell.style.border = parameterId === selectedFileId ? "2px solid #d93d47" : "2px solid transparent";
                           body.appendChild(cell);
-                          const animationData2 = usernameAnimations3[String(filename)];
+                          const animationData2 = getUsernameAnimationAsset(String(filename));
                           const modalAnimation = renderTintedLottie(
                             cell,
                             animationData2,
@@ -32326,6 +37397,8 @@ ${format_default(timeout, "genitive")}`,
                           cell.style.height = "50px";
                           cell.style.padding = "0";
                           cell.style.background = color;
+                          cell.style.setProperty("--classic-shop-color", color);
+                          cell.classList.add("classic-shop-color");
                           cell.style.borderRadius = "8px";
                           cell.style.boxSizing = "border-box";
                           cell.style.border = parameterId === selectedColorId ? "2px solid #d93d47" : "2px solid transparent";
@@ -32445,9 +37518,17 @@ ${format_default(timeout, "genitive")}`,
                   backgroundColorSwatch.style.background = color;
                   backgroundPreview.style.background = color;
                 }, updateBackgroundTariff = function() {
+                  purchaseButtons.add(backgroundBuy);
+                  purchaseRestorers.set(backgroundBuy, updateBackgroundTariff);
+                  if (decorationPurchasePending || confirming || purchaseBlocked) {
+                    backgroundBuy.disabled = true;
+                    return;
+                  }
+                  backgroundBuy.disabled = !selectedColorId;
                   const offer = getSelectedBackgroundOffer();
                   if (!offer) {
                     backgroundTariffText.textContent = "\u23F1 \u2014";
+                    backgroundBuy.disabled = true;
                     backgroundBuy.textContent = "\u2014";
                     return;
                   }
@@ -32468,8 +37549,8 @@ ${format_default(timeout, "genitive")}`,
                 const decoration = usernameBackgroundMarketItem.mdcr ?? {};
                 const parameters = decoration.dp ?? {};
                 const backgroundColors = parameters["1"] ?? {};
-                const backgroundOffers = usernameBackgroundMarketItem.mos ?? [];
-                const colorEntries = Object.entries(backgroundColors);
+                const backgroundOffers = (Array.isArray(usernameBackgroundMarketItem.mos) ? usernameBackgroundMarketItem.mos : []).filter(silverOffer);
+                const colorEntries = Object.entries(backgroundColors).filter(([id, c]) => coinAmount(id) !== null && typeof c === "string" && CSS.supports("color", androidColorToCss2(c)));
                 let selectedColorId = colorEntries[0]?.[0] ?? "";
                 let selectedOfferId = backgroundOffers[0] ? `${backgroundOffers[0].moid}` : "";
                 const backgroundCard = document.createElement("div");
@@ -32520,6 +37601,7 @@ ${format_default(timeout, "genitive")}`,
                 backgroundPreview.style.maxWidth = "100%";
                 backgroundPreview.style.overflow = "hidden";
                 backgroundPreview.style.textOverflow = "ellipsis";
+                if (App_default.settings?.data?.hideUsername) backgroundPreview.style.filter = "blur(5px)";
                 backgroundLeft.appendChild(backgroundPreview);
                 const backgroundRight = document.createElement("div");
                 backgroundRight.style.display = "flex";
@@ -32601,6 +37683,8 @@ ${format_default(timeout, "genitive")}`,
                           cell.style.height = "50px";
                           cell.style.padding = "0";
                           cell.style.background = color;
+                          cell.style.setProperty("--classic-shop-color", color);
+                          cell.classList.add("classic-shop-color");
                           cell.style.borderRadius = "8px";
                           cell.style.boxSizing = "border-box";
                           cell.style.border = parameterId === selectedColorId ? "2px solid #d93d47" : "2px solid transparent";
@@ -32704,9 +37788,17 @@ ${format_default(timeout, "genitive")}`,
                   shadowColorSwatch.style.background = color;
                   shadowPreview.style.textShadow = `0 2px 5px ${color}, 0 0 3px ${color}`;
                 }, updateShadowTariff = function() {
+                  purchaseButtons.add(shadowBuy);
+                  purchaseRestorers.set(shadowBuy, updateShadowTariff);
+                  if (decorationPurchasePending || confirming || purchaseBlocked) {
+                    shadowBuy.disabled = true;
+                    return;
+                  }
+                  shadowBuy.disabled = !shadowSelectedColorId;
                   const offer = getShadowSelectedOffer();
                   if (!offer) {
                     shadowTariffText.textContent = "\u23F1 \u2014";
+                    shadowBuy.disabled = true;
                     shadowBuy.textContent = "\u2014";
                     return;
                   }
@@ -32727,8 +37819,8 @@ ${format_default(timeout, "genitive")}`,
                 const shadowDecoration = usernameShadowMarketItem.mdcr ?? {};
                 const shadowParameters = shadowDecoration.dp ?? {};
                 const shadowColors = shadowParameters["1"] ?? {};
-                const shadowOffers = usernameShadowMarketItem.mos ?? [];
-                const shadowColorEntries = Object.entries(shadowColors);
+                const shadowOffers = (Array.isArray(usernameShadowMarketItem.mos) ? usernameShadowMarketItem.mos : []).filter(silverOffer);
+                const shadowColorEntries = Object.entries(shadowColors).filter(([id, c]) => coinAmount(id) !== null && typeof c === "string" && CSS.supports("color", androidColorToCss2(c)));
                 let shadowSelectedColorId = shadowColorEntries[0]?.[0] ?? "";
                 let shadowSelectedOfferId = shadowOffers[0] ? `${shadowOffers[0].moid}` : "";
                 const shadowCard = document.createElement("div");
@@ -32778,6 +37870,7 @@ ${format_default(timeout, "genitive")}`,
                 shadowPreview.style.maxWidth = "100%";
                 shadowPreview.style.overflow = "hidden";
                 shadowPreview.style.textOverflow = "ellipsis";
+                if (App_default.settings?.data?.hideUsername) shadowPreview.style.filter = "blur(5px)";
                 shadowLeft.appendChild(shadowPreview);
                 const shadowRight = document.createElement("div");
                 shadowRight.style.display = "flex";
@@ -32867,6 +37960,8 @@ ${format_default(timeout, "genitive")}`,
                           cell.style.height = "50px";
                           cell.style.padding = "0";
                           cell.style.background = color;
+                          cell.style.setProperty("--classic-shop-color", color);
+                          cell.classList.add("classic-shop-color");
                           cell.style.borderRadius = "8px";
                           cell.style.boxSizing = "border-box";
                           cell.style.border = parameterId === shadowSelectedColorId ? "2px solid #d93d47" : "2px solid transparent";
@@ -32972,9 +38067,17 @@ ${format_default(timeout, "genitive")}`,
                   photoBorderColorSwatch.style.background = color;
                   photoBorderPreviewWrap.style.border = `5px solid ${color}`;
                 }, updatePhotoBorderTariff = function() {
+                  purchaseButtons.add(photoBorderBuy);
+                  purchaseRestorers.set(photoBorderBuy, updatePhotoBorderTariff);
+                  if (decorationPurchasePending || confirming || purchaseBlocked) {
+                    photoBorderBuy.disabled = true;
+                    return;
+                  }
+                  photoBorderBuy.disabled = !photoBorderSelectedColorId;
                   const offer = getPhotoBorderSelectedOffer();
                   if (!offer) {
                     photoBorderTariffText.textContent = "\u23F1 \u2014";
+                    photoBorderBuy.disabled = true;
                     photoBorderBuy.textContent = "\u2014";
                     return;
                   }
@@ -32995,8 +38098,8 @@ ${format_default(timeout, "genitive")}`,
                 const photoBorderDecoration = photoBorderMarketItem.mdcr ?? {};
                 const photoBorderParameters = photoBorderDecoration.dp ?? {};
                 const photoBorderColors = photoBorderParameters["1"] ?? {};
-                const photoBorderOffers = photoBorderMarketItem.mos ?? [];
-                const photoBorderColorEntries = Object.entries(photoBorderColors);
+                const photoBorderOffers = (Array.isArray(photoBorderMarketItem.mos) ? photoBorderMarketItem.mos : []).filter(silverOffer);
+                const photoBorderColorEntries = Object.entries(photoBorderColors).filter(([id, c]) => coinAmount(id) !== null && typeof c === "string" && CSS.supports("color", androidColorToCss2(c)));
                 let photoBorderSelectedColorId = photoBorderColorEntries[0]?.[0] ?? "";
                 let photoBorderSelectedOfferId = photoBorderOffers[0] ? `${photoBorderOffers[0].moid}` : "";
                 const photoBorderCard = document.createElement("div");
@@ -33052,7 +38155,7 @@ ${format_default(timeout, "genitive")}`,
                   [PacketDataKeys_default.PLAYER_OBJECT_ID]: App_default.user.playerObjectId,
                   [PacketDataKeys_default.PHOTO]: App_default.user.photo
                 }).then((src) => {
-                  photoBorderPreview.src = src;
+                  if (!this.lifecycleClosed && photoBorderPreview.isConnected) photoBorderPreview.src = src;
                 }).catch((error2) => {
                   console.warn(
                     "Shop avatar preview error:",
@@ -33147,6 +38250,8 @@ ${format_default(timeout, "genitive")}`,
                           cell.style.height = "50px";
                           cell.style.padding = "0";
                           cell.style.background = color;
+                          cell.style.setProperty("--classic-shop-color", color);
+                          cell.classList.add("classic-shop-color");
                           cell.style.borderRadius = "8px";
                           cell.style.boxSizing = "border-box";
                           cell.style.border = parameterId === photoBorderSelectedColorId ? "2px solid #d93d47" : "2px solid transparent";
@@ -33236,7 +38341,8 @@ ${format_default(timeout, "genitive")}`,
                 refreshPhotoBorderCard();
               }
             } catch (error2) {
-              loading.textContent = `\u041E\u0448\u0438\u0431\u043A\u0430 \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0430: ${error2}`;
+              if (this.lifecycleClosed || App_default.screen !== this) return;
+              loading.textContent = "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044C \u043C\u0430\u0433\u0430\u0437\u0438\u043D. \u0412\u0435\u0440\u043D\u0438\u0442\u0435\u0441\u044C \u043D\u0430\u0437\u0430\u0434 \u0438 \u043F\u043E\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0441\u043D\u043E\u0432\u0430.";
               console.error(error2);
             }
           })();
@@ -33282,6 +38388,7 @@ ${format_default(timeout, "genitive")}`,
     return `\u0414\u0435\u043A\u043E\u0440\u0430\u0446\u0438\u044F ${type}`;
   }
   function renderTintedLottie2(container, animationData2, color) {
+    releaseDecoration(container);
     container.innerHTML = "";
     if (!animationData2) return null;
     const animation = import_lottie_web4.default.loadAnimation({
@@ -33290,14 +38397,16 @@ ${format_default(timeout, "genitive")}`,
       loop: true,
       autoplay: true,
       rendererSettings: {
-        preserveAspectRatio: "none"
+        preserveAspectRatio: USERNAME_ANIMATION_ASPECT
       },
-      animationData: JSON.parse(JSON.stringify(animationData2))
+      ...usernameLottieInput(animationData2)
     });
+    trackDecoration(container, animation);
     if (color) {
       animation.addEventListener("DOMLoaded", () => {
         const svg = container.querySelector("svg");
         if (!svg) return;
+        if (directLightningTint(svg, animationData2, color)) return;
         const rootGroup = svg.querySelector("g");
         if (!rootGroup) return;
         const ns = "http://www.w3.org/2000/svg";
@@ -33423,16 +38532,16 @@ ${format_default(timeout, "genitive")}`,
     return emoji === "1" ? "\u{1F451}" : emoji;
   }
   function vipAvailableIconOptions(item) {
-    const isNumericKey = (key2) => /^\d+$/.test(key2);
+    const isNumericKey = (key3) => /^\d+$/.test(key3);
     const toOptions = (value2) => {
       if (!value2 || typeof value2 !== "object" || Array.isArray(value2)) {
         return [];
       }
       const entries2 = Object.entries(value2).filter(
-        ([key2, emoji]) => isNumericKey(key2) && typeof emoji === "string"
+        ([key3, emoji]) => isNumericKey(key3) && typeof emoji === "string"
       ).map(
-        ([key2, emoji]) => ({
-          value: Number(key2),
+        ([key3, emoji]) => ({
+          value: Number(key3),
           emoji: normalizeVipEmoji(emoji)
         })
       ).filter(
@@ -33440,7 +38549,7 @@ ${format_default(timeout, "genitive")}`,
       ).sort(
         (a, b) => a.value - b.value
       );
-      return entries2.length >= 5 ? entries2 : [];
+      return value2 === item?.itmaps?.["1"] || entries2.length >= 5 ? entries2 : [];
     };
     const findMap = (value2, depth = 0) => {
       if (!value2 || typeof value2 !== "object" || Array.isArray(value2) || depth > 3) {
@@ -33575,9 +38684,10 @@ ${format_default(timeout, "genitive")}`,
     build(panel, close);
     root.appendChild(overlay);
   }
-  var import_lottie_web4, usernameAnimations4, legacyVipEmojis, vipEmojiOptions, Backpack;
+  var import_lottie_web4, legacyVipEmojis, vipEmojiOptions, Backpack;
   var init_Backpack = __esm({
     "game/src/screen/Backpack.ts"() {
+      init_Decorations();
       init_PacketDataKeys();
       init_App();
       init_Resources();
@@ -33585,38 +38695,13 @@ ${format_default(timeout, "genitive")}`,
       init_Shop();
       init_Screen();
       import_lottie_web4 = __toESM(require_lottie());
-      init_arrows_0();
-      init_arrows_1();
-      init_arrows_2();
-      init_arrows_3();
-      init_gradient_0();
-      init_gradient_1();
-      init_gradient_2();
-      init_rings_0();
-      init_stars_pop_style_0();
-      init_dots_0();
-      init_dots_1();
-      init_sky_birds_0();
-      usernameAnimations4 = {
-        "arrows_0.json": arrows_0_default,
-        "arrows_1.json": arrows_1_default,
-        "arrows_2.json": arrows_2_default,
-        "arrows_3.json": arrows_3_default,
-        "gradient_0.json": gradient_0_default,
-        "gradient_1.json": gradient_1_default,
-        "gradient_2.json": gradient_2_default,
-        "rings_0.json": rings_0_default,
-        "stars_pop_style_0.json": stars_pop_style_0_default,
-        "dots_0.json": dots_0_default,
-        "dots_1.json": dots_1_default,
-        "sky_birds_0.json": sky_birds_0_default
-      };
+      init_Decorations();
       legacyVipEmojis = ["1", "\u231A", "\u231B", "\u23F0", "\u23F3", "\u2600", "\u2601", "\u2614", "\u260E", "\u2615", "\u261D", "\u263A", "\u2648", "\u2649", "\u264A", "\u264B", "\u264C", "\u264D", "\u264E", "\u264F", "\u2650", "\u2651", "\u2652", "\u2653", "\u2660", "\u2663", "\u2665", "\u2666", "\u2693", "\u26A1", "\u26BD", "\u26BE", "\u26D4", "\u26C5", "\u26EA", "\u26F2", "\u26F3", "\u26F5", "\u26FD", "\u26FA", "\u270A", "\u270B", "\u270C", "\u2744", "\u2764", "\u2B50", "\u{1F300}", "\u{1F301}", "\u{1F302}", "\u{1F303}", "\u{1F304}", "\u{1F305}", "\u{1F306}", "\u{1F307}", "\u{1F308}", "\u{1F309}", "\u{1F30A}", "\u{1F30B}", "\u{1F30C}", "\u{1F30D}", "\u{1F30E}", "\u{1F30F}", "\u{1F310}", "\u{1F311}", "\u{1F312}", "\u{1F313}", "\u{1F314}", "\u{1F315}", "\u{1F316}", "\u{1F317}", "\u{1F318}", "\u{1F319}", "\u{1F31A}", "\u{1F31B}", "\u{1F31C}", "\u{1F31D}", "\u{1F31E}", "\u{1F31F}", "\u{1F320}", "\u{1F321}", "\u{1F324}", "\u{1F325}", "\u{1F326}", "\u{1F327}", "\u{1F328}", "\u{1F329}", "\u{1F32A}", "\u{1F32B}", "\u{1F32C}", "\u{1F32D}", "\u{1F32E}", "\u{1F32F}", "\u{1F335}", "\u{1F336}", "\u{1F337}", "\u{1F338}", "\u{1F339}", "\u{1F33A}", "\u{1F33B}", "\u{1F33C}", "\u{1F33D}", "\u{1F33E}", "\u{1F33F}", "\u{1F340}", "\u{1F341}", "\u{1F342}", "\u{1F343}", "\u{1F344}", "\u{1F345}", "\u{1F346}", "\u{1F347}", "\u{1F348}", "\u{1F349}", "\u{1F34A}", "\u{1F34B}", "\u{1F34C}", "\u{1F34D}", "\u{1F34E}", "\u{1F34F}", "\u{1F350}", "\u{1F351}", "\u{1F352}", "\u{1F353}", "\u{1F354}", "\u{1F355}", "\u{1F356}", "\u{1F357}", "\u{1F358}", "\u{1F359}", "\u{1F35A}", "\u{1F35B}", "\u{1F35C}", "\u{1F35D}", "\u{1F35E}", "\u{1F35F}", "\u{1F360}", "\u{1F361}", "\u{1F362}", "\u{1F363}", "\u{1F364}", "\u{1F365}", "\u{1F366}", "\u{1F367}", "\u{1F368}", "\u{1F369}", "\u{1F36A}", "\u{1F36B}", "\u{1F36C}", "\u{1F36D}", "\u{1F36E}", "\u{1F36F}", "\u{1F370}", "\u{1F371}", "\u{1F372}", "\u{1F373}", "\u{1F374}", "\u{1F375}", "\u{1F376}", "\u{1F377}", "\u{1F378}", "\u{1F379}", "\u{1F37A}", "\u{1F37B}", "\u{1F37C}", "\u{1F37D}", "\u{1F37E}", "\u{1F37F}", "\u{1F380}", "\u{1F381}", "\u{1F382}", "\u{1F383}", "\u{1F384}", "\u{1F385}", "\u{1F386}", "\u{1F387}", "\u{1F388}", "\u{1F389}", "\u{1F38A}", "\u{1F38B}", "\u{1F38C}", "\u{1F38D}", "\u{1F38E}", "\u{1F38F}", "\u{1F390}", "\u{1F391}", "\u{1F392}", "\u{1F393}", "\u{1F396}", "\u{1F397}", "\u{1F399}", "\u{1F39A}", "\u{1F39B}", "\u{1F39E}", "\u{1F39F}", "\u{1F3A0}", "\u{1F3A1}", "\u{1F3A2}", "\u{1F3A3}", "\u{1F3A4}", "\u{1F3A5}", "\u{1F3A6}", "\u{1F3A7}", "\u{1F3A8}", "\u{1F3A9}", "\u{1F3AA}", "\u{1F3AB}", "\u{1F3AC}", "\u{1F3AD}", "\u{1F3AE}", "\u{1F3AF}", "\u{1F3B0}", "\u{1F3B1}", "\u{1F3B2}", "\u{1F3B3}", "\u{1F3B4}", "\u{1F3B5}", "\u{1F3B6}", "\u{1F3B7}", "\u{1F3B8}", "\u{1F3B9}", "\u{1F3BA}", "\u{1F3BB}", "\u{1F3BC}", "\u{1F3BD}", "\u{1F3BE}", "\u{1F3BF}", "\u{1F3C0}", "\u{1F3C1}", "\u{1F3C2}", "\u{1F3C3}", "\u{1F3C4}", "\u{1F3C5}", "\u{1F3C6}", "\u{1F3C7}", "\u{1F3C8}", "\u{1F3C9}", "\u{1F3CA}", "\u{1F3CB}", "\u{1F3CC}", "\u{1F3CD}", "\u{1F3CE}", "\u{1F3CF}", "\u{1F3D0}", "\u{1F3D1}", "\u{1F3D2}", "\u{1F3D3}", "\u{1F3D4}", "\u{1F3D5}", "\u{1F3D6}", "\u{1F3D7}", "\u{1F3D8}", "\u{1F3D9}", "\u{1F3DA}", "\u{1F3DB}", "\u{1F3DC}", "\u{1F3DD}", "\u{1F3DE}", "\u{1F3DF}", "\u{1F3E0}", "\u{1F3E1}", "\u{1F3E2}", "\u{1F3E3}", "\u{1F3E4}", "\u{1F3E5}", "\u{1F3E6}", "\u{1F3E7}", "\u{1F3E8}", "\u{1F3E9}", "\u{1F3EA}", "\u{1F3EB}", "\u{1F3EC}", "\u{1F3ED}", "\u{1F3EE}", "\u{1F3EF}", "\u{1F3F0}", "\u{1F3F3}", "\u{1F3F4}", "\u{1F3F5}", "\u{1F3F7}", "\u{1F3F8}", "\u{1F3F9}", "\u{1F3FA}", "\u{1F400}", "\u{1F401}", "\u{1F402}", "\u{1F403}", "\u{1F404}", "\u{1F405}", "\u{1F406}", "\u{1F407}", "\u{1F408}", "\u{1F409}", "\u{1F40A}", "\u{1F40B}", "\u{1F40C}", "\u{1F40D}", "\u{1F40E}", "\u{1F40F}", "\u{1F410}", "\u{1F411}", "\u{1F412}", "\u{1F413}", "\u{1F414}", "\u{1F415}", "\u{1F416}", "\u{1F417}", "\u{1F418}", "\u{1F419}", "\u{1F41A}", "\u{1F41B}", "\u{1F41C}", "\u{1F41D}", "\u{1F41E}", "\u{1F41F}", "\u{1F420}", "\u{1F421}", "\u{1F422}", "\u{1F423}", "\u{1F424}", "\u{1F425}", "\u{1F426}", "\u{1F427}", "\u{1F428}", "\u{1F429}", "\u{1F42A}", "\u{1F42B}", "\u{1F42C}", "\u{1F42D}", "\u{1F42E}", "\u{1F42F}", "\u{1F430}", "\u{1F431}", "\u{1F432}", "\u{1F433}", "\u{1F434}", "\u{1F435}", "\u{1F436}", "\u{1F437}", "\u{1F438}", "\u{1F439}", "\u{1F43A}", "\u{1F43B}", "\u{1F43C}", "\u{1F43D}", "\u{1F43E}", "\u{1F43F}", "\u{1F440}", "\u{1F441}", "\u{1F442}", "\u{1F443}", "\u{1F444}", "\u{1F445}", "\u{1F446}", "\u{1F447}", "\u{1F448}", "\u{1F449}", "\u{1F44A}", "\u{1F44B}", "\u{1F44C}", "\u{1F44D}", "\u{1F44E}", "\u{1F44F}", "\u{1F450}", "\u{1F451}", "\u{1F452}", "\u{1F453}", "\u{1F454}", "\u{1F455}", "\u{1F456}", "\u{1F457}", "\u{1F458}", "\u{1F459}", "\u{1F45A}", "\u{1F45B}", "\u{1F45C}", "\u{1F45D}", "\u{1F45E}", "\u{1F45F}", "\u{1F460}", "\u{1F461}", "\u{1F462}", "\u{1F463}", "\u{1F464}", "\u{1F465}", "\u{1F466}", "\u{1F467}", "\u{1F468}", "\u{1F469}", "\u{1F46A}", "\u{1F46B}", "\u{1F46C}", "\u{1F46D}", "\u{1F46E}", "\u{1F46F}", "\u{1F470}", "\u{1F471}", "\u{1F472}", "\u{1F473}", "\u{1F474}", "\u{1F475}", "\u{1F476}", "\u{1F477}", "\u{1F478}", "\u{1F479}", "\u{1F47A}", "\u{1F47B}", "\u{1F47C}", "\u{1F47D}", "\u{1F47E}", "\u{1F47F}", "\u{1F480}", "\u{1F481}", "\u{1F482}", "\u{1F483}", "\u{1F484}", "\u{1F485}", "\u{1F486}", "\u{1F487}", "\u{1F488}", "\u{1F489}", "\u{1F48A}", "\u{1F48B}", "\u{1F48C}", "\u{1F48D}", "\u{1F48E}", "\u{1F48F}", "\u{1F490}", "\u{1F491}", "\u{1F492}", "\u{1F493}", "\u{1F494}", "\u{1F495}", "\u{1F496}", "\u{1F497}", "\u{1F498}", "\u{1F499}", "\u{1F49A}", "\u{1F49B}", "\u{1F49C}", "\u{1F49D}", "\u{1F49E}", "\u{1F49F}", "\u{1F4A0}", "\u{1F4A1}", "\u{1F4A2}", "\u{1F4A3}", "\u{1F4A4}", "\u{1F4A5}", "\u{1F4A6}", "\u{1F4A7}", "\u{1F4A8}", "\u{1F4A9}", "\u{1F4AA}", "\u{1F4AB}", "\u{1F4AC}", "\u{1F4AD}", "\u{1F4AE}", "\u{1F4AF}", "\u{1F4B0}", "\u{1F4B1}", "\u{1F4B2}", "\u{1F4B3}", "\u{1F4B4}", "\u{1F4B5}", "\u{1F4B6}", "\u{1F4B7}", "\u{1F4B8}", "\u{1F4B9}", "\u{1F4BA}", "\u{1F4BB}", "\u{1F4BC}", "\u{1F4BD}", "\u{1F4BE}", "\u{1F4BF}", "\u{1F4C0}", "\u{1F4C1}", "\u{1F4C2}", "\u{1F4C3}", "\u{1F4C4}", "\u{1F4C5}", "\u{1F4C6}", "\u{1F4C7}", "\u{1F4C8}", "\u{1F4C9}", "\u{1F4CA}", "\u{1F4CB}", "\u{1F4CC}", "\u{1F4CD}", "\u{1F4CE}", "\u{1F4CF}", "\u{1F4D0}", "\u{1F4D1}", "\u{1F4D2}", "\u{1F4D3}", "\u{1F4D4}", "\u{1F4D5}", "\u{1F4D6}", "\u{1F4D7}", "\u{1F4D8}", "\u{1F4D9}", "\u{1F4DA}", "\u{1F4DB}", "\u{1F4DC}", "\u{1F4DD}", "\u{1F4DE}", "\u{1F4DF}", "\u{1F4E0}", "\u{1F4E1}", "\u{1F4E2}", "\u{1F4E3}", "\u{1F4E4}", "\u{1F4E5}", "\u{1F4E6}", "\u{1F4E7}", "\u{1F4E8}", "\u{1F4E9}", "\u{1F4EA}", "\u{1F4EB}", "\u{1F4EC}", "\u{1F4ED}", "\u{1F4EE}", "\u{1F4EF}", "\u{1F4F0}", "\u{1F4F1}", "\u{1F4F2}", "\u{1F4F3}", "\u{1F4F4}", "\u{1F4F5}", "\u{1F4F6}", "\u{1F4F7}", "\u{1F4F8}", "\u{1F4F9}", "\u{1F4FA}", "\u{1F4FB}", "\u{1F4FC}", "\u{1F4FD}", "\u{1F4FF}", "\u{1F50A}", "\u{1F50B}", "\u{1F51E}", "\u{1F525}", "\u{1F526}", "\u{1F527}", "\u{1F528}", "\u{1F529}", "\u{1F52A}", "\u{1F52B}", "\u{1F52C}", "\u{1F52D}", "\u{1F52E}", "\u{1F52F}", "\u{1F54A}", "\u{1F54B}", "\u{1F54C}", "\u{1F54D}", "\u{1F54E}", "\u{1F56F}", "\u{1F570}", "\u{1F574}", "\u{1F575}", "\u{1F576}", "\u{1F577}", "\u{1F578}", "\u{1F579}", "\u{1F57A}", "\u{1F590}", "\u{1F596}", "\u{1F5A4}", "\u{1F5E1}", "\u{1F5DC}", "\u{1F5DD}", "\u{1F5DE}", "\u{1F5FB}", "\u{1F5FC}", "\u{1F5FD}", "\u{1F5FF}", "\u{1F600}", "\u{1F601}", "\u{1F602}", "\u{1F603}", "\u{1F604}", "\u{1F605}", "\u{1F606}", "\u{1F607}", "\u{1F608}", "\u{1F609}", "\u{1F60A}", "\u{1F60B}", "\u{1F60C}", "\u{1F60D}", "\u{1F60E}", "\u{1F60F}", "\u{1F610}", "\u{1F611}", "\u{1F612}", "\u{1F613}", "\u{1F614}", "\u{1F615}", "\u{1F616}", "\u{1F617}", "\u{1F618}", "\u{1F619}", "\u{1F61A}", "\u{1F61B}", "\u{1F61C}", "\u{1F61D}", "\u{1F61E}", "\u{1F61F}", "\u{1F620}", "\u{1F621}", "\u{1F622}", "\u{1F623}", "\u{1F624}", "\u{1F625}", "\u{1F626}", "\u{1F627}", "\u{1F628}", "\u{1F629}", "\u{1F62A}", "\u{1F62B}", "\u{1F62C}", "\u{1F62D}", "\u{1F62E}", "\u{1F62F}", "\u{1F630}", "\u{1F631}", "\u{1F632}", "\u{1F633}", "\u{1F634}", "\u{1F635}", "\u{1F636}", "\u{1F637}", "\u{1F638}", "\u{1F639}", "\u{1F63A}", "\u{1F63B}", "\u{1F63C}", "\u{1F63D}", "\u{1F63E}", "\u{1F63F}", "\u{1F640}", "\u{1F641}", "\u{1F642}", "\u{1F643}", "\u{1F644}", "\u{1F645}", "\u{1F646}", "\u{1F647}", "\u{1F648}", "\u{1F649}", "\u{1F64A}", "\u{1F64B}", "\u{1F64C}", "\u{1F64D}", "\u{1F64E}", "\u{1F64F}", "\u{1F680}", "\u{1F681}", "\u{1F682}", "\u{1F683}", "\u{1F684}", "\u{1F685}", "\u{1F686}", "\u{1F687}", "\u{1F688}", "\u{1F689}", "\u{1F68A}", "\u{1F68B}", "\u{1F68C}", "\u{1F68D}", "\u{1F68E}", "\u{1F68F}", "\u{1F690}", "\u{1F691}", "\u{1F692}", "\u{1F693}", "\u{1F694}", "\u{1F695}", "\u{1F696}", "\u{1F697}", "\u{1F698}", "\u{1F699}", "\u{1F69A}", "\u{1F69B}", "\u{1F69C}", "\u{1F69D}", "\u{1F69E}", "\u{1F69F}", "\u{1F6A0}", "\u{1F6A1}", "\u{1F6A2}", "\u{1F6A3}", "\u{1F6A4}", "\u{1F6A5}", "\u{1F6A6}", "\u{1F6A7}", "\u{1F6A8}", "\u{1F6A9}", "\u{1F6AA}", "\u{1F6AB}", "\u{1F6AC}", "\u{1F6AD}", "\u{1F6AE}", "\u{1F6AF}", "\u{1F6B0}", "\u{1F6B1}", "\u{1F6B2}", "\u{1F6B3}", "\u{1F6B4}", "\u{1F6B5}", "\u{1F6B6}", "\u{1F6B7}", "\u{1F6B8}", "\u{1F6B9}", "\u{1F6BA}", "\u{1F6BB}", "\u{1F6BC}", "\u{1F6BD}", "\u{1F6BE}", "\u{1F6BF}", "\u{1F6C0}", "\u{1F6C1}", "\u{1F6C2}", "\u{1F6C3}", "\u{1F6C4}", "\u{1F6C5}", "\u{1F6CB}", "\u{1F6CC}", "\u{1F6CD}", "\u{1F6CE}", "\u{1F6CF}", "\u{1F6D0}", "\u{1F6D1}", "\u{1F6D2}", "\u{1F6D5}", "\u{1F6D6}", "\u{1F6D7}", "\u{1F6E0}", "\u{1F6E1}", "\u{1F6E2}", "\u{1F6E3}", "\u{1F6E4}", "\u{1F6E5}", "\u{1F6E9}", "\u{1F6EB}", "\u{1F6EC}", "\u{1F6F0}", "\u{1F6F3}", "\u{1F6F4}", "\u{1F6F5}", "\u{1F6F6}", "\u{1F6F7}", "\u{1F6F8}", "\u{1F6F9}", "\u{1F6FA}", "\u{1F6FB}", "\u{1F6FC}", "\u{1F7E0}", "\u{1F7E1}", "\u{1F7E2}", "\u{1F7E3}", "\u{1F7E4}", "\u{1F7E5}", "\u{1F7E6}", "\u{1F7E7}", "\u{1F7E8}", "\u{1F7E9}", "\u{1F7EA}", "\u{1F7EB}", "\u{1F90C}", "\u{1F90D}", "\u{1F90E}", "\u{1F90F}", "\u{1F910}", "\u{1F911}", "\u{1F912}", "\u{1F913}", "\u{1F914}", "\u{1F915}", "\u{1F916}", "\u{1F917}", "\u{1F918}", "\u{1F919}", "\u{1F91A}", "\u{1F91B}", "\u{1F91C}", "\u{1F91D}", "\u{1F91E}", "\u{1F91F}", "\u{1F920}", "\u{1F921}", "\u{1F922}", "\u{1F923}", "\u{1F924}", "\u{1F925}", "\u{1F926}", "\u{1F927}", "\u{1F928}", "\u{1F929}", "\u{1F92A}", "\u{1F92B}", "\u{1F92C}", "\u{1F92D}", "\u{1F92E}", "\u{1F92F}", "\u{1F930}", "\u{1F931}", "\u{1F932}", "\u{1F933}", "\u{1F934}", "\u{1F935}", "\u{1F936}", "\u{1F937}", "\u{1F938}", "\u{1F939}", "\u{1F93A}", "\u{1F93C}", "\u{1F93D}", "\u{1F93E}", "\u{1F93F}", "\u{1F940}", "\u{1F941}", "\u{1F942}", "\u{1F943}", "\u{1F944}", "\u{1F945}", "\u{1F947}", "\u{1F948}", "\u{1F949}", "\u{1F94A}", "\u{1F94B}", "\u{1F94C}", "\u{1F94D}", "\u{1F94E}", "\u{1F94F}", "\u{1F950}", "\u{1F951}", "\u{1F952}", "\u{1F953}", "\u{1F954}", "\u{1F955}", "\u{1F956}", "\u{1F957}", "\u{1F958}", "\u{1F959}", "\u{1F95A}", "\u{1F95B}", "\u{1F95C}", "\u{1F95D}", "\u{1F95E}", "\u{1F95F}", "\u{1F960}", "\u{1F961}", "\u{1F962}", "\u{1F963}", "\u{1F964}", "\u{1F965}", "\u{1F966}", "\u{1F967}", "\u{1F968}", "\u{1F969}", "\u{1F96A}", "\u{1F96B}", "\u{1F96C}", "\u{1F96D}", "\u{1F96E}", "\u{1F96F}", "\u{1F970}", "\u{1F971}", "\u{1F972}", "\u{1F973}", "\u{1F974}", "\u{1F975}", "\u{1F976}", "\u{1F977}", "\u{1F978}", "\u{1F97A}", "\u{1F97B}", "\u{1F97C}", "\u{1F97D}", "\u{1F97E}", "\u{1F97F}", "\u{1F980}", "\u{1F981}", "\u{1F982}", "\u{1F983}", "\u{1F984}", "\u{1F985}", "\u{1F986}", "\u{1F987}", "\u{1F988}", "\u{1F989}", "\u{1F98A}", "\u{1F98B}", "\u{1F98C}", "\u{1F98D}", "\u{1F98E}", "\u{1F98F}", "\u{1F990}", "\u{1F991}", "\u{1F992}", "\u{1F993}", "\u{1F994}", "\u{1F995}", "\u{1F996}", "\u{1F997}", "\u{1F998}", "\u{1F999}", "\u{1F99A}", "\u{1F99B}", "\u{1F99C}", "\u{1F99D}", "\u{1F99E}", "\u{1F99F}", "\u{1F9A0}", "\u{1F9A1}", "\u{1F9A2}", "\u{1F9A3}", "\u{1F9A4}", "\u{1F9A5}", "\u{1F9A6}", "\u{1F9A7}", "\u{1F9A8}", "\u{1F9A9}", "\u{1F9AA}", "\u{1F9AB}", "\u{1F9AC}", "\u{1F9AD}", "\u{1F9AE}", "\u{1F9AF}", "\u{1F9B4}", "\u{1F9B5}", "\u{1F9B6}", "\u{1F9B7}", "\u{1F9B8}", "\u{1F9B9}", "\u{1F9BA}", "\u{1F9BB}", "\u{1F9BC}", "\u{1F9BD}", "\u{1F9BE}", "\u{1F9BF}", "\u{1F9C0}", "\u{1F9C1}", "\u{1F9C2}", "\u{1F9C3}", "\u{1F9C4}", "\u{1F9C5}", "\u{1F9C6}", "\u{1F9C7}", "\u{1F9C8}", "\u{1F9C9}", "\u{1F9CA}", "\u{1F9CB}", "\u{1F9CD}", "\u{1F9CE}", "\u{1F9CF}", "\u{1F9D0}", "\u{1F9D1}", "\u{1F9D2}", "\u{1F9D3}", "\u{1F9D4}", "\u{1F9D5}", "\u{1F9D6}", "\u{1F9D7}", "\u{1F9D8}", "\u{1F9D9}", "\u{1F9DA}", "\u{1F9DB}", "\u{1F9DC}", "\u{1F9DD}", "\u{1F9DE}", "\u{1F9DF}", "\u{1F9E0}", "\u{1F9E1}", "\u{1F9E2}", "\u{1F9E3}", "\u{1F9E4}", "\u{1F9E5}", "\u{1F9E6}", "\u{1F9E7}", "\u{1F9E8}", "\u{1F9E9}", "\u{1F9EA}", "\u{1F9EB}", "\u{1F9EC}", "\u{1F9ED}", "\u{1F9EE}", "\u{1F9EF}", "\u{1F9F0}", "\u{1F9F1}", "\u{1F9F2}", "\u{1F9F3}", "\u{1F9F4}", "\u{1F9F5}", "\u{1F9F6}", "\u{1F9F7}", "\u{1F9F8}", "\u{1F9F9}", "\u{1F9FA}", "\u{1F9FB}", "\u{1F9FC}", "\u{1F9FD}", "\u{1F9FE}", "\u{1F9FF}", "\u{1FA70}", "\u{1FA71}", "\u{1FA72}", "\u{1FA73}", "\u{1FA74}", "\u{1FA78}", "\u{1FA79}", "\u{1FA7A}", "\u{1FA80}", "\u{1FA81}", "\u{1FA82}", "\u{1FA83}", "\u{1FA84}", "\u{1FA85}", "\u{1FA86}", "\u{1FA90}", "\u{1FA91}", "\u{1FA92}", "\u{1FA93}", "\u{1FA94}", "\u{1FA95}", "\u{1FA96}", "\u{1FA97}", "\u{1FA98}", "\u{1FA99}", "\u{1FA9A}", "\u{1FA9B}", "\u{1FA9C}", "\u{1FA9D}", "\u{1FA9E}", "\u{1FA9F}", "\u{1FAA0}", "\u{1FAA1}", "\u{1FAA2}", "\u{1FAA3}", "\u{1FAA4}", "\u{1FAA5}", "\u{1FAA6}", "\u{1FAA7}", "\u{1FAA8}", "\u{1FAB0}", "\u{1FAB1}", "\u{1FAB2}", "\u{1FAB3}", "\u{1FAB4}", "\u{1FAB5}", "\u{1FAB6}", "\u{1FAC0}", "\u{1FAC1}", "\u{1FAC2}", "\u{1FAD0}", "\u{1FAD1}", "\u{1FAD2}", "\u{1FAD3}", "\u{1FAD4}", "\u{1FAD5}", "\u{1FAD6}"];
       vipEmojiOptions = [
         "\u{1F451}",
         ...legacyVipEmojis.slice(1)
       ];
-      Backpack = class _Backpack extends Screen {
+      Backpack = class extends Screen {
         constructor() {
           super("Backpack");
           App_default.title = "\u0420\u044E\u043A\u0437\u0430\u043A";
@@ -33626,8 +38711,10 @@ ${format_default(timeout, "genitive")}`,
           this.element.style.display = "flex";
           this.element.style.flexDirection = "column";
           (async () => {
-            this.element.style.background = `url(${await getBackgroundImg("menu3")}) 0% 0% / cover`;
-          })();
+            const bg = await getBackgroundImg("menu3");
+            if (!this.lifecycleClosed) this.element.style.background = `url(${bg}) 0% 0% / cover`;
+          })().catch(() => {
+          });
           const header = document.createElement("div");
           header.className = "header";
           this.element.appendChild(header);
@@ -33645,9 +38732,62 @@ ${format_default(timeout, "genitive")}`,
           this.on("back", () => {
             App_default.screen = new Dashboard();
           });
-          this.load();
+          this.element.addEventListener("click", (event) => {
+            if (this.pending && !back.contains(event.target)) {
+              event.preventDefault();
+              event.stopImmediatePropagation();
+            }
+          }, true);
+          void this.load();
+        }
+        pending = false;
+        reconnect() {
+          void this.load();
+        }
+        clearInventory() {
+          this.pending = false;
+          this.removeInterval("expires");
+          this.element.replaceChildren(this.element.querySelector(".header"));
+        }
+        unavailable(message) {
+          this.network.abort();
+          this.clearInventory();
+          this.networkError(message, () => void this.load());
+        }
+        async change(card, type, request, reply) {
+          const socket = this.loadSocket;
+          if (this.pending || !this.element.contains(card) || this.lifecycleClosed || App_default.screen !== this) return;
+          const id = (request.bia ?? request.birm ?? request.bied).bio;
+          if (!socket || !this.currentLoad(socket) || !this.validId(id)) {
+            this.unavailable("\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043E\u0442\u043F\u0440\u0430\u0432\u0438\u0442\u044C \u0437\u0430\u043F\u0440\u043E\u0441. \u041E\u0431\u043D\u043E\u0432\u0438\u0442\u0435 \u0440\u044E\u043A\u0437\u0430\u043A.");
+            return;
+          }
+          this.pending = true;
+          const response = this.readPacket(reply, 12e3, (packet) => {
+            const key3 = type === "bda" ? "bdrmd" : type === "bia" ? "birmd" : reply;
+            const echoed = type === "baied" ? packet[reply]?.aio : packet[key3];
+            return this.validId(echoed) && String(echoed) === String(id);
+          });
+          if (!App_default.server.send(type, request)) {
+            this.unavailable("\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043E\u0442\u043F\u0440\u0430\u0432\u0438\u0442\u044C \u0437\u0430\u043F\u0440\u043E\u0441. \u041E\u0431\u043D\u043E\u0432\u0438\u0442\u0435 \u0440\u044E\u043A\u0437\u0430\u043A.");
+            return;
+          }
+          const ack = await response;
+          if (this.lifecycleClosed || App_default.screen !== this || this.loadSocket !== socket) return;
+          if (!ack || !this.currentLoad(socket)) {
+            this.unavailable("\u041D\u0435\u0442 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u044F. \u041E\u0431\u043D\u043E\u0432\u0438\u0442\u0435 \u0440\u044E\u043A\u0437\u0430\u043A \u043F\u0435\u0440\u0435\u0434 \u0441\u043B\u0435\u0434\u0443\u044E\u0449\u0438\u043C \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0435\u043C.");
+            return;
+          }
+          this.loadSocket = void 0;
+          void this.load();
+        }
+        validId(id) {
+          return typeof id === "string" && id.trim() !== "" || typeof id === "number" && Number.isFinite(id);
         }
         async load() {
+          if (!this.beginLoad()) return;
+          const socket = App_default.server.webSocket;
+          this.clearInventory();
           const content2 = document.createElement("div");
           content2.style.flex = "1";
           content2.style.overflowY = "auto";
@@ -33662,23 +38802,41 @@ ${format_default(timeout, "genitive")}`,
           loading.style.textAlign = "center";
           content2.appendChild(loading);
           try {
-            App_default.server.send("bpg", {
+            const response = this.readPacket("bpg", 12e3, ({ bp }) => {
+              const lists = ["bds", "bads", "bits", "baits"];
+              return bp && typeof bp === "object" && !Array.isArray(bp) && (bp.bps == null || Number.isSafeInteger(Number(bp.bps)) && Number(bp.bps) >= 0) && (bp.bps != null || lists.some((k) => Array.isArray(bp[k]))) && lists.every((k) => bp[k] == null || Array.isArray(bp[k]));
+            });
+            if (!App_default.server.send("bpg", {
               [PacketDataKeys_default.USER_OBJECT_ID]: App_default.user.objectId,
               [PacketDataKeys_default.TOKEN]: App_default.user.token
-            });
-            const packet = await App_default.server.awaitPacket("bpg");
-            const data2 = packet.bp ?? {};
+            })) throw new Error("\u041D\u0435\u0442 \u0441\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u044F");
+            const packet = await response;
+            if (this.lifecycleClosed || App_default.screen !== this || this.loadSocket !== socket) return;
+            if (!packet || !this.currentLoad(socket)) throw new Error("\u041D\u0435\u0442 \u0434\u0430\u043D\u043D\u044B\u0445 \u0440\u044E\u043A\u0437\u0430\u043A\u0430");
+            const data2 = packet.bp;
+            const received = Date.now();
+            const timers = /* @__PURE__ */ new Map();
+            const addExpiry = (status, seconds) => {
+              timers.set(status, received + (Number.isFinite(seconds) ? seconds : 0) * 1e3);
+            };
+            const refreshExpiry = () => {
+              const now = Date.now();
+              for (const [status, end] of timers) {
+                const left = Math.ceil((end - now) / 1e3);
+                const label = left > 0 ? formatBackpackDuration(left) : "\u2298 \u041D\u0435\u0430\u043A\u0442\u0438\u0432\u043D\u043E";
+                if (status.textContent !== label) status.textContent = label;
+                if (left <= 0) {
+                  status.style.color = "#a50000";
+                  timers.delete(status);
+                }
+              }
+              if (!timers.size) this.removeInterval("expires");
+            };
             const storedDecorations = Array.isArray(data2.bds) ? data2.bds : [];
             const activeDecorations = Array.isArray(data2.bads) ? data2.bads : [];
             const storedItems = Array.isArray(data2.bits) ? data2.bits : [];
             const activeItems = Array.isArray(data2.baits) ? data2.baits : [];
-            console.log(
-              "BACKPACK GENERIC ITEMS:",
-              {
-                bits: storedItems,
-                baits: activeItems
-              }
-            );
+            const decorationRow = (item) => item && (typeof item.dt === "number" || typeof item.dt === "string") && String(item.dt).trim() !== "" && Number.isInteger(Number(item.dt));
             const backpackSize = Number(data2.bps) || 0;
             const vipBackpackSize = Number(data2.bpsv) || 0;
             content2.innerHTML = "";
@@ -33706,7 +38864,7 @@ ${format_default(timeout, "genitive")}`,
                 wrap2.style.justifyContent = "center";
                 wrap2.style.width = "116px";
                 wrap2.style.maxWidth = "100%";
-                wrap2.style.height = "30px";
+                wrap2.style.minHeight = "30px";
                 wrap2.style.overflow = "hidden";
                 wrap2.style.borderRadius = "9px";
                 wrap2.style.background = "rgba(235,225,220,0.72)";
@@ -33721,14 +38879,19 @@ ${format_default(timeout, "genitive")}`,
                 name2.style.zIndex = "2";
                 name2.style.fontSize = "16px";
                 name2.style.fontWeight = "bold";
+                Object.assign(name2.style, { minWidth: "0", maxWidth: "100%", boxSizing: "border-box", overflowWrap: "anywhere", textAlign: "center" });
                 name2.style.color = "#111";
                 wrap2.appendChild(name2);
                 const filename = String(parameters?.["2"] ?? "");
-                renderTintedLottie2(
+                const player = renderTintedLottie2(
                   layer,
-                  usernameAnimations4[filename],
+                  getUsernameAnimationAsset(filename),
                   color
                 );
+                const speed = Number(parameters?.["3"] ?? 100) / 100;
+                const alpha = Number(parameters?.["0"] ?? 100) / 100;
+                if (Number.isFinite(speed)) player?.setSpeed(speed);
+                if (Number.isFinite(alpha)) layer.style.opacity = String(alpha);
                 return;
               }
               if (type === 1) {
@@ -33739,6 +38902,7 @@ ${format_default(timeout, "genitive")}`,
                 name2.style.background = color;
                 name2.style.fontSize = "16px";
                 name2.style.fontWeight = "bold";
+                Object.assign(name2.style, { minWidth: "0", maxWidth: "100%", boxSizing: "border-box", overflowWrap: "anywhere", textAlign: "center" });
                 name2.style.color = "#111";
                 parent2.appendChild(name2);
                 return;
@@ -33748,6 +38912,7 @@ ${format_default(timeout, "genitive")}`,
                 name2.textContent = App_default.user.username || "\u041D\u0438\u043A";
                 name2.style.fontSize = "18px";
                 name2.style.fontWeight = "bold";
+                Object.assign(name2.style, { minWidth: "0", maxWidth: "100%", boxSizing: "border-box", overflowWrap: "anywhere", textAlign: "center" });
                 name2.style.color = "#111";
                 name2.style.textShadow = `0 2px 5px ${color}, 0 0 3px ${color}`;
                 parent2.appendChild(name2);
@@ -33808,9 +38973,8 @@ ${format_default(timeout, "genitive")}`,
               card.appendChild(title);
               const trash = createTrashButton();
               trash.onclick = () => {
-                const objectId = String(
-                  isActive ? item.aio ?? "" : item.bio ?? ""
-                );
+                const rawId = isActive ? item.aio : item.bio;
+                const objectId = this.validId(rawId) ? String(rawId) : "";
                 if (!objectId) {
                   openBackpackModal(
                     this.element,
@@ -33860,6 +39024,7 @@ ${format_default(timeout, "genitive")}`,
                     no.style.border = "1px solid #777";
                     no.style.borderRadius = "9px";
                     no.style.background = "#bbb";
+                    no.style.color = "#30292b";
                     no.style.fontSize = "18px";
                     no.style.fontWeight = "bold";
                     no.onclick = close;
@@ -33879,61 +39044,7 @@ ${format_default(timeout, "genitive")}`,
                       remove.textContent = "\u0423\u0434\u0430\u043B\u044F\u0435\u043C...";
                       const requestType = isActive ? "badrm" : "bdrm";
                       const responseType = isActive ? "badrmd" : "bdrmd";
-                      const request = {
-                        birm: {
-                          bio: objectId
-                        }
-                      };
-                      console.log(
-                        "BACKPACK DECORATION REMOVE REQUEST:",
-                        {
-                          ty: requestType,
-                          ...request
-                        }
-                      );
-                      try {
-                        App_default.server.send(
-                          requestType,
-                          request
-                        );
-                        const response = await App_default.server.awaitPacket(
-                          responseType
-                        );
-                        console.log(
-                          "BACKPACK DECORATION REMOVE RESPONSE:",
-                          response
-                        );
-                        close();
-                        App_default.screen = new _Backpack();
-                      } catch (error2) {
-                        remove.disabled = false;
-                        remove.textContent = "\u0423\u0434\u0430\u043B\u0438\u0442\u044C";
-                        close();
-                        openBackpackModal(
-                          this.element,
-                          "\u041E\u0428\u0418\u0411\u041A\u0410",
-                          (body2, close2) => {
-                            const info = document.createElement("div");
-                            info.textContent = `\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0443\u0434\u0430\u043B\u0438\u0442\u044C \u043F\u0440\u0435\u0434\u043C\u0435\u0442: ${error2}`;
-                            info.style.fontSize = "17px";
-                            info.style.textAlign = "center";
-                            info.style.lineHeight = "1.35";
-                            body2.appendChild(info);
-                            const ok = document.createElement("button");
-                            ok.textContent = "\u041F\u043E\u043D\u044F\u0442\u043D\u043E";
-                            ok.style.width = "100%";
-                            ok.style.height = "46px";
-                            ok.style.marginTop = "16px";
-                            ok.style.border = "1px solid #555";
-                            ok.style.borderRadius = "9px";
-                            ok.style.background = "#d93d47";
-                            ok.style.color = "white";
-                            ok.style.fontSize = "17px";
-                            ok.onclick = close2;
-                            body2.appendChild(ok);
-                          }
-                        );
-                      }
+                      await this.change(card, requestType, { birm: { bio: objectId } }, responseType);
                     };
                   }
                 );
@@ -33955,23 +39066,15 @@ ${format_default(timeout, "genitive")}`,
               );
               if (isActive) {
                 const status = document.createElement("div");
-                if (Number(item.iea) > 0) {
-                  status.textContent = formatBackpackDuration(
-                    Number(item.iea)
-                  );
-                  status.style.color = "#333";
-                } else {
-                  status.textContent = "\u2298 \u041D\u0435\u0430\u043A\u0442\u0438\u0432\u043D\u043E";
-                  status.style.color = "#a50000";
-                }
+                status.style.color = "#333";
+                addExpiry(status, Number(item.iea));
                 status.style.fontSize = "16px";
                 status.style.marginTop = "5px";
                 card.appendChild(status);
                 return card;
               }
               const bottom = document.createElement("div");
-              bottom.style.display = "grid";
-              bottom.style.gridTemplateColumns = "1fr auto";
+              Object.assign(bottom.style, { display: "flex", flexWrap: "wrap", justifyContent: "space-between" });
               bottom.style.alignItems = "end";
               bottom.style.gap = "6px";
               bottom.style.marginTop = "3px";
@@ -33984,6 +39087,7 @@ ${format_default(timeout, "genitive")}`,
               time3.style.whiteSpace = "nowrap";
               bottom.appendChild(time3);
               const apply2 = document.createElement("button");
+              apply2.disabled = !this.validId(item.bio);
               apply2.textContent = "\u041F\u0440\u0438\u043C\u0435\u043D\u0438\u0442\u044C";
               apply2.style.height = "36px";
               apply2.style.padding = "0 10px";
@@ -34017,6 +39121,7 @@ ${format_default(timeout, "genitive")}`,
                     no.style.border = "1px solid #777";
                     no.style.borderRadius = "9px";
                     no.style.background = "#bbb";
+                    no.style.color = "#30292b";
                     no.style.fontSize = "18px";
                     no.style.fontWeight = "bold";
                     no.onclick = close;
@@ -34034,59 +39139,7 @@ ${format_default(timeout, "genitive")}`,
                       close();
                       apply2.disabled = true;
                       apply2.textContent = "\u041F\u0440\u0438\u043C\u0435\u043D\u044F\u0435\u043C...";
-                      try {
-                        const request = {
-                          bia: {
-                            bio: item.bio
-                          }
-                        };
-                        console.log(
-                          "BACKPACK DECORATION ACTIVATE REQUEST:",
-                          {
-                            ty: "bda",
-                            ...request
-                          }
-                        );
-                        App_default.server.send(
-                          "bda",
-                          request
-                        );
-                        const response = await App_default.server.awaitPacket(
-                          "bdad"
-                        );
-                        console.log(
-                          "BACKPACK DECORATION ACTIVATE RESPONSE:",
-                          response
-                        );
-                        App_default.screen = new _Backpack();
-                      } catch (error2) {
-                        apply2.disabled = false;
-                        apply2.textContent = "\u041F\u0440\u0438\u043C\u0435\u043D\u0438\u0442\u044C";
-                        openBackpackModal(
-                          this.element,
-                          "\u041E\u0428\u0418\u0411\u041A\u0410",
-                          (body2, close2) => {
-                            const info = document.createElement("div");
-                            info.textContent = `\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u0440\u0438\u043C\u0435\u043D\u0438\u0442\u044C \u043F\u0440\u0435\u0434\u043C\u0435\u0442: ${error2}`;
-                            info.style.fontSize = "17px";
-                            info.style.textAlign = "center";
-                            info.style.lineHeight = "1.35";
-                            body2.appendChild(info);
-                            const ok = document.createElement("button");
-                            ok.textContent = "\u041F\u043E\u043D\u044F\u0442\u043D\u043E";
-                            ok.style.width = "100%";
-                            ok.style.height = "46px";
-                            ok.style.marginTop = "16px";
-                            ok.style.border = "1px solid #555";
-                            ok.style.borderRadius = "9px";
-                            ok.style.background = "#d93d47";
-                            ok.style.color = "white";
-                            ok.style.fontSize = "17px";
-                            ok.onclick = close2;
-                            body2.appendChild(ok);
-                          }
-                        );
-                      }
+                      await this.change(card, "bda", { bia: { bio: item.bio } }, "bdad");
                     };
                     actions.appendChild(yes);
                   }
@@ -34098,14 +39151,12 @@ ${format_default(timeout, "genitive")}`,
               if (typeof item === "string") {
                 return item;
               }
-              return String(
-                item?.bio ?? item?.objectId ?? ""
-              );
+              const id = item?.bio ?? item?.objectId;
+              return this.validId(id) ? String(id) : "";
             };
             const getActiveItemObjectId = (item) => {
-              return String(
-                item?.aio ?? item?.bio ?? item?.objectId ?? ""
-              );
+              const id = item?.aio ?? item?.bio ?? item?.objectId;
+              return this.validId(id) ? String(id) : "";
             };
             const getGenericItemType = (item) => {
               if (typeof item === "string") {
@@ -34199,6 +39250,7 @@ ${format_default(timeout, "genitive")}`,
                     no.style.border = "1px solid #777";
                     no.style.borderRadius = "9px";
                     no.style.background = "#bbb";
+                    no.style.color = "#30292b";
                     no.style.fontSize = "18px";
                     no.style.fontWeight = "bold";
                     no.onclick = close;
@@ -34218,28 +39270,7 @@ ${format_default(timeout, "genitive")}`,
                       remove.textContent = "\u0423\u0434\u0430\u043B\u044F\u0435\u043C...";
                       const requestType = isActive ? "bairm" : "birm";
                       const responseType = isActive ? "bairmd" : "birmd";
-                      try {
-                        App_default.server.send(
-                          requestType,
-                          {
-                            birm: {
-                              bio: objectId
-                            }
-                          }
-                        );
-                        await App_default.server.awaitPacket(
-                          responseType
-                        );
-                        close();
-                        App_default.screen = new _Backpack();
-                      } catch (error2) {
-                        remove.disabled = false;
-                        remove.textContent = "\u0423\u0434\u0430\u043B\u0438\u0442\u044C";
-                        close();
-                        showItemError(
-                          `\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0443\u0434\u0430\u043B\u0438\u0442\u044C VIP-\u043F\u0440\u0435\u0434\u043C\u0435\u0442: ${error2}`
-                        );
-                      }
+                      await this.change(card, requestType, { birm: { bio: objectId } }, responseType);
                     };
                   }
                 );
@@ -34306,36 +39337,7 @@ ${format_default(timeout, "genitive")}`,
                 eyeArrow.style.lineHeight = "1";
                 eyeArrow.style.textAlign = "center";
                 visibilityButton.appendChild(eyeArrow);
-                const editVipParameter = async (parameter, value2) => {
-                  if (!objectId) {
-                    showItemError(
-                      "\u0423 \u0430\u043A\u0442\u0438\u0432\u043D\u043E\u0433\u043E VIP \u043D\u0435\u0442 objectId."
-                    );
-                    return false;
-                  }
-                  try {
-                    App_default.server.send(
-                      "baied",
-                      {
-                        bied: {
-                          bio: objectId,
-                          itmps: {
-                            [parameter]: value2
-                          }
-                        }
-                      }
-                    );
-                    await App_default.server.awaitPacket(
-                      "baiedd"
-                    );
-                    return true;
-                  } catch (error2) {
-                    showItemError(
-                      `\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0438\u0437\u043C\u0435\u043D\u0438\u0442\u044C VIP: ${error2}`
-                    );
-                    return false;
-                  }
-                };
+                const editVipParameter = (parameter, value2) => this.change(card, "baied", { bied: { bio: objectId, itmps: { [parameter]: value2 } } }, "baiedd");
                 iconButton.onclick = () => {
                   openVipPopup(
                     this.element,
@@ -34380,16 +39382,7 @@ ${format_default(timeout, "genitive")}`,
                           scroller.appendChild(option);
                           option.onclick = async () => {
                             option.disabled = true;
-                            const ok = await editVipParameter(
-                              "1",
-                              value2
-                            );
-                            if (!ok) {
-                              option.disabled = false;
-                              return;
-                            }
-                            close();
-                            App_default.screen = new _Backpack();
+                            await editVipParameter("1", value2);
                           };
                         }
                       );
@@ -34436,16 +39429,7 @@ ${format_default(timeout, "genitive")}`,
                         option.appendChild(text2);
                         option.onclick = async () => {
                           option.disabled = true;
-                          const ok = await editVipParameter(
-                            "0",
-                            value2
-                          );
-                          if (!ok) {
-                            option.disabled = false;
-                            return;
-                          }
-                          close();
-                          App_default.screen = new _Backpack();
+                          await editVipParameter("0", value2);
                         };
                         return option;
                       };
@@ -34476,10 +39460,10 @@ ${format_default(timeout, "genitive")}`,
                 const expireAfter = Number(
                   item?.iea ?? item?.expireAfterSeconds ?? 0
                 ) || 0;
-                status.textContent = expireAfter > 0 ? formatBackpackDuration(expireAfter) : "\u2298 \u041D\u0435\u0430\u043A\u0442\u0438\u0432\u043D\u043E";
+                addExpiry(status, expireAfter);
                 status.style.fontSize = "16px";
                 status.style.marginTop = "auto";
-                status.style.color = expireAfter > 0 ? "#333" : "#a50000";
+                status.style.color = "#333";
                 status.style.whiteSpace = "nowrap";
                 card.appendChild(status);
                 return card;
@@ -34499,8 +39483,7 @@ ${format_default(timeout, "genitive")}`,
               crown.style.lineHeight = "1";
               preview.appendChild(crown);
               const bottom = document.createElement("div");
-              bottom.style.display = "grid";
-              bottom.style.gridTemplateColumns = "1fr auto";
+              Object.assign(bottom.style, { display: "flex", flexWrap: "wrap", justifyContent: "space-between" });
               bottom.style.alignItems = "end";
               bottom.style.gap = "6px";
               bottom.style.marginTop = "3px";
@@ -34552,6 +39535,7 @@ ${format_default(timeout, "genitive")}`,
                     no.style.border = "1px solid #777";
                     no.style.borderRadius = "9px";
                     no.style.background = "#bbb";
+                    no.style.color = "#30292b";
                     no.style.fontSize = "18px";
                     no.style.fontWeight = "bold";
                     no.onclick = close;
@@ -34570,26 +39554,7 @@ ${format_default(timeout, "genitive")}`,
                       close();
                       apply2.disabled = true;
                       apply2.textContent = "\u041F\u0440\u0438\u043C\u0435\u043D\u044F\u0435\u043C...";
-                      try {
-                        App_default.server.send(
-                          "bia",
-                          {
-                            bia: {
-                              bio: objectId
-                            }
-                          }
-                        );
-                        await App_default.server.awaitPacket(
-                          "biad"
-                        );
-                        App_default.screen = new _Backpack();
-                      } catch (error2) {
-                        apply2.disabled = false;
-                        apply2.textContent = "\u041F\u0440\u0438\u043C\u0435\u043D\u0438\u0442\u044C";
-                        showItemError(
-                          `\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0430\u043A\u0442\u0438\u0432\u0438\u0440\u043E\u0432\u0430\u0442\u044C VIP: ${error2}`
-                        );
-                      }
+                      await this.change(card, "bia", { bia: { bio: objectId } }, "biad");
                     };
                   }
                 );
@@ -34598,6 +39563,7 @@ ${format_default(timeout, "genitive")}`,
             };
             activeItems.forEach(
               (item) => {
+                if (!item || typeof item !== "string" && typeof item !== "object" || Array.isArray(item)) return;
                 if (getGenericItemType(item) !== 0) {
                   return;
                 }
@@ -34611,6 +39577,7 @@ ${format_default(timeout, "genitive")}`,
             );
             activeDecorations.forEach(
               (item) => {
+                if (!decorationRow(item)) return;
                 activeGrid.appendChild(
                   createDecorationCard(
                     item,
@@ -34654,6 +39621,7 @@ ${format_default(timeout, "genitive")}`,
             content2.appendChild(inventoryGrid);
             storedItems.forEach(
               (item) => {
+                if (!item || typeof item !== "string" && typeof item !== "object" || Array.isArray(item)) return;
                 if (getGenericItemType(item) !== 0) {
                   console.warn(
                     "Unknown backpack item type:",
@@ -34671,6 +39639,7 @@ ${format_default(timeout, "genitive")}`,
             );
             storedDecorations.forEach(
               (item) => {
+                if (!decorationRow(item)) return;
                 inventoryGrid.appendChild(
                   createDecorationCard(
                     item,
@@ -34878,14 +39847,16 @@ ${format_default(timeout, "genitive")}`,
                 }
               );
             };
+            refreshExpiry();
+            if (timers.size) {
+              this.setInterval("expires", refreshExpiry, 1e3);
+              const signal = this.network.signal;
+              document.addEventListener("visibilitychange", refreshExpiry, { signal });
+              window.addEventListener("pageshow", refreshExpiry, { signal });
+            }
           } catch (error2) {
-            content2.innerHTML = "";
-            const errorText = document.createElement("div");
-            errorText.textContent = `\u041E\u0448\u0438\u0431\u043A\u0430 \u0437\u0430\u0433\u0440\u0443\u0437\u043A\u0438 \u0440\u044E\u043A\u0437\u0430\u043A\u0430: ${error2}`;
-            errorText.style.padding = "14px";
-            errorText.style.background = "rgba(0,0,0,0.65)";
-            errorText.style.borderRadius = "10px";
-            content2.appendChild(errorText);
+            if (!this.lifecycleClosed && this.loadSocket === socket)
+              this.unavailable("\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044C \u0440\u044E\u043A\u0437\u0430\u043A. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0441\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u0435.");
           }
         }
       };
@@ -34929,7 +39900,8 @@ ${format_default(timeout, "genitive")}`,
       let offsetY = 0;
       const overlay = document.createElement("div");
       overlay.style.position = "fixed";
-      overlay.style.inset = "0";
+      overlay.style.inset = "auto";
+      overlay.style.overflow = "hidden";
       overlay.style.zIndex = "2147483500";
       overlay.style.background = "rgba(0,0,0,.88)";
       overlay.style.display = "flex";
@@ -34937,11 +39909,12 @@ ${format_default(timeout, "genitive")}`,
       overlay.style.justifyContent = "center";
       overlay.style.padding = "10px";
       overlay.style.boxSizing = "border-box";
-      overlay.style.touchAction = "none";
+      overlay.style.touchAction = "pan-y";
       const panel = document.createElement("div");
       panel.style.width = "min(390px, 96vw)";
       panel.style.maxHeight = "calc(100dvh - 20px)";
       panel.style.overflowY = "auto";
+      panel.style.overscrollBehavior = "contain";
       panel.style.boxSizing = "border-box";
       panel.style.padding = "14px";
       panel.style.borderRadius = "16px";
@@ -35097,12 +40070,18 @@ ${format_default(timeout, "genitive")}`,
         squareBtn.style.background = shape === "square" ? "#d93d47" : "#ece8e5";
         squareBtn.style.color = shape === "square" ? "white" : "#202020";
       };
+      circleBtn.setAttribute("aria-pressed", "true");
+      squareBtn.setAttribute("aria-pressed", "false");
       circleBtn.onclick = () => {
         shape = "circle";
+        circleBtn.setAttribute("aria-pressed", "true");
+        squareBtn.setAttribute("aria-pressed", "false");
         render();
       };
       squareBtn.onclick = () => {
         shape = "square";
+        circleBtn.setAttribute("aria-pressed", "false");
+        squareBtn.setAttribute("aria-pressed", "true");
         render();
       };
       const zoomLabel = document.createElement("div");
@@ -35130,6 +40109,9 @@ ${format_default(timeout, "genitive")}`,
       zoomPlus.style.fontWeight = "700";
       const zoomInput = document.createElement("input");
       zoomInput.type = "range";
+      zoomInput.setAttribute("aria-label", "\u041C\u0430\u0441\u0448\u0442\u0430\u0431 \u0430\u0432\u0430\u0442\u0430\u0440\u043A\u0438");
+      zoomInput.style.minWidth = "0";
+      zoomInput.style.accentColor = "var(--bafia-button-border,#ae4957)";
       zoomInput.min = "100";
       zoomInput.max = "400";
       zoomInput.step = "1";
@@ -35275,15 +40257,66 @@ ${format_default(timeout, "genitive")}`,
       useBtn.style.fontSize = "17px";
       useBtn.style.fontWeight = "800";
       actions.appendChild(useBtn);
+      let layoutFrame = 0;
+      const vv = window.visualViewport;
+      const zoomOf = (element) => {
+        const value2 = String(getComputedStyle(element).zoom || "1").trim();
+        const num = parseFloat(value2);
+        return Number.isFinite(num) && num > 0 ? value2.endsWith("%") ? num / 100 : num : 1;
+      };
+      const fitViewport = () => {
+        if (!overlay.isConnected) return;
+        const width2 = Math.max(1, vv?.width || window.innerWidth);
+        const height2 = Math.max(1, vv?.height || window.innerHeight);
+        let inverse = 1 / (zoomOf(document.documentElement) * zoomOf(document.body));
+        Object.assign(overlay.style, { zoom: String(inverse), width: width2 + "px", height: height2 + "px", left: (vv?.offsetLeft || 0) + "px", top: (vv?.offsetTop || 0) + "px" });
+        const measured = overlay.getBoundingClientRect();
+        if (measured.width > 0 && Math.abs(measured.width - width2) > 1) {
+          inverse *= width2 / measured.width;
+          overlay.style.zoom = String(inverse);
+        }
+        panel.style.maxHeight = "100%";
+        const maxWidth = Math.max(64, panel.clientWidth - 28 - 6);
+        const setCanvasSide = (side) => {
+          canvas.style.width = Math.floor(side) + "px";
+          canvas.style.height = Math.floor(side) + "px";
+          canvasWrap.style.minHeight = "0";
+        };
+        const provisional = Math.max(72, Math.min(320, width2 * 0.78, maxWidth, height2 - 220));
+        setCanvasSide(provisional);
+        const chrome = Math.max(0, panel.scrollHeight - canvasWrap.offsetHeight);
+        setCanvasSide(Math.max(72, Math.min(320, width2 * 0.78, maxWidth, height2 - 20 - chrome - 3)));
+      };
+      const scheduleViewport = () => {
+        if (layoutFrame) cancelAnimationFrame(layoutFrame);
+        layoutFrame = requestAnimationFrame(() => {
+          layoutFrame = 0;
+          fitViewport();
+        });
+      };
+      const unbindViewport = () => {
+        if (layoutFrame) cancelAnimationFrame(layoutFrame);
+        window.removeEventListener("resize", scheduleViewport);
+        vv?.removeEventListener("resize", scheduleViewport);
+        vv?.removeEventListener("scroll", scheduleViewport);
+      };
       let finished = false;
       const finish = (value2) => {
         if (finished)
           return;
         finished = true;
+        unbindViewport();
         overlay.remove();
         resolve(value2);
       };
       cancelBtn.onclick = () => finish(null);
+      overlay.onkeydown = (event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          finish(null);
+        }
+      };
       overlay.onclick = (event) => {
         if (event.target === overlay) {
           finish(null);
@@ -35370,9 +40403,12 @@ ${format_default(timeout, "genitive")}`,
         });
       };
       render();
-      document.body.appendChild(
-        overlay
-      );
+      document.body.appendChild(overlay);
+      fitViewport();
+      window.addEventListener("resize", scheduleViewport);
+      vv?.addEventListener("resize", scheduleViewport);
+      vv?.addEventListener("scroll", scheduleViewport);
+      scheduleViewport();
     });
   }
   var Dashboard;
@@ -35425,15 +40461,15 @@ ${format_default(timeout, "genitive")}`,
               App_default.user.playerObjectId,
               App_default.user.objectId
             ].filter(Boolean).map(String);
-            for (const key2 of Object.keys(
+            for (const key3 of Object.keys(
               App_default.resources
             )) {
               if (identities.some(
-                (identity) => key2.startsWith(
+                (identity) => key3.startsWith(
                   `avatars_${identity}_`
                 )
               )) {
-                delete App_default.resources[key2];
+                delete App_default.resources[key3];
               }
             }
             dashboardAvatarRequestKey = "";
@@ -35458,6 +40494,7 @@ ${format_default(timeout, "genitive")}`,
               App_default.user.playerObjectId ?? App_default.user.objectId ?? ""
             );
             avatar.dataset.bafiaAvatarId = avatarIdentity;
+            avatar.dataset.bafiaAvatarPhoto = String(App_default.user.photo ?? "").trim();
             const avatarRequestKey = `${avatarIdentity}|${String(App_default.user.photo ?? "")}`;
             if (avatarRequestKey !== dashboardAvatarRequestKey) {
               dashboardAvatarRequestKey = avatarRequestKey;
@@ -35474,7 +40511,7 @@ ${format_default(timeout, "genitive")}`,
                   [PacketDataKeys_default.OBJECT_ID]: App_default.user.objectId,
                   [PacketDataKeys_default.PHOTO]: App_default.user.photo
                 },
-                { priority: true }
+                { priority: true, target: avatar }
               ).then((src) => {
                 if (dashboardAvatarRequestKey !== currentRequestKey) {
                   return;
@@ -35957,6 +40994,7 @@ ${format_default(timeout, "genitive")}`,
           avatar.onclick = async () => {
             App_default.server.send(PacketDataKeys_default.USER_GET_DEFAULT_PHOTOS, {});
             const data3 = await App_default.server.awaitPacket(PacketDataKeys_default.USER_DEFAULT_PHOTOS);
+            if (!data3) return;
             const photos = data3[PacketDataKeys_default.USER_DEFAULT_PHOTOS][PacketDataKeys_default.USER_DEFAULT_PHOTOS_IDS];
             photos.sort((a, b) => {
               const [ta, na] = [a[0], Number(a.slice(1))];
@@ -36078,6 +41116,7 @@ ${format_default(timeout, "genitive")}`,
                 PacketDataKeys_default.DASHBOARD,
                 PacketDataKeys_default.REMOVE_PHOTO
               ]);
+              if (!data4) return;
               clearCurrentUserAvatarCache();
               App_default.user.photo = data4 ? data4.db && data4.db?.du?.ph || "1" : "1";
               await box.close();
@@ -36443,7 +41482,7 @@ ${e2}`
                   [PacketDataKeys_default.USER_OBJECT_ID]: App_default.user.objectId,
                   [PacketDataKeys_default.TOKEN]: App_default.user.token
                 });
-                await App_default.server.awaitPacket("ussdph");
+                if (!await App_default.server.awaitPacket("ussdph")) return;
                 clearCurrentUserAvatarCache();
                 App_default.user.photo = p;
                 avatar.src = img.src;
@@ -36717,22 +41756,37 @@ ${e2}`
             [PacketDataKeys_default.USER_OBJECT_ID]: App_default.user.objectId,
             [PacketDataKeys_default.TOKEN]: App_default.user.token
           });
-          const data2 = await App_default.server.awaitPacket(PacketDataKeys_default.DASHBOARD);
+          const data2 = await this.readPacket(PacketDataKeys_default.DASHBOARD);
+          if (this.lifecycleClosed || App_default.screen !== this) return;
+          if (!data2) {
+            this.networkError("\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043E\u0431\u043D\u043E\u0432\u0438\u0442\u044C \u0433\u043B\u0430\u0432\u043D\u043E\u0435 \u043C\u0435\u043D\u044E.", () => {
+              App_default.screen = new _Dashboard();
+            });
+            return;
+          }
           const db = data2[PacketDataKeys_default.DASHBOARD];
-          const du = db[PacketDataKeys_default.DASHBOARD_USER];
+          const du = db?.[PacketDataKeys_default.DASHBOARD_USER];
+          if (!du || typeof du !== "object") {
+            this.networkError("\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043E\u0431\u043D\u043E\u0432\u0438\u0442\u044C \u0433\u043B\u0430\u0432\u043D\u043E\u0435 \u043C\u0435\u043D\u044E.", () => {
+              App_default.screen = new _Dashboard();
+            });
+            return;
+          }
           App_default.user.update(du);
           competitiveScore = Number(du[PacketDataKeys_default.MATCH_MAKING_SCORE]) || 0;
           dashboardVipVariant = String(
             du?.[PacketDataKeys_default.VIP] ?? ""
           );
-          App_default.user.goldCoins = db[PacketDataKeys_default.USER_ACCOUNT_COINS][PacketDataKeys_default.GOLD_COINS];
-          App_default.user.sliverCoins = db[PacketDataKeys_default.USER_ACCOUNT_COINS][PacketDataKeys_default.SILVER_COINS];
+          const wallet = db[PacketDataKeys_default.USER_ACCOUNT_COINS];
+          if (wallet?.[PacketDataKeys_default.GOLD_COINS] != null) App_default.user.goldCoins = wallet[PacketDataKeys_default.GOLD_COINS];
+          if (wallet?.[PacketDataKeys_default.SILVER_COINS] != null) App_default.user.sliverCoins = wallet[PacketDataKeys_default.SILVER_COINS];
           try {
             App_default.server.send("bpg", {
               [PacketDataKeys_default.USER_OBJECT_ID]: App_default.user.objectId,
               [PacketDataKeys_default.TOKEN]: App_default.user.token
             });
-            const backpackPacket = await App_default.server.awaitPacket("bpg");
+            const backpackPacket = await this.readPacket("bpg", 3500);
+            if (this.lifecycleClosed || App_default.screen !== this) return;
             const dashboardDecorations = decorationsFromActiveBackpack(
               backpackPacket?.bp?.bads ?? []
             );
@@ -36773,6 +41827,8 @@ ${e2}`
           }).catch(() => {
           });
           updateInfo();
+          if (wallet?.[PacketDataKeys_default.GOLD_COINS] == null) goldCoinsValue.textContent = "\u2014";
+          if (wallet?.[PacketDataKeys_default.SILVER_COINS] == null) silverCoinsValue.textContent = "\u2014";
           if (du[PacketDataKeys_default.USERNAME] == "") (async () => {
             async function send() {
               const uu = await PromptBox_default(`\u0414\u043B\u044F \u0438\u0433\u0440\u044B \u0438 \u043E\u0431\u0449\u0435\u043D\u0438\u044F \u0441 \u0434\u0440\u0443\u0433\u0438\u043C\u0438 \u0438\u0433\u0440\u043E\u043A\u0430\u043C\u0438 \u0443 \u0432\u0430\u0441 \u0434\u043E\u043B\u0436\u0435\u043D \u0431\u044B\u0442\u044C \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D \u041D\u0438\u043A\u043D\u044D\u0439\u043C`);
@@ -36888,11 +41944,13 @@ ${e2}`
         constructor(server) {
           this.server = server;
         }
+        server;
         lastAuth;
         profileVersion = 1;
         /** true - добавлен, false - существует */
-        async addProfile({ name: name2, email, password, token, userId, playerUserId, photo }) {
+        async addProfile({ name: name2, email, password, token, userId, playerUserId, photo }, valid = () => true) {
           const profiles = JSON.parse(await fs_default.readFile(App_default.getPathProfiles()));
+          if (!valid()) return false;
           const existing = profiles.findIndex((e) => e.name == name2 || e.token == token || e.userId == userId || e.playerUserId == playerUserId);
           if (existing != -1) {
             const p = profiles[existing];
@@ -36924,11 +41982,21 @@ ${e2}`
           return true;
         }
         async auth(auth) {
-          if (!auth) auth = App_default.config.auth;
-          if (App_default.screen.name == "Loading") App_default.screen.title = "\u0410\u0432\u0442\u043E\u0440\u0438\u0437\u0430\u0446\u0438\u044F..";
-          if (auth) {
+          const socket = this.server.webSocket;
+          if (!this.server.currentSocket(socket) || this.server.authenticating === socket) return false;
+          const valid = () => App_default.isAlive && App_default.server === this.server && this.server.currentSocket(socket) && this.server.authenticating === socket;
+          this.server.authenticating = socket;
+          try {
+            auth = auth || App_default.config.auth;
+            if (!auth) return false;
+            if (App_default.screen.name === "Loading") App_default.screen.title = "\u0410\u0432\u0442\u043E\u0440\u0438\u0437\u0430\u0446\u0438\u044F..";
             const data2 = await this.signIn(auth.email, auth.password, auth.token, auth.userId);
-            if (data2[PacketDataKeys_default.TYPE] == PacketDataKeys_default.SIGN_IN_ERROR) {
+            if (!valid()) return false;
+            if (!data2) {
+              socket.close();
+              return false;
+            }
+            if (data2[PacketDataKeys_default.TYPE] === PacketDataKeys_default.SIGN_IN_ERROR) {
               const err = data2[PacketDataKeys_default.ERROR];
               if (err == -9) {
                 await MessageBox_default(`\u041A\u0430\u043F\u0447\u0430 \u043D\u0435 \u043F\u0440\u043E\u0439\u0434\u0435\u043D\u0430
@@ -36958,68 +42026,64 @@ ${e2}`
                 await MessageBox_default(`\u041B\u043E\u0433\u0438\u043D \u0438 \u043F\u0430\u0440\u043E\u043B\u044C \u043D\u0443\u0436\u043D\u044B
 \u041A\u043E\u0434 \u043E\u0448\u0438\u0431\u043A\u0438: 0`, { title: `\u041E\u0428\u0418\u0411\u041A\u0410` });
               }
-              App_default.screen = new Authorization();
-            } else if (data2[PacketDataKeys_default.TYPE] == PacketDataKeys_default.USER_SIGN_IN) {
-              let name2 = data2[PacketDataKeys_default.USER_ID][PacketDataKeys_default.USERNAME];
-              let token = auth.token || data2[PacketDataKeys_default.USER_ID][PacketDataKeys_default.TOKEN];
-              let userId = auth.userId || data2[PacketDataKeys_default.USER_ID][PacketDataKeys_default.OBJECT_ID];
-              let playerUserId = auth.playerUserId ?? "";
-              let photo = auth.photo ?? "";
-              const isReconnect = this.lastAuth && this.lastAuth.userId == userId;
-              this.lastAuth = {
-                token,
-                userId
-              };
-              token = App_default.user.token = data2[PacketDataKeys_default.USER_ID][PacketDataKeys_default.TOKEN];
-              userId = App_default.user.objectId = data2[PacketDataKeys_default.USER_ID][PacketDataKeys_default.USER_OBJECT_ID];
-              if (await this.addProfile({
-                name: name2,
-                email: auth.email,
-                password: auth.password,
-                token,
-                userId,
-                playerUserId,
-                photo
-              })) {
-                App_default.server.send(PacketDataKeys_default.ADD_CLIENT_TO_DASHBOARD, {
-                  [PacketDataKeys_default.USER_OBJECT_ID]: App_default.user.objectId,
-                  [PacketDataKeys_default.TOKEN]: App_default.user.token
-                });
-                const data3 = await App_default.server.awaitPacket(PacketDataKeys_default.DASHBOARD);
-                name2 = data3.db.du.u;
-                playerUserId = data3.db.du.puo;
-                photo = data3.db.du.ph;
-                console.log(1, photo);
-                await this.addProfile({
-                  name: name2,
-                  email: auth.email,
-                  password: auth.password,
-                  token,
-                  userId,
-                  playerUserId,
-                  photo
-                });
-              }
-              App_default.user.bToken = generateRandomToken();
-              if (isReconnect) {
-                App_default.screen.reconnect();
-              } else {
-                App_default.screen = new Dashboard();
-              }
-              return true;
+              if (valid()) App_default.screen = new Authorization();
+              return false;
             }
-          } else {
-            await MessageBox_default("\u0423 \u0432\u0430\u0441 \u043D\u0435\u0442 \u043F\u0440\u043E\u0444\u0438\u043B\u044F");
+            const user = data2[PacketDataKeys_default.USER_ID];
+            const token = user?.[PacketDataKeys_default.TOKEN];
+            const userId = user?.[PacketDataKeys_default.USER_OBJECT_ID] ?? user?.[PacketDataKeys_default.OBJECT_ID];
+            if (!token || !userId || auth.userId && String(userId) !== String(auth.userId)) {
+              socket.close();
+              return false;
+            }
+            const resume = this.lastAuth?.userId === userId && !(App_default.screen instanceof Authorization);
+            const profile = {
+              name: user[PacketDataKeys_default.USERNAME],
+              email: auth.email,
+              password: auth.password,
+              token,
+              userId,
+              playerUserId: auth.playerUserId ?? "",
+              photo: auth.photo ?? ""
+            };
+            const needsUpdate = await this.addProfile(profile, valid);
+            if (!valid()) return false;
+            if (needsUpdate && this.server.writePacket(PacketDataKeys_default.ADD_CLIENT_TO_DASHBOARD, {
+              [PacketDataKeys_default.USER_OBJECT_ID]: userId,
+              [PacketDataKeys_default.TOKEN]: token
+            })) {
+              const snapshot = await this.server.awaitPacket(PacketDataKeys_default.DASHBOARD, 5e3);
+              if (!valid()) return false;
+              const du = snapshot?.db?.du;
+              if (du) await this.addProfile({ ...profile, name: du.u, playerUserId: du.puo, photo: du.ph }, valid);
+            }
+            if (!valid()) return false;
+            this.lastAuth = { token, userId };
+            App_default.user.token = token;
+            App_default.user.objectId = userId;
+            App_default.user.bToken = generateRandomToken();
+            this.server.roomRecoveryReadySocket = socket;
+            this.server.authenticating = void 0;
+            if (resume) App_default.screen.reconnect();
+            else App_default.screen = new Dashboard();
+            return true;
+          } catch (error2) {
+            if (valid()) {
+              this.server.logger.warn("\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0437\u0430\u0432\u0435\u0440\u0448\u0438\u0442\u044C \u0430\u0432\u0442\u043E\u0440\u0438\u0437\u0430\u0446\u0438\u044E");
+              socket.close();
+            }
+            return false;
+          } finally {
+            if (this.server.authenticating === socket) this.server.authenticating = void 0;
           }
-          return false;
         }
         async signIn(email, password, token, userId) {
-          if (email && password) {
-            this.server.send(PacketDataKeys_default.SIGN_IN, { [PacketDataKeys_default.EMAIL]: email, [PacketDataKeys_default.PASSWORD]: md5salt(password), cpt: "", ds: "browser", [PacketDataKeys_default.DEVICE_ID]: tokenHex(8) });
-          } else if (userId && token) {
-            this.server.send(PacketDataKeys_default.SIGN_IN, { [PacketDataKeys_default.OBJECT_ID]: userId, [PacketDataKeys_default.TOKEN]: token, [PacketDataKeys_default.DEVICE_ID]: tokenHex(8) });
-          }
-          return await this.server.awaitPacket([PacketDataKeys_default.USER_SIGN_IN, PacketDataKeys_default.SIGN_IN_ERROR]);
+          const credentials = email && password ? { [PacketDataKeys_default.EMAIL]: email, [PacketDataKeys_default.PASSWORD]: md5salt(password), cpt: "", ds: "browser" } : userId && token ? { [PacketDataKeys_default.OBJECT_ID]: userId, [PacketDataKeys_default.TOKEN]: token } : null;
+          if (!credentials || !this.server.writePacket(
+            PacketDataKeys_default.SIGN_IN,
+            { ...credentials, [PacketDataKeys_default.DEVICE_ID]: tokenHex(8) }
+          )) return null;
+          return this.server.awaitPacket([PacketDataKeys_default.USER_SIGN_IN, PacketDataKeys_default.SIGN_IN_ERROR], 12e3);
         }
         async signUp({ email, password }) {
           await MessageBox_default("\u0420\u0435\u0433\u0438\u0441\u0442\u0440\u0430\u0446\u0438\u044F \u043D\u0435 \u0440\u0430\u0431\u043E\u0442\u0430\u0435\u0442 \u0438\u0437-\u0437\u0430 \u043E\u0433\u0440\u0430\u043D\u0438\u0447\u0435\u043D\u0438\u0439 \u0431\u0440\u0430\u0443\u0437\u0435\u0440\u0430\n\u0412\u044B \u043C\u043E\u0436\u0435\u0442\u0435 \u043D\u0430\u043F\u0438\u0441\u0430\u0442\u044C \u043D\u0430\u043C @bafiaonlinebot, \u0435\u0441\u043B\u0438 \u043D\u0443\u0436\u043D\u043E \u0437\u0430\u0440\u0435\u0433\u0438\u0441\u0442\u0440\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u0430\u043A\u043A\u0430\u0443\u043D\u0442", { btnText: "\u041B\u0410\u0414\u041D\u041E", height: 200 });
@@ -37072,6 +42136,50 @@ ${e2}`
     }
   });
 
+  // game/src/utils/MafiaEndpoints.ts
+  var MAFIA_GAME_ENDPOINTS, MAFIA_OPEN_TIMEOUT, MAFIA_RETRY_DELAYS, MafiaEndpointRotation;
+  var init_MafiaEndpoints = __esm({
+    "game/src/utils/MafiaEndpoints.ts"() {
+      MAFIA_GAME_ENDPOINTS = [
+        "wss://dottap.com:7091",
+        "wss://dottap.ru:7091",
+        "wss://wap-engine.ru:7091"
+      ];
+      MAFIA_OPEN_TIMEOUT = 1e4;
+      MAFIA_RETRY_DELAYS = [500, 1e3, 2e3, 5e3, 1e4];
+      MafiaEndpointRotation = class {
+        base = "";
+        urls = [];
+        preferred = 0;
+        failures = 0;
+        retry = 0;
+        current = 0;
+        pick(configured) {
+          const normalized = String(configured).trim().replace(/\/$/, "");
+          if (normalized !== this.base || !this.urls.length) {
+            this.base = normalized;
+            const index2 = MAFIA_GAME_ENDPOINTS.findIndex((url) => url === normalized);
+            this.urls = index2 >= 0 ? MAFIA_GAME_ENDPOINTS : [configured];
+            this.preferred = Math.max(0, index2);
+            this.failures = this.retry = 0;
+          }
+          this.current = (this.preferred + this.failures) % this.urls.length;
+          return this.urls[this.current];
+        }
+        opened() {
+          this.preferred = this.current;
+          this.failures = this.retry = 0;
+        }
+        failedToOpen() {
+          this.failures++;
+        }
+        nextDelay() {
+          return MAFIA_RETRY_DELAYS[Math.min(this.retry++, MAFIA_RETRY_DELAYS.length - 1)];
+        }
+      };
+    }
+  });
+
   // game/src/server/Server.ts
   var Server;
   var init_Server = __esm({
@@ -37086,11 +42194,14 @@ ${e2}`
       init_Room();
       init_format();
       init_ConfirmBox();
-      init_utils();
       init_logger();
+      init_MafiaEndpoints();
       Server = class extends Events {
         logger = new Logger(this.constructor.name);
         webSocket;
+        roomRecoveryReadySocket;
+        endpointRotation = new MafiaEndpointRotation();
+        openingTimer;
         isReconnectingEnabled = true;
         auth = new Auth(this);
         config = {
@@ -37139,6 +42250,7 @@ ${e2}`
           A notification deep-link only gives us the friendship id, while
           PrivateChat also needs the peer player id + user object.
         */
+        friendshipSnapshotRequest;
         latestFriendshipEntries = [];
         /*
             Temporary diagnostic for Stage 2:
@@ -37150,24 +42262,91 @@ ${e2}`
             wake our service worker even while the screen is locked.
           */
         officialCloudMessagingProbeReported = false;
+        socketEvents;
+        retryTimer = 0;
+        registrationTimer = 0;
+        releaseSocketEvents() {
+          this.socketEvents?.abort();
+          this.socketEvents = void 0;
+          window.clearTimeout(this.registrationTimer);
+          window.clearTimeout(this.retryTimer);
+          clearTimeout(this.openingTimer);
+        }
         constructor() {
           super();
-          this.on("close", async (ip) => {
+          this.on("close", (ip) => {
             this.stopPrivateMessageUnreadPolling();
             if (!this.isReconnectingEnabled) return;
-            this.logger.info(`Connection is closed.. Reconnecting in 1 second..`);
-            await wait(50);
-            this.connect();
+            const closedSocket = this.webSocket;
+            const delay = this.endpointRotation.nextDelay();
+            this.logger.info("[\u0421\u0432\u044F\u0437\u044C] \u041F\u043E\u0432\u0442\u043E\u0440\u043D\u043E\u0435 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435 \u0447\u0435\u0440\u0435\u0437 " + delay + " \u043C\u0441");
+            window.clearTimeout(this.retryTimer);
+            this.retryTimer = window.setTimeout(() => {
+              if (this.isReconnectingEnabled && this.webSocket === closedSocket) this.connect();
+            }, delay);
           });
           this.connect();
         }
+        reconnectNow() {
+          if (!this.isReconnectingEnabled) return;
+          if (this.webSocket && (this.webSocket.readyState === WebSocket.OPEN || this.webSocket.readyState === WebSocket.CONNECTING)) {
+            this.webSocket.close();
+          } else if (!this.webSocket || this.webSocket.readyState === WebSocket.CLOSED) {
+            this.connect();
+          }
+        }
         connect(url) {
-          const ip = localStorage.ip || url || App_default.config.uriServer;
-          this.logger.info(`Connecting to server.. ${ip}`);
-          this.webSocket = new WebSocket(ip);
-          this.webSocket.addEventListener("open", this.#init.bind(this));
-          this.webSocket.addEventListener("error", (e) => console.error(e));
-          this.webSocket.addEventListener("close", () => this.emit("close", ip));
+          if (!this.isReconnectingEnabled) return;
+          if (this.webSocket && this.webSocket.readyState !== WebSocket.CLOSED) return;
+          this.releaseSocketEvents();
+          const configured = localStorage.ip || url || App_default.config.uriServer;
+          const ip = this.endpointRotation.pick(configured);
+          this.logger.info("[\u0421\u0432\u044F\u0437\u044C] \u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435: " + ip);
+          this.cancelRequests();
+          this.roomRecoveryReadySocket = void 0;
+          try {
+            this.webSocket = new WebSocket(ip);
+          } catch (error2) {
+            this.endpointRotation.failedToOpen();
+            this.logger.info("[\u0421\u0432\u044F\u0437\u044C] \u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043E\u0442\u043A\u0440\u044B\u0442\u044C \u0430\u0434\u0440\u0435\u0441");
+            this.emit("close", ip);
+            return;
+          }
+          const socket = this.webSocket;
+          this.socketEvents = new AbortController();
+          const options = { signal: this.socketEvents.signal };
+          let opened = false, openedAt = 0;
+          const timer = setTimeout(() => {
+            if (this.webSocket === socket && socket.readyState === WebSocket.CONNECTING) {
+              this.logger.info("[\u0421\u0432\u044F\u0437\u044C] \u0422\u0430\u0439\u043C-\u0430\u0443\u0442 \u043E\u0442\u043A\u0440\u044B\u0442\u0438\u044F: " + ip);
+              socket.close();
+            }
+          }, MAFIA_OPEN_TIMEOUT);
+          this.openingTimer = timer;
+          const clearOpening = () => {
+            clearTimeout(timer);
+            if (this.openingTimer === timer) this.openingTimer = void 0;
+          };
+          socket.addEventListener("open", () => {
+            clearOpening();
+            if (this.webSocket !== socket || !this.isReconnectingEnabled) return;
+            opened = true;
+            openedAt = Date.now();
+            this.endpointRotation.opened();
+            this.logger.info("[\u0421\u0432\u044F\u0437\u044C] \u0421\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u0435 \u043E\u0442\u043A\u0440\u044B\u0442\u043E: " + ip);
+            void this.#init();
+          }, options);
+          socket.addEventListener("error", (e) => console.error(e), options);
+          socket.addEventListener("close", (e) => {
+            clearOpening();
+            if (this.webSocket !== socket) return;
+            this.releaseSocketEvents();
+            this.roomRecoveryReadySocket = void 0;
+            this.cancelRequests();
+            if (!opened) this.endpointRotation.failedToOpen();
+            this.logger.info("[\u0421\u0432\u044F\u0437\u044C] \u0421\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u0435 \u0437\u0430\u043A\u0440\u044B\u0442\u043E. \u041A\u043E\u0434: " + e.code + ". \u0412\u0440\u0435\u043C\u044F: " + (opened ? Math.round((Date.now() - openedAt) / 1e3) : 0) + " \u0441");
+            this.emit("close", ip);
+          }, options);
           const ReversePacketDataKeys = Object.fromEntries(Object.entries(PacketDataKeys_default).map(([k, v]) => [v, k]));
           function decodePacket(value2) {
             if (value2 === null || typeof value2 != "object") {
@@ -37177,20 +42356,32 @@ ${e2}`
               return value2.map(decodePacket);
             }
             const result = {};
-            for (const key2 in value2) {
-              const decodedKey = ReversePacketDataKeys[key2] ?? key2;
-              result[decodedKey] = decodePacket(value2[key2]);
+            for (const key3 in value2) {
+              const decodedKey = ReversePacketDataKeys[key3] ?? key3;
+              result[decodedKey] = decodePacket(value2[key3]);
             }
             return result;
           }
-          this.webSocket.addEventListener("message", (e) => {
-            let json = JSON.parse(e.data);
-            let log = JSON.parse(e.data);
+          socket.addEventListener("message", (e) => {
+            if (!this.currentSocket(socket)) return;
+            let json;
+            try {
+              json = JSON.parse(e.data);
+            } catch {
+              return;
+            }
+            if (!json || typeof json !== "object" || this.ambiguousReply(json)) return;
+            const packetType = json[PacketDataKeys_default.TYPE];
+            const config2 = json[PacketDataKeys_default.SERVER_CONFIG];
+            const price = config2?.[PacketDataKeys_default.PRICE_USERNAME_SET] ?? (json[PacketDataKeys_default.TYPE] === PacketDataKeys_default.SERVER_CONFIG ? json[PacketDataKeys_default.PRICE_USERNAME_SET] : void 0);
+            if (price !== null && price !== void 0 && price !== "") {
+              const value2 = Number(price);
+              if (Number.isSafeInteger(value2) && value2 > 0) this.config.PRICE_USERNAME_SET = value2;
+            }
             this.call("message", json);
             if (json[PacketDataKeys_default.TIMER] && Object.keys(json).length == 1) return;
-            if (json[PacketDataKeys_default.TYPE] == "usi" || PacketDataKeys_default.TOKEN in json && PacketDataKeys_default.USER_OBJECT_ID in json) delete log[PacketDataKeys_default.USER_ID][PacketDataKeys_default.TOKEN];
-            this.logger.info(log);
-          });
+            this.logger.info("recv", typeof packetType === "string" ? packetType : "untyped");
+          }, options);
         }
         friendshipListEntries(data2) {
           if (data2?.[PacketDataKeys_default.TYPE] !== PacketDataKeys_default.FRIENDSHIP_LIST) {
@@ -37307,6 +42498,17 @@ ${e2}`
             );
           }
           const now = Date.now();
+          const request = this.friendshipSnapshotRequest;
+          if (request && request.socket === this.webSocket && request.account === String(App_default.user?.objectId ?? "")) {
+            this.friendshipSnapshotRequest = void 0;
+            const reads = [];
+            for (const [player, row] of rows) {
+              const value2 = row.entry?.[PacketDataKeys_default.NEW_MESSAGES];
+              const friendship = String(row.entry?.[PacketDataKeys_default.OBJECT_ID] ?? "");
+              if (friendship && (value2 === 0 || value2 === "0")) reads.push({ friendship, player, before: request.before });
+            }
+            if (reads.length) void App_default.closeConfirmedPrivateNotifications(reads);
+          }
           const previousCounts = this.privateMessageUnreadCounts;
           const hadBaseline = this.privateMessageUnreadBaselineReady;
           const snapshotGap = this.lastPrivateMessageUnreadSnapshotAt > 0 ? now - this.lastPrivateMessageUnreadSnapshotAt : 0;
@@ -37673,40 +42875,6 @@ ${e2}`
           );
           return true;
         }
-        syncPushNotificationWorkerState() {
-          if (!App_default.privateMessageNotificationsEnabled || !("serviceWorker" in navigator) || !App_default.user?.objectId || !App_default.user?.token) {
-            return;
-          }
-          const serverUrl = String(
-            localStorage.ip || App_default.config.uriServer || ""
-          ).trim();
-          if (!serverUrl)
-            return;
-          const state = {
-            serverUrl,
-            userObjectId: String(
-              App_default.user.objectId
-            ),
-            token: String(
-              App_default.user.token
-            ),
-            playerObjectId: String(
-              App_default.user.playerObjectId ?? ""
-            )
-          };
-          void navigator.serviceWorker.ready.then((registration) => {
-            const worker = registration.active ?? navigator.serviceWorker.controller;
-            worker?.postMessage({
-              type: "bafia-push-session-state",
-              data: state
-            });
-          }).catch((error2) => {
-            console.warn(
-              "Could not sync push session state",
-              error2
-            );
-          });
-        }
         reportOfficialCloudMessagingProbe(message) {
           if (this.officialCloudMessagingProbeReported) {
             return;
@@ -37720,10 +42888,26 @@ ${e2}`
             }
           );
         }
-        async tryRegisterOfficialCloudMessagingToken() {
+        officialPushRegistration;
+        tryRegisterOfficialCloudMessagingToken() {
+          if (this.officialPushRegistration) return this.officialPushRegistration;
+          const registration = this.performOfficialCloudMessagingRegistration();
+          this.officialPushRegistration = registration;
+          void registration.then(() => {
+            if (this.officialPushRegistration === registration) this.officialPushRegistration = void 0;
+          }, () => {
+            if (this.officialPushRegistration === registration) this.officialPushRegistration = void 0;
+          });
+          return registration;
+        }
+        async performOfficialCloudMessagingRegistration() {
           if (!App_default.privateMessageNotificationsEnabled || !window.isSecureContext || !("Notification" in window) || Notification.permission !== "granted" || !("serviceWorker" in navigator)) {
-            return;
+            return false;
           }
+          const socket = this.webSocket;
+          const account = App_default.user?.objectId;
+          const current = () => App_default.privateMessageNotificationsEnabled && !!account && App_default.user?.objectId === account && !!App_default.user?.token && this.webSocket === socket && socket?.readyState === WebSocket.OPEN;
+          if (!current()) return false;
           const firebaseConfig = {
             apiKey: "AIzaSyDKCD-m3gkBKieE5qXJkfx7zhxPGV8AAuI",
             appId: "1:1030207029768:android:dba8050cf5a28a4c",
@@ -37741,7 +42925,7 @@ ${e2}`
               this.reportOfficialCloudMessagingProbe(
                 "Firebase Web Messaging \u0441\u043E\u043E\u0431\u0449\u0438\u043B, \u0447\u0442\u043E \u044D\u0442\u043E\u0442 iPhone/PWA \u043D\u0435 \u043F\u043E\u0434\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u0435\u0442\u0441\u044F. \u0422\u043E\u0433\u0434\u0430 \u043E\u0444\u0438\u0446\u0438\u0430\u043B\u044C\u043D\u044B\u0439 FCM-\u043F\u0443\u0442\u044C \u043E\u0442\u043F\u0430\u0434\u0430\u0435\u0442 \u0438 \u043F\u043E\u0439\u0434\u0451\u043C \u0447\u0435\u0440\u0435\u0437 \u043E\u0431\u044B\u0447\u043D\u044B\u0439 Web Push bridge."
               );
-              return;
+              return false;
             }
             const appName = "bafia-official-push";
             const existingApp = firebaseAppModule.getApps().find(
@@ -37755,6 +42939,7 @@ ${e2}`
               firebaseApp
             );
             const registration = await navigator.serviceWorker.ready;
+            if (!current()) return false;
             const cloudMessagingToken = String(
               await firebaseMessagingModule.getToken(
                 messaging,
@@ -37763,11 +42948,15 @@ ${e2}`
                 }
               ) ?? ""
             ).trim();
+            if (!current()) {
+              if (!App_default.privateMessageNotificationsEnabled) await App_default.clearPrivateMessagePushSubscription();
+              return false;
+            }
             if (!cloudMessagingToken) {
               this.reportOfficialCloudMessagingProbe(
                 "Firebase \u043D\u0435 \u0432\u044B\u0434\u0430\u043B Web FCM token. \u0422\u0435\u043A\u0443\u0449\u0438\u0435 \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F \u043D\u0435 \u0441\u043B\u043E\u043C\u0430\u043D\u044B; \u043F\u0440\u043E\u0441\u0442\u043E \u043E\u0444\u0438\u0446\u0438\u0430\u043B\u044C\u043D\u044B\u0439 push-\u043F\u0443\u0442\u044C \u043F\u043E\u043A\u0430 \u043D\u0435 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u043B\u0441\u044F."
               );
-              return;
+              return false;
             }
             const savedToken = localStorage.getItem(
               "bafia.officialCloudMessagingToken"
@@ -37788,7 +42977,11 @@ ${e2}`
                 [PacketDataKeys_default.TOKEN]: cloudMessagingToken
               }
             );
-            await responsePromise;
+            if (!await responsePromise) return false;
+            if (!current()) {
+              if (!App_default.privateMessageNotificationsEnabled) await App_default.clearPrivateMessagePushSubscription();
+              return false;
+            }
             localStorage.setItem(
               "bafia.officialCloudMessagingToken",
               cloudMessagingToken
@@ -37799,13 +42992,15 @@ ${e2}`
                 App_default.user.objectId ?? ""
               )
             );
-            this.syncPushNotificationWorkerState();
             if (!wasAlreadySaved) {
-              this.reportOfficialCloudMessagingProbe(
-                "\u041E\u0444\u0438\u0446\u0438\u0430\u043B\u044C\u043D\u044B\u0439 \u0441\u0435\u0440\u0432\u0435\u0440 \u043F\u0440\u0438\u043D\u044F\u043B Web FCM token \u0438 \u043E\u0442\u0432\u0435\u0442\u0438\u043B cmts. \u0422\u0435\u043F\u0435\u0440\u044C \u043F\u043E\u043B\u043D\u043E\u0441\u0442\u044C\u044E \u0437\u0430\u0431\u043B\u043E\u043A\u0438\u0440\u0443\u0439 iPhone \u0438 \u043E\u0442\u043F\u0440\u0430\u0432\u044C \u044D\u0442\u043E\u043C\u0443 \u0430\u043A\u043A\u0430\u0443\u043D\u0442\u0443 \u043B\u0438\u0447\u043D\u043E\u0435 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0435 \u0441 \u0434\u0440\u0443\u0433\u043E\u0433\u043E \u0430\u043A\u043A\u0430\u0443\u043D\u0442\u0430."
-              );
+              this.logger.info("Official Web FCM registration acknowledged.");
             }
+            return true;
           } catch (error2) {
+            if (!App_default.privateMessageNotificationsEnabled) {
+              await App_default.clearPrivateMessagePushSubscription();
+              return false;
+            }
             console.error(
               "Official FCM Web probe failed",
               error2
@@ -37817,18 +43012,22 @@ ${message}
 
 \u041E\u0431\u044B\u0447\u043D\u044B\u0435 \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F \u0411\u0430\u0444\u0438\u0438 \u043F\u0440\u043E\u0434\u043E\u043B\u0436\u0430\u044E\u0442 \u0440\u0430\u0431\u043E\u0442\u0430\u0442\u044C. \u041F\u043E \u044D\u0442\u043E\u0439 \u043E\u0448\u0438\u0431\u043A\u0435 \u0440\u0435\u0448\u0438\u043C, \u043C\u043E\u0436\u043D\u043E \u043B\u0438 \u0438\u0441\u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u044C \u0440\u043E\u0434\u043D\u043E\u0439 Firebase \u0438\u043B\u0438 \u043D\u0443\u0436\u0435\u043D Web Push bridge.`
             );
+            return false;
           }
         }
         async #init() {
           this.call("connect");
           this.logger.info(`Connected to server`);
-          if (App_default.config.auth) {
-            await this.auth.auth();
-            this.syncPushNotificationWorkerState();
+          const socket = this.webSocket;
+          if (App_default.config.auth || this.auth.lastAuth) {
+            await this.auth.auth(App_default.config.auth || this.auth.lastAuth);
+            if (!this.currentSocket(socket)) return;
           } else {
             App_default.screen = new Authorization();
           }
+          if (this.canSend()) this.emit("ready");
           this.stopPrivateMessageUnreadPolling();
+          this.removeByKey("bafia-global-server-handler");
           this.on("message", async (data2) => {
             this.lastPacket = null;
             this.lastPacket = data2;
@@ -37910,56 +43109,114 @@ ${format_default(tsr, "genitive")}`, { height: 250 });
                 const e2 = prompt("\u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u043D\u043E\u0432\u044B\u0439 email");
               }
             }
-          });
+          }).key("bafia-global-server-handler");
           if (App_default.config.auth) {
-            window.setTimeout(
+            this.registrationTimer = window.setTimeout(
               () => {
-                void this.tryRegisterOfficialCloudMessagingToken();
+                if (this.currentSocket(socket) && this.roomRecoveryReadySocket === socket) void this.tryRegisterOfficialCloudMessagingToken();
               },
               1500
             );
           }
         }
-        send(type, data2) {
-          let d;
-          if (typeof type == "object") {
-            d = JSON.stringify(type);
-          } else {
-            d = JSON.stringify({ [PacketDataKeys_default.TYPE]: type, ...data2 });
-          }
-          this.webSocket.send(d);
-          try {
-            const json = JSON.parse(d);
-            if (json.ty == "sin" && json.pw && json.e) return;
-            if (PacketDataKeys_default.TOKEN in json && PacketDataKeys_default.USER_OBJECT_ID in json) {
-              delete json[PacketDataKeys_default.TOKEN];
-              this.logger.info("send", json);
-              return;
-            }
-          } catch {
-          }
-          this.logger.info("send", d);
+        pendingPackets = /* @__PURE__ */ new Map();
+        // Keep only channel names, never a reference to a closed screen.
+        abandonedReplies = /* @__PURE__ */ new Set();
+        replyChannel(types) {
+          if (types.includes(PacketDataKeys_default.ROOM_ENTER) || types.includes(PacketDataKeys_default.ROOM_STATISTICS)) return "room";
+          if (types.includes("pcmsr")) return "private";
+          if (types.includes("mmrr")) return "match";
+          return "";
         }
-        async awaitPacket(type, timeout = 1e7) {
-          return new Promise((resolve, reject) => {
-            const timer = setTimeout(() => {
-              this.off("message", onMessage);
-              reject(new Error(`awaitPacket timeout: ${type}`));
-            }, timeout);
-            const onMessage = (message) => {
-              if (typeof type == "string" ? message[PacketDataKeys_default.TYPE] == type : type.includes(message[PacketDataKeys_default.TYPE])) {
-                clearTimeout(timer);
-                this.off("message", onMessage);
-                resolve(message);
-              }
+        ambiguousReply(packet) {
+          if (!this.abandonedReplies.size) return false;
+          const channel = this.replyChannel([packet[PacketDataKeys_default.TYPE]]);
+          if (!channel || !this.abandonedReplies.has(channel)) return false;
+          const identifier = channel === "room" ? packet[PacketDataKeys_default.ROOM_OBJECT_ID] ?? packet[PacketDataKeys_default.ROOM]?.[PacketDataKeys_default.OBJECT_ID] ?? packet[PacketDataKeys_default.ROOM_STATISTICS]?.[PacketDataKeys_default.ROOM_OBJECT_ID] : channel === "private" ? packet[PacketDataKeys_default.FRIENDSHIP] : null;
+          const overlap = Array.from(this.pendingPackets.values()).includes(channel);
+          if (!overlap) {
+            this.abandonedReplies.delete(channel);
+            return true;
+          }
+          if (typeof identifier === "string" && identifier) return false;
+          this.webSocket.close();
+          return true;
+        }
+        authenticating;
+        currentSocket(socket) {
+          return this.isReconnectingEnabled && !!socket && socket === this.webSocket && socket.readyState === WebSocket.OPEN;
+        }
+        canSend() {
+          return this.currentSocket(this.webSocket) && this.authenticating !== this.webSocket;
+        }
+        // Never queue a command. true means handed to the open socket, not a server ACK.
+        send(type, data2) {
+          if (!this.canSend()) return false;
+          return this.writePacket(type, data2);
+        }
+        writePacket(type, data2) {
+          const socket = this.webSocket;
+          if (!this.currentSocket(socket)) return false;
+          const packet = typeof type === "string" ? { [PacketDataKeys_default.TYPE]: type, ...data2 } : type;
+          try {
+            socket.send(JSON.stringify(packet));
+          } catch {
+            this.logger.warn("\u0421\u0431\u043E\u0439 \u043E\u0442\u043F\u0440\u0430\u0432\u043A\u0438");
+            return false;
+          }
+          const kind = packet?.[PacketDataKeys_default.TYPE];
+          if (kind === PacketDataKeys_default.ADD_CLIENT_TO_FRIENDSHIP_LIST) {
+            const account = String(App_default.user?.objectId ?? "");
+            if (!this.friendshipSnapshotRequest || this.friendshipSnapshotRequest.socket !== socket || this.friendshipSnapshotRequest.account !== account)
+              this.friendshipSnapshotRequest = { socket, account, before: Date.now() };
+          }
+          if (kind !== "sin") this.logger.info("send", typeof kind === "string" ? kind : "untyped");
+          return this.currentSocket(socket);
+        }
+        cancelRequests() {
+          for (const cancel of this.pendingPackets.keys()) cancel();
+          this.abandonedReplies.clear();
+          this.authenticating = void 0;
+        }
+        async requirePacket(type, timeout) {
+          const packet = await this.awaitPacket(type, timeout);
+          if (!packet) throw new Error("\u0421\u0435\u0440\u0432\u0435\u0440 \u043D\u0435 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u043B \u043E\u043F\u0435\u0440\u0430\u0446\u0438\u044E");
+          return packet;
+        }
+        // Cancellation is a normal result. Detach all three callbacks even if dispatch
+        // is already iterating a snapshot of the old listeners.
+        awaitPacket(type, timeout = 12e3, signal, accepts) {
+          const socket = this.webSocket;
+          if (!this.currentSocket(socket) || signal?.aborted) return Promise.resolve(null);
+          const types = typeof type === "string" ? [type] : type;
+          const channel = this.replyChannel(types);
+          return new Promise((resolve) => {
+            const finish = (packet) => {
+              if (!this.pendingPackets.delete(cancel)) return;
+              if (channel && !packet && signal && this.currentSocket(socket)) this.abandonedReplies.add(channel);
+              if (packet && channel) this.abandonedReplies.delete(channel);
+              window.clearTimeout(timer);
+              listener.remove();
+              signal?.removeEventListener("abort", cancel);
+              resolve(packet);
             };
-            this.on("message", onMessage);
+            const cancel = () => finish(null);
+            const listener = this.on("message", (packet) => {
+              if (!this.currentSocket(socket)) return cancel();
+              if (types.includes(packet?.[PacketDataKeys_default.TYPE]) && (!accepts || accepts(packet))) finish(packet);
+            });
+            const timer = window.setTimeout(cancel, timeout);
+            this.pendingPackets.set(cancel, channel);
+            signal?.addEventListener("abort", cancel, { once: true });
           });
         }
         destroy() {
+          this.isReconnectingEnabled = false;
+          this.cancelRequests();
+          this.releaseSocketEvents();
           this.stopPrivateMessageUnreadPolling();
           this.removeAllEvents();
-          this.webSocket.close();
+          this.webSocket?.close();
         }
       };
     }
@@ -37967,12 +43224,12 @@ ${format_default(tsr, "genitive")}`, { height: 250 });
 
   // game/src/style.ts
   function apply(obj) {
-    for (const key2 in obj) {
-      const value2 = obj[key2];
+    for (const key3 in obj) {
+      const value2 = obj[key3];
       if (typeof value2 == "string") {
-        if (value2 == "@main-color") obj[key2] = `#d03a41`;
-        else if (value2 == "@main-text-color") obj[key2] = `#e1dcdc`;
-        else if (value2 == "@black-text-color") obj[key2] = `#121212`;
+        if (value2 == "@main-color") obj[key3] = `#d03a41`;
+        else if (value2 == "@main-text-color") obj[key3] = `#e1dcdc`;
+        else if (value2 == "@black-text-color") obj[key3] = `#121212`;
       } else if (typeof value2 == "object" && value2 !== null) {
         apply(value2);
       }
@@ -38041,13 +43298,13 @@ ${format_default(tsr, "genitive")}`, { height: 250 });
         };
         #isInitialized = false;
         #wrapObject(obj) {
-          for (const key2 in obj) {
-            if (obj.hasOwnProperty(key2)) {
-              let value2 = obj[key2];
-              if (typeof obj[key2] == "object" && obj[key2] !== null && !Array.isArray(obj[key2])) {
-                this.#wrapObject(obj[key2]);
+          for (const key3 in obj) {
+            if (obj.hasOwnProperty(key3)) {
+              let value2 = obj[key3];
+              if (typeof obj[key3] == "object" && obj[key3] !== null && !Array.isArray(obj[key3])) {
+                this.#wrapObject(obj[key3]);
               }
-              wrap(obj, key2, (v) => {
+              wrap(obj, key3, (v) => {
                 value2 = v;
                 this.write();
               }, () => value2);
@@ -38368,8 +43625,6 @@ ${getLogs().join("\n")}
   var RejoinCommand;
   var init_RejoinCommand = __esm({
     "game/src/command/RejoinCommand.ts"() {
-      init_PacketDataKeys();
-      init_md5();
       init_Bafia();
       init_App();
       init_Command();
@@ -38381,21 +43636,7 @@ ${getLogs().join("\n")}
           if (!Bafia_default.isRoom()) return Bafia_default.sendMessage("\u041D\u0435\u043E\u0431\u0445\u043E\u0434\u0438\u043C\u043E \u043D\u0430\u0445\u043E\u0434\u0438\u0442\u044C\u0441\u044F \u0432 \u043A\u043E\u043C\u043D\u0430\u0442\u0435");
           if (Bafia_default.isGame()) return Bafia_default.sendMessage("\u0418\u0433\u0440\u0430 \u043D\u0430\u0447\u0430\u043B\u0430\u0441\u044C");
           const rs = App_default.screen;
-          App_default.server.send(PacketDataKeys_default.REMOVE_PLAYER, {
-            [PacketDataKeys_default.ROOM_OBJECT_ID]: rs.roomObjectId
-          });
-          App_default.server.send(PacketDataKeys_default.ROOM_ENTER, {
-            [PacketDataKeys_default.ROOM_PASS]: rs.options.password ? md5salt(rs.options.password) : "",
-            [PacketDataKeys_default.ROOM_OBJECT_ID]: rs.roomObjectId
-          });
-          const stats = await rs.waitAndGetStats();
-          App_default.server.send(PacketDataKeys_default.CREATE_PLAYER, {
-            [PacketDataKeys_default.USER_OBJECT_ID]: App_default.user.objectId,
-            [PacketDataKeys_default.TOKEN]: App_default.user.token,
-            [PacketDataKeys_default.ROOM_OBJECT_ID]: rs.roomObjectId,
-            [PacketDataKeys_default.ROOM_MODEL_TYPE]: rs.modelType
-          });
-          return true;
+          return rs.manualRejoin();
         }
       };
     }
@@ -38442,6 +43683,7 @@ ${getLogs().join("\n")}
         components = [];
         #isInitialized = false;
         #orientationRepairTimers = [];
+        #orientationViewportWidth = window.innerWidth;
         /*
             Private-message notification foundation.
         
@@ -38464,22 +43706,67 @@ ${getLogs().join("\n")}
             event.data?.data ?? {}
           );
         };
+        get closeSignal() {
+          return this.#hostEvents.signal;
+        }
+        #tickTimer = 0;
+        #hostEvents = new AbortController();
+        #windowClose;
+        #focusTimers = /* @__PURE__ */ new Set();
+        #restoreTransform;
+        #pendingDelays = /* @__PURE__ */ new Map();
+        bindWindowClose() {
+          this.#windowClose?.remove();
+          this.#windowClose = this.win.on("close", () => this.destroy(false));
+        }
+        #afterFocus(callback, delay) {
+          const id = window.setTimeout(() => {
+            this.#focusTimers.delete(id);
+            if (this.isAlive) callback();
+          }, delay);
+          this.#focusTimers.add(id);
+        }
+        #delay(resolve, ms) {
+          if (!this.isAlive) {
+            resolve(false);
+            return 0;
+          }
+          const id = window.setTimeout(() => {
+            this.#pendingDelays.delete(id);
+            resolve(false);
+          }, ms);
+          this.#pendingDelays.set(id, () => resolve(false));
+          return id;
+        }
+        #cancelDelay(id) {
+          window.clearTimeout(id);
+          this.#pendingDelays.get(id)?.();
+          this.#pendingDelays.delete(id);
+        }
         #windowEvents = {
           popState: (e) => this.emit("popstate", e),
           focusOut: (e) => {
             if (isMobile() && isIOS()) {
-              setTimeout(() => {
+              const isEditable = (node) => node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement || node instanceof HTMLElement && node.isContentEditable;
+              if (isEditable(e.relatedTarget)) return;
+              this.#afterFocus(() => {
+                if (isEditable(document.activeElement)) return;
                 window.scrollTo(0, 0);
+                this.#restoreTransform ??= document.body.style.transform;
                 document.body.style.transform = "translateZ(0)";
-                setTimeout(() => {
-                  document.body.style.transform = "";
+                this.#afterFocus(() => {
+                  document.body.style.transform = this.#restoreTransform ?? "";
+                  this.#restoreTransform = void 0;
                 }, 50);
               }, 100);
             }
           },
-          orientationChange: () => {
-            if (!isMobile())
-              return;
+          orientationChange: (event) => {
+            if (!isMobile()) return;
+            const widthChanged = Math.abs(window.innerWidth - this.#orientationViewportWidth) > 20;
+            if (isIOS() && (event?.type === "orientationchange" || widthChanged))
+              this.screen?.dismissKeyboardForOrientation?.();
+            this.#orientationViewportWidth = window.innerWidth;
             this.#scheduleOrientationRepair();
           }
         };
@@ -38487,21 +43774,26 @@ ${getLogs().join("\n")}
           super();
           wrap(this, "title", (v) => this.win.title = `${v} - \u041C\u0430\u0444\u0438\u044F \u043E\u043D\u043B\u0430\u0439\u043D`);
           wrap(this, "screen", (v) => {
+            if (!this.isAlive) {
+              v?.destroy();
+              return;
+            }
             this.call("screenChange", v);
             this.screen?.destroy();
             this.element.appendChild(v.element);
             history.pushState({ screen: v.name }, v.name, "");
           });
           let dt = 0;
-          setInterval(() => {
+          this.#tickTimer = window.setInterval(() => {
             this.tick(dt);
             dt++;
           }, 50);
         }
         async init() {
-          if (this.#isInitialized) return;
+          if (!this.isAlive || this.#isInitialized) return;
           this.#isInitialized = true;
           await this.settings.init();
+          if (!this.isAlive) return;
           if (isMobile()) {
             if (this.settings.data.window.zoom > 0.9)
               this.settings.data.window.zoom = 0.6;
@@ -38512,8 +43804,14 @@ ${getLogs().join("\n")}
           }
           this.element.tabIndex = 0;
           this.element.style.zoom = this.settings.data.window.zoom + "";
-          this.element.appendChild(await style_default(`${this.config.path}/assets/styles/main.json`));
-          if (isMobile()) this.element.appendChild(await style_default(`${this.config.path}/assets/styles/mobile.json`));
+          const mainStyle = await style_default(`${this.config.path}/assets/styles/main.json`);
+          if (!this.isAlive) return;
+          this.element.appendChild(mainStyle);
+          if (isMobile()) {
+            const mobileStyle = await style_default(`${this.config.path}/assets/styles/mobile.json`);
+            if (!this.isAlive) return;
+            this.element.appendChild(mobileStyle);
+          }
           this.width = this.element.clientWidth;
           this.height = this.element.clientHeight;
           this.server = new Server();
@@ -38529,6 +43827,7 @@ ${getLogs().join("\n")}
           this.#initEvents();
           this.#initNotificationClickHandling();
           void this.#ensureNotificationServiceWorker();
+          if (localStorage.getItem(this.#privateMessageNotificationsStorageKey) === "0") void this.disablePrivateMessageNotifications();
           Bafia_default.init();
           if (navigator.storage && navigator.storage.persist && (isIOS() || isMacOS())) {
             const persisted = await navigator.storage.persisted();
@@ -38546,11 +43845,52 @@ ${getLogs().join("\n")}
           }
           return Notification.permission;
         }
-        disablePrivateMessageNotifications() {
-          localStorage.setItem(
-            this.#privateMessageNotificationsStorageKey,
-            "0"
-          );
+        async clearPrivateMessagePushSubscription() {
+          try {
+            if ("serviceWorker" in navigator) {
+              const registration = await navigator.serviceWorker.getRegistration(new URL("./", document.baseURI).toString());
+              if (registration?.pushManager) {
+                const subscription = await registration.pushManager.getSubscription();
+                if (subscription) await subscription.unsubscribe();
+                if (await registration.pushManager.getSubscription()) return false;
+              }
+              if (registration) {
+                try {
+                  const notifications = await registration.getNotifications();
+                  for (const notification of notifications) {
+                    if (notification.tag.startsWith("bafia-private-") || notification.tag.startsWith("bafia-official-")) notification.close();
+                  }
+                } catch {
+                }
+              }
+            }
+            localStorage.removeItem("bafia.officialCloudMessagingToken");
+            localStorage.removeItem("bafia.officialCloudMessagingTokenUser");
+            return true;
+          } catch (error2) {
+            console.warn("Could not unsubscribe private-message push", error2);
+            return false;
+          }
+        }
+        async disablePrivateMessageNotifications() {
+          localStorage.setItem(this.#privateMessageNotificationsStorageKey, "0");
+          const first = await this.clearPrivateMessagePushSubscription();
+          const pending = this.server?.officialPushRegistration;
+          if (!pending) return first;
+          let timer;
+          try {
+            const settled = await Promise.race([
+              pending.then(() => true, () => true),
+              new Promise((resolve) => {
+                timer = this.#delay(resolve, 12e3);
+              })
+            ]);
+            if (this.privateMessageNotificationsEnabled) return false;
+            const cleared = await this.clearPrivateMessagePushSubscription();
+            return settled && cleared;
+          } finally {
+            if (timer !== void 0) this.#cancelDelay(timer);
+          }
         }
         async enablePrivateMessageNotifications() {
           if (!window.isSecureContext) {
@@ -38577,7 +43917,15 @@ ${getLogs().join("\n")}
               this.#privateMessageNotificationsStorageKey,
               "1"
             );
-            return "enabled";
+            let timer;
+            try {
+              const activated = await Promise.race([this.server?.tryRegisterOfficialCloudMessagingToken() ?? Promise.resolve(false), new Promise((resolve) => {
+                timer = this.#delay(resolve, 15e3);
+              })]);
+              return activated ? "enabled-background" : "enabled";
+            } finally {
+              if (timer !== void 0) this.#cancelDelay(timer);
+            }
           } catch (error2) {
             console.error(
               "Notification enable error",
@@ -38625,13 +43973,17 @@ ${getLogs().join("\n")}
               }
             } catch {
             }
+            if (!this.privateMessageNotificationsEnabled) return false;
+            const shownAt = Date.now();
             await registration.showNotification(
               options.title || "\u041D\u043E\u0432\u043E\u0435 \u043B\u0438\u0447\u043D\u043E\u0435 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0435",
               {
                 body,
                 icon,
                 tag,
+                timestamp: shownAt,
                 data: {
+                  bafiaShownAt: shownAt,
                   kind: "bafia-private-message",
                   ...options.data ?? {}
                 }
@@ -38644,6 +43996,32 @@ ${getLogs().join("\n")}
               error2
             );
             return false;
+          }
+        }
+        async closeConfirmedPrivateNotifications(reads) {
+          const account = this.user?.objectId;
+          if (!account || !reads.length || !window.isSecureContext || !("serviceWorker" in navigator)) return;
+          try {
+            const registration = this.#notificationServiceWorkerRegistration ?? await navigator.serviceWorker.getRegistration(document.baseURI);
+            if (!registration || typeof registration.getNotifications !== "function" || this.user?.objectId !== account) return;
+            const tags = /* @__PURE__ */ new Map();
+            for (const read of reads) {
+              if (!read.friendship || !read.player || !Number.isFinite(read.before) || read.before <= 0) continue;
+              tags.set(`bafia-private-${read.friendship}`, read);
+              tags.set(`bafia-private-player-${read.player}`, read);
+            }
+            if (!tags.size) return;
+            for (const note of await registration.getNotifications()) {
+              if (this.user?.objectId !== account) return;
+              const read = tags.get(note.tag);
+              if (!read) continue;
+              const time3 = Number(note.data?.bafiaShownAt ?? note.timestamp);
+              if (!Number.isFinite(time3) || time3 <= 0 || time3 > read.before) continue;
+              if (note.data?.friendship && String(note.data.friendship) !== read.friendship) continue;
+              if (note.data?.playerObjectId && String(note.data.playerObjectId) !== read.player) continue;
+              note.close();
+            }
+          } catch {
           }
         }
         #initNotificationClickHandling() {
@@ -38693,12 +44071,8 @@ ${getLogs().join("\n")}
             if (this.server && this.user?.objectId && this.user?.token && this.server.webSocket?.readyState === WebSocket.OPEN) {
               break;
             }
-            await new Promise(
-              (resolve) => window.setTimeout(
-                resolve,
-                250
-              )
-            );
+            await new Promise((resolve) => this.#delay(resolve, 250));
+            if (!this.isAlive) return;
           }
           if (!this.server || !this.user?.objectId || !this.user?.token || this.server.webSocket?.readyState !== WebSocket.OPEN) {
             console.warn(
@@ -38791,10 +44165,35 @@ ${getLogs().join("\n")}
             );
           }
         }
+        repairOrientationWindow() {
+          const active2 = document.activeElement;
+          if (active2 instanceof HTMLInputElement || active2 instanceof HTMLTextAreaElement || active2 instanceof HTMLElement && active2.isContentEditable) return;
+          const screen = this.screen;
+          screen?.prepareOrientationLayout?.();
+          const frame = this.element.closest(".win");
+          const host = frame?.parentElement;
+          if (!isMobile() || !this.win?.isAlive || !this.win.isMaximum || this.win.hasTitleBar || !(frame instanceof HTMLElement) || !(host instanceof HTMLElement) || host.parentElement !== document.body || getComputedStyle(frame).position !== "absolute") return;
+          const scale2 = Number.parseFloat(getComputedStyle(document.body).zoom || "1");
+          if (!Number.isFinite(scale2) || scale2 < 0.25 || scale2 > 4 || window.innerWidth < 100 || window.innerHeight < 100) return;
+          const w = window.innerWidth / scale2, h = window.innerHeight / scale2;
+          const transition = frame.style.transition;
+          frame.style.transition = "none";
+          try {
+            if (Math.abs(this.win.width - w) > 0.5) this.win.width = w;
+            if (Math.abs(this.win.height - h) > 0.5) this.win.height = h;
+            if (Math.abs(host.getBoundingClientRect().height - window.innerHeight) > 2) host.style.height = h + "px";
+            void frame.offsetHeight;
+          } finally {
+            frame.style.transition = transition;
+          }
+        }
         #repairOrientationLayout() {
           if (!this.isAlive || !this.element) {
             return;
           }
+          const active2 = document.activeElement;
+          if (isIOS() && (active2 instanceof HTMLInputElement || active2 instanceof HTMLTextAreaElement || active2 instanceof HTMLElement && active2.isContentEditable)) return;
+          this.repairOrientationWindow();
           const zoom = this.settings.data.window.zoom;
           this.element.style.zoom = "";
           void this.element.offsetHeight;
@@ -38825,10 +44224,14 @@ ${getLogs().join("\n")}
         }
         async #loadImgs() {
           for (let i = 1; i < 11; i++) {
+            if (!this.isAlive) return;
             this.resources[`role_${i}`] = await fs_default.loadImageAsDataURL(`${this.config.path}/assets/textures/roles/${i}.png`);
           }
+          if (!this.isAlive) return;
           this.resources["unknownChat"] = await fs_default.loadImageAsDataURL(`${this.config.path}/assets/textures/roles/unknown_chat.png`);
+          if (!this.isAlive) return;
           this.resources["barmanChat"] = await fs_default.loadImageAsDataURL(`${this.config.path}/assets/textures/roles/barman_chat.png`);
+          if (!this.isAlive) return;
           this.resources["mafiaChat"] = await fs_default.loadImageAsDataURL(`${this.config.path}/assets/textures/roles/mafia_chat.png`);
         }
         #initCommands() {
@@ -38836,13 +44239,13 @@ ${getLogs().join("\n")}
           CommandManager_default.register(new RejoinCommand());
         }
         #initEvents() {
-          this.element.addEventListener("focus", (e) => this.emit("focus", e), true);
-          this.element.addEventListener("blur", (e) => this.emit("unfocus", e), true);
-          this.element.addEventListener("click", (e) => this.emit("click", e), true);
-          this.element.addEventListener("contextmenu", (e) => this.emit("contextmenu", e), true);
-          this.element.addEventListener("keydown", (e) => this.emit("keydown", e), true);
-          this.element.addEventListener("keyup", (e) => this.emit("keyup", e), true);
-          this.element.addEventListener("wheel", (e) => this.emit("wheel", e), true);
+          this.element.addEventListener("focus", (e) => this.emit("focus", e), { capture: true, signal: this.#hostEvents.signal });
+          this.element.addEventListener("blur", (e) => this.emit("unfocus", e), { capture: true, signal: this.#hostEvents.signal });
+          this.element.addEventListener("click", (e) => this.emit("click", e), { capture: true, signal: this.#hostEvents.signal });
+          this.element.addEventListener("contextmenu", (e) => this.emit("contextmenu", e), { capture: true, signal: this.#hostEvents.signal });
+          this.element.addEventListener("keydown", (e) => this.emit("keydown", e), { capture: true, signal: this.#hostEvents.signal });
+          this.element.addEventListener("keyup", (e) => this.emit("keyup", e), { capture: true, signal: this.#hostEvents.signal });
+          this.element.addEventListener("wheel", (e) => this.emit("wheel", e), { capture: true, signal: this.#hostEvents.signal });
           window.addEventListener("popstate", this.#windowEvents.popState, true);
           window.addEventListener("focusout", this.#windowEvents.focusOut, true);
           window.addEventListener(
@@ -38850,6 +44253,13 @@ ${getLogs().join("\n")}
             this.#windowEvents.orientationChange,
             true
           );
+          window.matchMedia("(orientation: portrait)").addEventListener?.("change", () => {
+            const active2 = document.activeElement;
+            if (active2 instanceof HTMLInputElement || active2 instanceof HTMLTextAreaElement || active2 instanceof HTMLElement && active2.isContentEditable) {
+              if (!isIOS() || Math.abs(window.innerWidth - this.#orientationViewportWidth) <= 20) return;
+            }
+            this.#windowEvents.orientationChange();
+          }, { signal: this.#hostEvents.signal });
           this.on("wheel", (e) => {
             if (isMacOS() ? e.metaKey : e.ctrlKey) {
               let zoom = parseFloat(this.element.style.zoom), oldZoom = zoom;
@@ -38885,7 +44295,6 @@ ${getLogs().join("\n")}
               }
             }
           });
-          this.win.on("close", () => this.destroy());
           this.on("popstate", () => {
             this.screen.emit("preBack");
             history.pushState({ back: true }, "back", "");
@@ -38914,6 +44323,14 @@ ${getLogs().join("\n")}
           return this.settings.data.window.zoom;
         }
         #destroyEvents() {
+          this.#windowClose?.remove();
+          this.#windowClose = void 0;
+          this.#hostEvents.abort();
+          for (const timer of this.#focusTimers) window.clearTimeout(timer);
+          this.#focusTimers.clear();
+          if (this.#restoreTransform !== void 0 && ["translateZ(0)", "translateZ(0px)"].includes(document.body.style.transform))
+            document.body.style.transform = this.#restoreTransform;
+          for (const id of this.#pendingDelays.keys()) this.#cancelDelay(id);
           this.removeAllEvents();
           if ("serviceWorker" in navigator) {
             navigator.serviceWorker.removeEventListener(
@@ -38921,8 +44338,8 @@ ${getLogs().join("\n")}
               this.#notificationServiceWorkerMessage
             );
           }
-          window.removeEventListener("popstate", this.#windowEvents.popState);
-          window.removeEventListener("focusout", this.#windowEvents.focusOut);
+          window.removeEventListener("popstate", this.#windowEvents.popState, true);
+          window.removeEventListener("focusout", this.#windowEvents.focusOut, true);
           window.removeEventListener(
             "orientationchange",
             this.#windowEvents.orientationChange,
@@ -38935,19 +44352,27 @@ ${getLogs().join("\n")}
           }
           this.#orientationRepairTimers = [];
         }
-        destroy() {
+        destroy(closeWindow = true) {
           if (!this.isAlive) return;
           this.isAlive = false;
-          this.win.close();
-          this.resources = {};
-          this.components.forEach((e) => e.destroy());
-          this.boxs.forEach((e) => e.destroy());
-          this.element.remove();
+          window.clearInterval(this.#tickTimer);
           this.#destroyEvents();
-          this.server.destroy();
-          if (this.settings.data.developer) {
-            window["apps"].splice(this.appId, 1);
+          this.server?.destroy();
+          const children = [this.screen, ...this.boxs, ...this.components];
+          for (const child of new Set(children)) {
+            try {
+              child?.destroy();
+            } catch (error2) {
+              console.warn("Cleanup failed", error2);
+            }
           }
+          this.screen = void 0;
+          this.boxs.length = this.components.length = 0;
+          this.resources = {};
+          this.element?.remove();
+          const apps = window.apps;
+          if (Array.isArray(apps) && apps.includes(this)) apps.splice(apps.indexOf(this), 1);
+          if (closeWindow) this.win?.close();
         }
       };
       App_default = new App();
@@ -38972,8 +44397,8 @@ ${getLogs().join("\n")}
     userAgent: null
   };
   var config = defaultConfig;
-  function get(key2) {
-    return config[key2] == void 0 ? defaultConfig[key2] : config[key2];
+  function get(key3) {
+    return config[key3] == void 0 ? defaultConfig[key3] : config[key3];
   }
   function config_default(replaceConfig) {
     if (replaceConfig)
@@ -38996,6 +44421,7 @@ ${getLogs().join("\n")}
     App_default.config = config_default(conf);
     App_default.win = win;
     App_default.element = element;
+    App_default.bindWindowClose();
     await fs_default.init("Indexeddb");
     await App_default.init();
   };

@@ -941,6 +941,7 @@ export default class Room extends Screen {
       const connected = await this.loadTable(socket);
       if (connected && current() && !this.isInitialized) await this.finishInit();
     } finally {
+      if (this.initialKnownRoles?.socket === socket) this.discardKnownRoleCapture();
       if (this.loadSocket === socket) {
         this.roomReconnectInProgress = false;
         if (!this.lifecycleClosed && !this.isInitialized && !App.server.currentSocket(socket)) {
@@ -982,6 +983,7 @@ export default class Room extends Screen {
     this.admitted = true;
     if (!this.roomObjectId) return this.joinProblem("Сервер не подтвердил номер комнаты.");
     const counters = this.readPacket(PacketDataKeys.PLAYERS_STAT, 1500, p => this.acceptsRoom(p));
+    this.beginKnownRoleCapture(socket, !!stats);
     if (!this.attachPlayer()) return this.joinProblem("Не удалось подключиться к комнате.");
     if (!stats) stats = await this.readPacket(PacketDataKeys.ROOM_STATISTICS, 10000, p => this.acceptsRoom(p));
     if (!current()) return false;
@@ -1061,6 +1063,7 @@ export default class Room extends Screen {
         self.updateWaitingStatus();
         self.updatePlayersWaiting(rs[PacketDataKeys.PLAYERS]);
       }
+      self.finishKnownRoleCapture();
     }
     if (this.isInitialized) preInit(); else this.preInitCallback = preInit;
     return true;
@@ -1212,6 +1215,76 @@ export default class Room extends Screen {
     }
 
     return stats;
+  }
+
+  private initialKnownRoles?: {socket:WebSocket;account:string;viewer:string;room:string;afterSnapshot:boolean;ambiguousSnapshot:boolean;packets:{rows:any[];reset:boolean;after:boolean}[]};
+  private cleanKnownRoleRows(rows:any):any[]|null {
+    if(!Array.isArray(rows)||rows.length>128)return null;
+    const id=(v:any)=>typeof v==='string'&&!!v.trim();
+    if(rows.some(r=>!r||typeof r!=='object'||Array.isArray(r)||(!id(r[PacketDataKeys.PLAYER_OBJECT_ID])&&!id(r[PacketDataKeys.USER_OBJECT_ID]))||(r[PacketDataKeys.PLAYER_OBJECT_ID]!=null&&!id(r[PacketDataKeys.PLAYER_OBJECT_ID]))||(r[PacketDataKeys.USER_OBJECT_ID]!=null&&!id(r[PacketDataKeys.USER_OBJECT_ID]))||!Number.isInteger(r[PacketDataKeys.ROLE])||r[PacketDataKeys.ROLE]<0||r[PacketDataKeys.ROLE]>11))return null;
+    return rows.map(r=>({[PacketDataKeys.PLAYER_OBJECT_ID]:r[PacketDataKeys.PLAYER_OBJECT_ID],[PacketDataKeys.USER_OBJECT_ID]:r[PacketDataKeys.USER_OBJECT_ID],[PacketDataKeys.ROLE]:r[PacketDataKeys.ROLE]}));
+  }
+  private knownRolePlayerId(row:any):string {
+    const pid=row[PacketDataKeys.PLAYER_OBJECT_ID],uid=row[PacketDataKeys.USER_OBJECT_ID];
+    const p=pid==null?'':this.rolePlayerId({[PacketDataKeys.PLAYER_OBJECT_ID]:pid});
+    const u=uid==null?'':this.rolePlayerId({[PacketDataKeys.USER_OBJECT_ID]:uid});
+    if((pid!=null&&!p)||(uid!=null&&!u)||(p&&u&&p!==u))return '';
+    const id=p||u;
+    return id&&this.players.filter(entry=>entry?.[PacketDataKeys.PLAYER_USER]?.[PacketDataKeys.PLAYER_OBJECT_ID]===id).length===1?id:'';
+  }
+  private knownRoleReset(data:any):boolean|null {
+    const flag=data?.rset;
+    if(flag===undefined||flag===null||flag===false||flag===0||flag==='0'||flag==='false')return false;
+    if(flag===true||flag===1||flag==='1'||flag==='true')return true;
+    return null;
+  }
+  private discardKnownRoleCapture(){this.initialKnownRoles=undefined;this.removeByKey('bafia-initial-known-roles');}
+  private beginKnownRoleCapture(socket:WebSocket,afterSnapshot:boolean){
+    this.discardKnownRoleCapture();
+    const capture:NonNullable<Room['initialKnownRoles']>={socket,account:String(App.user.objectId??''),viewer:String(App.user.playerObjectId??''),room:String(this.roomObjectId),afterSnapshot,ambiguousSnapshot:false,packets:[]};
+    this.initialKnownRoles=capture;
+    this.on('message',data=>{
+      if(this.initialKnownRoles!==capture||!this.currentLoad(socket)||!this.acceptsRoom(data)||String(this.roomObjectId)!==capture.room||String(App.user.objectId??'')!==capture.account||String(App.user.playerObjectId??'')!==capture.viewer)return;
+      if(data?.[PacketDataKeys.TYPE]===PacketDataKeys.ROOM_STATISTICS&&Array.isArray(data?.[PacketDataKeys.ROOM_STATISTICS]?.[PacketDataKeys.PLAYERS])){if(capture.afterSnapshot){capture.ambiguousSnapshot=true;capture.packets.length=0;}capture.afterSnapshot=true;}
+      const type=data?.[PacketDataKeys.TYPE];
+      if(type===PacketDataKeys.GAME_FINISHED||(type===PacketDataKeys.GAME_STATUS&&Number(data?.[PacketDataKeys.GAME_STATUS]?.[PacketDataKeys.STATUS])!==3)||(type===PacketDataKeys.ROOM_STATISTICS&&data?.[PacketDataKeys.ROOM_STATISTICS]?.[PacketDataKeys.GAME_STATUS]?.[PacketDataKeys.STATUS]!=null&&Number(data[PacketDataKeys.ROOM_STATISTICS][PacketDataKeys.GAME_STATUS][PacketDataKeys.STATUS])!==3)){capture.ambiguousSnapshot=true;capture.packets.length=0;return;}
+      if(capture.ambiguousSnapshot||![PacketDataKeys.PLAYER_ROLES,PacketDataKeys.USER_DATA].includes(type))return;
+      const incoming=type===PacketDataKeys.USER_DATA?data[PacketDataKeys.PLAYERS_DATA]:data[PacketDataKeys.PLAYER_ROLES];
+      if(!Array.isArray(incoming))return;
+      const selected=type===PacketDataKeys.USER_DATA?incoming.filter(r=>r?.[PacketDataKeys.ROLE]!=null):incoming;
+      if(!selected.length&&type===PacketDataKeys.USER_DATA)return;
+      const rows=this.cleanKnownRoleRows(selected),reset=type===PacketDataKeys.PLAYER_ROLES?this.knownRoleReset(data):false;
+      if(rows===null||reset===null)return;
+      if(reset)capture.packets.length=0;
+      capture.packets.push({rows,reset,after:capture.afterSnapshot});
+      if(capture.packets.length>32)capture.packets.shift();
+    }).key('bafia-initial-known-roles');
+  }
+  private finishKnownRoleCapture(){
+    const c=this.initialKnownRoles;this.discardKnownRoleCapture();
+    if(!c||!c.afterSnapshot||c.ambiguousSnapshot||!this.currentLoad(c.socket)||c.room!==String(this.roomObjectId)||c.account!==String(App.user.objectId??'')||c.viewer!==String(this.viewerPlayerId()??'')||!this.isGame||this.isHistory||!c.viewer||this.confirmedViewer!==c.viewer||!this.me())return;
+    const snapshotRoles=new Set(Object.entries(this.playersData).filter(([,p])=>p.role!=null).map(([id])=>id));
+    for(const p of c.packets){
+      const identities=p.rows.map(row=>this.knownRolePlayerId(row));if(identities.some(id=>!id)||new Set(identities).size!==identities.length)continue;
+      const ownIndex=identities.indexOf(c.viewer);
+      if(!p.after&&ownIndex>=0&&snapshotRoles.has(c.viewer)&&p.rows[ownIndex][PacketDataKeys.ROLE]!==this.me().role)continue;
+      const rows=p.after?p.rows:p.rows.filter((_,i)=>!snapshotRoles.has(identities[i]));
+      this.applyKnownRolePacket(rows,p.after&&p.reset);
+    }
+  }
+  private applyKnownRolePacket(raw:any,reset:boolean){
+    if(this.isHistory||!this.isGame||!this.currentLoad(App.server.webSocket)||!this.viewerPlayerId()||this.confirmedViewer!==this.viewerPlayerId()||!this.me())return false;
+    const rows=this.cleanKnownRoleRows(raw);if(rows===null)return false;
+    const ids=rows.map(row=>this.knownRolePlayerId(row));if(ids.some(id=>!id)||new Set(ids).size!==ids.length)return false;
+    const viewer=this.viewerPlayerId(),me=this.me(),before=me.role,selfIndex=ids.indexOf(viewer),own=selfIndex<0?undefined:rows[selfIndex][PacketDataKeys.ROLE];
+    if(!(before>0)&&!(own>0))return false;
+    const roleChanged=own!==undefined&&before>0&&own!==before;
+    if(reset||roleChanged){this.knownMafiaRoles.clear();this.pendingRoleRows.length=0;for(const [id,p] of Object.entries(this.playersData))if(id!==viewer)p.role=undefined;}
+    let changed=reset||roleChanged;
+    if(selfIndex>=0){me.role=own;me.preRole=undefined;changed=true;}
+    if(!(me.role>0))return changed;
+    for(let i=0;i<rows.length;i++){const id=ids[i];if(id===viewer)continue;const role=rows[i][PacketDataKeys.ROLE],p=this.playersData[id];p.role=role;p.preRole=undefined;if(role===0)this.knownMafiaRoles.delete(id);changed=true;}
+    return changed;
   }
 
   pendingRoleRows: any[] = [];
@@ -1650,6 +1723,20 @@ export default class Room extends Screen {
         this.setTimeout('bafia-result-recheck', () => this.showEndGameResultIfReady(), 800);
 
       } else if(data[PacketDataKeys.TYPE] == PacketDataKeys.PLAYER_ROLES){
+        if(this.initialKnownRoles)return;
+        if(this.status===3){
+          const reset=this.knownRoleReset(data);
+          if(reset!==null&&this.applyKnownRolePacket(data[PacketDataKeys.PLAYER_ROLES],reset)){
+            this.updatePlayersGame();this.showEndGameResultIfReady();
+          }
+          return;
+        }
+        if(this.status===2){
+          const rows=this.cleanKnownRoleRows(data[PacketDataKeys.PLAYER_ROLES]),reset=this.knownRoleReset(data);
+          if(rows!==null&&reset!==null){if(reset)this.pendingRoleRows.length=0;this.queueEarlyRoles(rows);}
+          return;
+        }
+        if(this.status!==4)return;
         /*
           The server reveals every player's real role at the end.
           The old code updated playersData but never repainted the right panel,

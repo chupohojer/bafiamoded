@@ -22855,6 +22855,7 @@ prepareOrientationLayout() {
                     await this.finishInit();
             }
             finally {
+                if (this.initialKnownRoles?.socket === socket) this.discardKnownRoleCapture();
                 if (this.loadSocket === socket) {
                     this.roomReconnectInProgress = false;
                     if (!this.lifecycleClosed && !this.isInitialized && !App_default.server.currentSocket(socket)) {
@@ -22897,6 +22898,7 @@ prepareOrientationLayout() {
             if (!this.roomObjectId)
                 return this.joinProblem("Сервер не подтвердил номер комнаты.");
             const counters = this.readPacket(PacketDataKeys_default.PLAYERS_STAT, 1500, p => this.acceptsRoom(p));
+            this.beginKnownRoleCapture(socket, !!stats);
             if (!this.attachPlayer())
                 return this.joinProblem("Не удалось подключиться к комнате.");
             if (!stats)
@@ -22975,6 +22977,7 @@ prepareOrientationLayout() {
               self2.updateWaitingStatus();
               self2.updatePlayersWaiting(rs[PacketDataKeys_default.PLAYERS]);
             }
+            self2.finishKnownRoleCapture();
           }
             if (this.isInitialized)
                 preInit();
@@ -23068,6 +23071,133 @@ prepareOrientationLayout() {
           }
           return stats;
         }
+
+    initialKnownRoles;
+    cleanKnownRoleRows(rows) {
+        if (!Array.isArray(rows) || rows.length > 128) return null;
+        const id = (v)=>typeof v === 'string' && !!v.trim();
+        if (rows.some((r)=>!r || typeof r !== 'object' || Array.isArray(r) || !id(r[PacketDataKeys_default.PLAYER_OBJECT_ID]) && !id(r[PacketDataKeys_default.USER_OBJECT_ID]) || r[PacketDataKeys_default.PLAYER_OBJECT_ID] != null && !id(r[PacketDataKeys_default.PLAYER_OBJECT_ID]) || r[PacketDataKeys_default.USER_OBJECT_ID] != null && !id(r[PacketDataKeys_default.USER_OBJECT_ID]) || !Number.isInteger(r[PacketDataKeys_default.ROLE]) || r[PacketDataKeys_default.ROLE] < 0 || r[PacketDataKeys_default.ROLE] > 11)) return null;
+        return rows.map((r)=>({
+                [PacketDataKeys_default.PLAYER_OBJECT_ID]: r[PacketDataKeys_default.PLAYER_OBJECT_ID],
+                [PacketDataKeys_default.USER_OBJECT_ID]: r[PacketDataKeys_default.USER_OBJECT_ID],
+                [PacketDataKeys_default.ROLE]: r[PacketDataKeys_default.ROLE]
+            }));
+    }
+    knownRolePlayerId(row) {
+        const pid = row[PacketDataKeys_default.PLAYER_OBJECT_ID], uid = row[PacketDataKeys_default.USER_OBJECT_ID];
+        const p = pid == null ? '' : this.rolePlayerId({
+            [PacketDataKeys_default.PLAYER_OBJECT_ID]: pid
+        });
+        const u = uid == null ? '' : this.rolePlayerId({
+            [PacketDataKeys_default.USER_OBJECT_ID]: uid
+        });
+        if (pid != null && !p || uid != null && !u || p && u && p !== u) return '';
+        const id = p || u;
+        return id && this.players.filter((entry)=>entry?.[PacketDataKeys_default.PLAYER_USER]?.[PacketDataKeys_default.PLAYER_OBJECT_ID] === id).length === 1 ? id : '';
+    }
+    knownRoleReset(data) {
+        const flag = data?.rset;
+        if (flag === undefined || flag === null || flag === false || flag === 0 || flag === '0' || flag === 'false') return false;
+        if (flag === true || flag === 1 || flag === '1' || flag === 'true') return true;
+        return null;
+    }
+    discardKnownRoleCapture() {
+        this.initialKnownRoles = undefined;
+        this.removeByKey('bafia-initial-known-roles');
+    }
+    beginKnownRoleCapture(socket, afterSnapshot) {
+        this.discardKnownRoleCapture();
+        const capture = {
+            socket,
+            account: String(App_default.user.objectId ?? ''),
+            viewer: String(App_default.user.playerObjectId ?? ''),
+            room: String(this.roomObjectId),
+            afterSnapshot,
+            ambiguousSnapshot: false,
+            packets: []
+        };
+        this.initialKnownRoles = capture;
+        this.on('message', (data)=>{
+            if (this.initialKnownRoles !== capture || !this.currentLoad(socket) || !this.acceptsRoom(data) || String(this.roomObjectId) !== capture.room || String(App_default.user.objectId ?? '') !== capture.account || String(App_default.user.playerObjectId ?? '') !== capture.viewer) return;
+            if (data?.[PacketDataKeys_default.TYPE] === PacketDataKeys_default.ROOM_STATISTICS && Array.isArray(data?.[PacketDataKeys_default.ROOM_STATISTICS]?.[PacketDataKeys_default.PLAYERS])) {
+                if (capture.afterSnapshot) {
+                    capture.ambiguousSnapshot = true;
+                    capture.packets.length = 0;
+                }
+                capture.afterSnapshot = true;
+            }
+            const type = data?.[PacketDataKeys_default.TYPE];
+            if (type === PacketDataKeys_default.GAME_FINISHED || type === PacketDataKeys_default.GAME_STATUS && Number(data?.[PacketDataKeys_default.GAME_STATUS]?.[PacketDataKeys_default.STATUS]) !== 3 || type === PacketDataKeys_default.ROOM_STATISTICS && data?.[PacketDataKeys_default.ROOM_STATISTICS]?.[PacketDataKeys_default.GAME_STATUS]?.[PacketDataKeys_default.STATUS] != null && Number(data[PacketDataKeys_default.ROOM_STATISTICS][PacketDataKeys_default.GAME_STATUS][PacketDataKeys_default.STATUS]) !== 3) {
+                capture.ambiguousSnapshot = true;
+                capture.packets.length = 0;
+                return;
+            }
+            if (capture.ambiguousSnapshot || ![
+                PacketDataKeys_default.PLAYER_ROLES,
+                PacketDataKeys_default.USER_DATA
+            ].includes(type)) return;
+            const incoming = type === PacketDataKeys_default.USER_DATA ? data[PacketDataKeys_default.PLAYERS_DATA] : data[PacketDataKeys_default.PLAYER_ROLES];
+            if (!Array.isArray(incoming)) return;
+            const selected = type === PacketDataKeys_default.USER_DATA ? incoming.filter((r)=>r?.[PacketDataKeys_default.ROLE] != null) : incoming;
+            if (!selected.length && type === PacketDataKeys_default.USER_DATA) return;
+            const rows = this.cleanKnownRoleRows(selected), reset = type === PacketDataKeys_default.PLAYER_ROLES ? this.knownRoleReset(data) : false;
+            if (rows === null || reset === null) return;
+            if (reset) capture.packets.length = 0;
+            capture.packets.push({
+                rows,
+                reset,
+                after: capture.afterSnapshot
+            });
+            if (capture.packets.length > 32) capture.packets.shift();
+        }).key('bafia-initial-known-roles');
+    }
+    finishKnownRoleCapture() {
+        const c = this.initialKnownRoles;
+        this.discardKnownRoleCapture();
+        if (!c || !c.afterSnapshot || c.ambiguousSnapshot || !this.currentLoad(c.socket) || c.room !== String(this.roomObjectId) || c.account !== String(App_default.user.objectId ?? '') || c.viewer !== String(this.viewerPlayerId() ?? '') || !this.isGame || this.isHistory || !c.viewer || this.confirmedViewer !== c.viewer || !this.me()) return;
+        const snapshotRoles = new Set(Object.entries(this.playersData).filter(([, p])=>p.role != null).map(([id])=>id));
+        for (const p of c.packets){
+            const identities = p.rows.map((row)=>this.knownRolePlayerId(row));
+            if (identities.some((id)=>!id) || new Set(identities).size !== identities.length) continue;
+            const ownIndex = identities.indexOf(c.viewer);
+            if (!p.after && ownIndex >= 0 && snapshotRoles.has(c.viewer) && p.rows[ownIndex][PacketDataKeys_default.ROLE] !== this.me().role) continue;
+            const rows = p.after ? p.rows : p.rows.filter((_, i)=>!snapshotRoles.has(identities[i]));
+            this.applyKnownRolePacket(rows, p.after && p.reset);
+        }
+    }
+    applyKnownRolePacket(raw, reset) {
+        if (this.isHistory || !this.isGame || !this.currentLoad(App_default.server.webSocket) || !this.viewerPlayerId() || this.confirmedViewer !== this.viewerPlayerId() || !this.me()) return false;
+        const rows = this.cleanKnownRoleRows(raw);
+        if (rows === null) return false;
+        const ids = rows.map((row)=>this.knownRolePlayerId(row));
+        if (ids.some((id)=>!id) || new Set(ids).size !== ids.length) return false;
+        const viewer = this.viewerPlayerId(), me = this.me(), before = me.role, selfIndex = ids.indexOf(viewer), own = selfIndex < 0 ? undefined : rows[selfIndex][PacketDataKeys_default.ROLE];
+        if (!(before > 0) && !(own > 0)) return false;
+        const roleChanged = own !== undefined && before > 0 && own !== before;
+        if (reset || roleChanged) {
+            this.knownMafiaRoles.clear();
+            this.pendingRoleRows.length = 0;
+            for (const [id, p] of Object.entries(this.playersData))if (id !== viewer) p.role = undefined;
+        }
+        let changed = reset || roleChanged;
+        if (selfIndex >= 0) {
+            me.role = own;
+            me.preRole = undefined;
+            changed = true;
+        }
+        if (!(me.role > 0)) return changed;
+        for(let i = 0; i < rows.length; i++){
+            const id = ids[i];
+            if (id === viewer) continue;
+            const role = rows[i][PacketDataKeys_default.ROLE], p = this.playersData[id];
+            p.role = role;
+            p.preRole = undefined;
+            if (role === 0) this.knownMafiaRoles.delete(id);
+            changed = true;
+        }
+        return changed;
+    }
+
   pendingRoleRows = [];
   // Match role updates to the current roster, never to a name or a new phantom card.
   rolePlayerId(row) {
@@ -23389,6 +23519,20 @@ prepareOrientationLayout() {
               this.setTimeout("bafia-result-check", () => this.showEndGameResultIfReady(), 250);
               this.setTimeout("bafia-result-recheck", () => this.showEndGameResultIfReady(), 800);
             } else if (data2[PacketDataKeys_default.TYPE] == PacketDataKeys_default.PLAYER_ROLES) {
+        if(this.initialKnownRoles)return;
+        if(this.status===3){
+          const reset=this.knownRoleReset(data2);
+          if(reset!==null&&this.applyKnownRolePacket(data2[PacketDataKeys_default.PLAYER_ROLES],reset)){
+            this.updatePlayersGame();this.showEndGameResultIfReady();
+          }
+          return;
+        }
+        if(this.status===2){
+          const rows=this.cleanKnownRoleRows(data2[PacketDataKeys_default.PLAYER_ROLES]),reset=this.knownRoleReset(data2);
+          if(rows!==null&&reset!==null){if(reset)this.pendingRoleRows.length=0;this.queueEarlyRoles(rows);}
+          return;
+        }
+        if(this.status!==4)return;
               for (const pl of data2[PacketDataKeys_default.PLAYER_ROLES]) {
                 const puo = String(
                   pl[PacketDataKeys_default.PLAYER_OBJECT_ID] ?? pl[PacketDataKeys_default.USER_OBJECT_ID] ?? ""

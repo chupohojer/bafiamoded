@@ -47750,7 +47750,7 @@ Telegram \u043A\u0430\u043D\u0430\u043B: <a href="https://t.me/bafiaonline">t.me
       delete window['main'];
       // A failed script must never fall through to the previous edition's entry point.
       this.editionLoaded = true;
-      await createScript({ src: this.edition === 'classic' ? editionPath + '?v=classic-2' : editionPath + '?v=' + Date.now() });
+      await createScript({ src: this.edition === 'classic' ? editionPath + '?v=classic-v186' : editionPath + '?v=' + Date.now() });
       if (typeof window['main'] !== 'function') throw new Error('Missing game entry point');
     } catch {
       this.win?.unlock();
