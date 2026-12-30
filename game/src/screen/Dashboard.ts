@@ -1203,6 +1203,7 @@ function updateInfo() {
   goldCoinsValue.textContent = `${App.user.goldCoins}`;
 
   const vipValue = String(dashboardVipVariant ?? '').trim();
+  vipBadge.classList.toggle('bfd-vip-active',!!vipValue&&vipValue!=='0');
 
   if(vipValue && vipValue !== '0') {
     vipBadge.textContent =
@@ -3131,6 +3132,8 @@ bottomMenu.appendChild(btnShop);
 .bfd-bio{display:contents}.bfd-identity .bfd-nickrow{grid-area:nick;align-self:end}.bfd-identity .bfd-quick{grid-area:tools;align-self:start}.bfd-identity .bfd-backpack{grid-area:bag;justify-self:end}
 .bfd-nickrow{display:flex;align-items:center;gap:4px;flex-wrap:wrap;min-width:0;position:relative;isolation:isolate;z-index:0}
 .bfd-nickrow>*{max-width:100%}
+.bfd-nickrow{--bfd-nick-reserve:18px}
+.bfd-nickrow:has(>.bfd-vip-active){--bfd-nick-reserve:54px}
 .bfd-nick{font-size:25px;font-weight:800;line-height:1.12;letter-spacing:-.03em;white-space:normal;overflow-wrap:anywhere;min-width:0;text-align:left}
 .bfd-rank{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:3px 6px;align-items:center;padding-top:7px;border-top:1px solid #dba8ac35;min-width:0}
 .bfd-rank img{width:20px;height:20px;object-fit:contain}
@@ -3267,8 +3270,8 @@ bottomMenu.appendChild(btnShop);
     gap:5px;
     pointer-events:none;
   }
-  .bfd-player.bfd-panorama .bfd-nickrow>div{min-width:0!important}
-  .bfd-player.bfd-panorama .bfd-nickrow:has([data-bafia-username-animation]) .bfd-nick{font-size:clamp(18px,5cqi,25px)!important}
+  .bfd-player.bfd-panorama .bfd-nickrow>div:not(:has([data-bafia-username-animation])){min-width:0!important}
+  .bfd-player.bfd-panorama .bfd-nickrow:has([data-bafia-username-animation]) .bfd-nick{font-size:clamp(18px,5cqi,25px)!important;text-align:center}
   .bfd-player.bfd-panorama .bfd-nickrow:after{
     content:"";width:6px;height:6px;flex:none;
     border:solid #ffd1b5;border-width:2px 2px 0 0;
@@ -3339,6 +3342,16 @@ bottomMenu.appendChild(btnShop);
   .bfd-player.bfd-panorama .bfd-nick{font-size:19px!important}
   .bfd-player.bfd-panorama .bfd-nickrow>div:has([data-bafia-username-animation]){padding-inline:5px!important}
   .bfd-player.bfd-panorama .bfd-nickrow>span{font-size:18px!important}
+}
+
+/* Animated nicknames need the same wide plate on narrow banners. Reuse the
+   empty upper area for the two controls only when the animation would compete
+   for width; keep the profile hit target over the entire nickname row. */
+@container (min-width:311px) and (max-width:450px){
+  #bfd-dashboard .bfd-player.bfd-panorama:has(.bfd-nickrow [data-bafia-username-animation]) .bfd-identity .bfd-nickrow{grid-area:3/4/4/7}
+  #bfd-dashboard .bfd-player.bfd-panorama:has(.bfd-nickrow [data-bafia-username-animation]) .bfd-quick button.bfd-icon-action:first-child{grid-area:3/4/4/7}
+  #bfd-dashboard .bfd-player.bfd-panorama:has(.bfd-nickrow [data-bafia-username-animation]) .bfd-identity .bfd-backpack{grid-area:1/5;align-self:end;top:0}
+  #bfd-dashboard .bfd-player.bfd-panorama:has(.bfd-nickrow [data-bafia-username-animation]) .bfd-quick button:last-child{grid-area:1/6;align-self:end;top:0}
 }
 
 /* Duet, with the requested larger Rooms tile. Banner selectors unchanged. */
@@ -3552,7 +3565,7 @@ bottomMenu.appendChild(btnShop);
           borderRadius: "9px"
         }
       );
-    if(nickWrap.style.minWidth)nickWrap.style.minWidth='min(100%, '+nickWrap.style.minWidth+')';nickWrap.style.flexShrink='1';
+    if(nickWrap.style.minWidth)nickWrap.style.minWidth='min('+nickWrap.style.minWidth+', max(0px, calc(100% - var(--bfd-nick-reserve, 54px))))';nickWrap.style.flexShrink='1';
     if(!dashboardDecorations?.['3']?.['1'] && !dashboardDecorations?.['1']?.['1'] && !dashboardDecorations?.['0']?.['2']) nick.style.color='#fff4e9';
     } catch(error) {
       console.warn(

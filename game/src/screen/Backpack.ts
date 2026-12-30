@@ -7,7 +7,7 @@ import Shop from "./Shop";
 import Screen from "./Screen";
 import lottie from "lottie-web";
 
-import { getUsernameAnimationAsset, usernameLottieInput, USERNAME_ANIMATION_ASPECT } from "../utils/Decorations";
+import { getUsernameAnimationAsset, usernameLottieInput, USERNAME_ANIMATION_ASPECT, directLightningTint } from "../utils/Decorations";
 
 
 function androidColorToCss(color?: string) {
@@ -77,6 +77,7 @@ function renderTintedLottie(
     animation.addEventListener("DOMLoaded", () => {
       const svg = container.querySelector("svg");
       if(!svg) return;
+      if(directLightningTint(svg, animationData, color)) return;
 
       const rootGroup = svg.querySelector("g");
       if(!rootGroup) return;

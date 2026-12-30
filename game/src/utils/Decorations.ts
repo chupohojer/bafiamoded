@@ -206,17 +206,69 @@ export function neutralAnimationTone(color: unknown): number | null {
   return high - low <= 18 ? (high + low) / 2 : null;
 }
 
+// Keep the Android plate and the selected fill exactly as received. A narrow
+// halo on low-contrast neutral particles does not touch text or backgrounds.
+export function neutralAnimationShadow(color: unknown, background: unknown = undefined): string {
+  const tone = neutralAnimationTone(color);
+  if (tone === null) return 'none';
+  const hex = String(background ?? '');
+  if (/^#(?:[0-9a-f]{6}|[0-9a-f]{8})$/i.test(hex) && (hex.length === 7 || parseInt(hex.slice(1, 3), 16) >= 192)) {
+    const rgb = hex.slice(-6);
+    const [r,g,b] = [0,2,4].map(i => parseInt(rgb.slice(i,i+2),16));
+    const bgTone = .2126*r + .7152*g + .0722*b;
+    if (Math.abs(tone - bgTone) >= 75) return 'none';
+    return bgTone < 128 ? 'drop-shadow(0 0 0.45px rgba(255,255,255,.40))' : 'drop-shadow(0 0 0.45px rgba(27,22,25,.38))';
+  }
+  return tone >= 105 ? 'drop-shadow(0 0 0.45px rgba(27,22,25,.38))' : 'none';
+}
+
 export function applyNeutralAnimationContrast(wrapper: HTMLElement, decorations: DecorationMap): boolean {
-  if (decorations?.['1']?.['1'] || decorations?.['3']?.['1']) return false;
   const layer = wrapper.querySelector('[data-bafia-username-animation="1"]');
   if (!(layer instanceof HTMLElement)) return false;
-  const tone = neutralAnimationTone(decorations?.['0']?.['1']);
-  if (tone === null) return false;
-  wrapper.style.background = tone >= 190 ? '#898481' : '#ded7d1';
-  if (tone >= 105 && tone < 215) {
-    layer.style.filter = 'drop-shadow(0 0 0.65px rgba(30,24,27,.75))';
-    layer.style.clipPath = 'inset(0 round ' + (wrapper.style.borderRadius || '8px') + ')';
+  if (layer.dataset.bafiaDirectTint === '1') {layer.style.filter='';layer.style.clipPath='';return false;}
+  const shadow = neutralAnimationShadow(decorations?.['0']?.['1'], decorations?.['1']?.['1']);
+  layer.style.filter = shadow === 'none' ? '' : shadow;
+  layer.style.clipPath = shadow === 'none' ? '' : 'inset(0 round ' + (wrapper.style.borderRadius || '8px') + ')';
+  return shadow !== 'none';
+}
+
+
+// Both lightning assets contain monochrome shapes and gradients. For opaque
+// tints, paint the visible geometry directly instead of relying on an SVG
+// filter composited over the nickname. Keep paths, gradient opacity, masks,
+// timing, speed and alpha intact. Other assets and translucent tints retain
+// the normal pipeline.
+export function directLightningTint(svg: SVGSVGElement, asset: unknown, color: string): boolean {
+  if(typeof asset!=='string' || !/(?:^|\/)lightning_[01]\.json$/i.test(asset)) return false;
+  const match=/^#([0-9a-f]{6})(?:ff)?$/i.exec(color);
+  if(!match) return false;
+  const root=Array.from(svg.children).find(el=>el.localName==='g');
+  if(!root) return false;
+  const rgb='#'+match[1];
+  const paints: Array<[SVGElement,string]> = [];
+  const ids=new Set<string>();
+  for(const el of Array.from(root.querySelectorAll<SVGElement>('[fill],[stroke]'))) {
+    for(const key of ['fill','stroke']) {
+      const value=el.getAttribute(key);
+      if(!value || value==='none' || value==='transparent') continue;
+      const ref=/^url\(["']?(?:[^#]*#)([^)"']+)["']?\)$/.exec(value);
+      if(ref) ids.add(ref[1]);
+      else if (/^(?:#(?:000|000000)|rgb\(\s*0\s*,\s*0\s*,\s*0\s*\)|black)$/i.test(value)) paints.push([el,key]);
+      else return false;
+    }
   }
+  const stops: SVGElement[] = [];
+  const gradients=Array.from(svg.querySelectorAll('linearGradient,radialGradient'));
+  for(const id of ids) {
+    const gradient=gradients.find(el=>el.id===id);
+    if(!gradient) return false;
+    const own=Array.from(gradient.querySelectorAll<SVGElement>('stop'));
+    if(!own.length) return false;
+    stops.push(...own);
+  }
+  if(!paints.length&&!stops.length) return false;
+  for(const [el,key] of paints) el.style.setProperty(key,rgb,'important');
+  for(const el of stops) el.style.setProperty('stop-color',rgb,'important');
   return true;
 }
 
@@ -434,6 +486,7 @@ export function renderUsernameDecorations(
           animationLayer.querySelector("svg");
 
         if(!svg) return;
+        if(directLightningTint(svg, filename, animationColor)) {animationLayer.style.filter='';animationLayer.style.clipPath='';animationLayer.dataset.bafiaDirectTint='1';return;}
 
         const rootGroup =
           svg.querySelector("g");
@@ -546,5 +599,6 @@ export function renderUsernameDecorations(
     );
   }
 
+  applyNeutralAnimationContrast(wrapper, decorations);
   return animation;
 }

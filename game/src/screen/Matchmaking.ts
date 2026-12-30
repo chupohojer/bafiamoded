@@ -18,6 +18,9 @@ export default class Matchmaking extends Screen {
   private until?: number;
   private inRoom = false;
   private resumeSent = false;
+  private joinIntent = false;
+  private recoverOffers = false;
+  private expiryChecked = false;
   private cancelled = false;
   private notice = '';
   private closeBinding: {remove():void};
@@ -112,9 +115,11 @@ export default class Matchmaking extends Screen {
 
   private disconnect(){
     if(this.lifecycleClosed) return;
-    if(this.phase==='sent'||this.phase==='accepted') this.resumeSent=true;
+    if(this.joinIntent || ['sent','accepted','roles','return','enter'].includes(this.phase)) this.resumeSent=true;
+    if(!this.cancelled && (this.joinIntent || ['search','offer','sent','accepted','roles','return','enter'].includes(this.phase))) this.recoverOffers=true;
     this.stopClock();
     this.removeTimeout('status');
+    this.removeTimeout('accept-status');
     this.removeTimeout('queue-refresh');
     this.phase='offline';
     this.render();
@@ -138,24 +143,22 @@ export default class Matchmaking extends Screen {
 
   private init(){
     if(!this.beginLoad()) return;
-    const socket=App.server.webSocket;
     this.phase='loading';
     this.notice='';
     this.queue=undefined;
     this.render();
-    // Keep the shared server's ownership check for outstanding room replies.
-    const reply=this.readPacket(['mmms','mmrr','mmag','mmsr','mmis','mmib','mmss','mmunag','mmneue','nelfmm']);
-    void reply.then(()=>{
-      if(this.currentLoad(socket) && this.phase==='loading') this.unanswered();
-    });
-    if(!App.server.send('mmgsk',{[PacketDataKeys.USER_OBJECT_ID]:App.user.objectId,[PacketDataKeys.TOKEN]:App.user.token})){
-      this.disconnect();return;
-    }
+    // This screen already owns the live packet listener. A redundant awaitPacket
+    // could quarantine a delayed mmrr after its timeout and discard the room.
+    if(!this.requestStatus()){this.disconnect();return;}
     this.requestQueueCount();
   }
 
-  // The aggregate queue count is independent of the current match's found
-  // and accepted counts. Renew only the existing read-only request.
+  private requestStatus(){
+    if(!App.server.send('mmgsk',{[PacketDataKeys.USER_OBJECT_ID]:App.user.objectId,[PacketDataKeys.TOKEN]:App.user.token}))return false;
+    this.watchStatus();
+    return true;
+  }
+
   private requestQueueCount(){
     App.server.send('mmguiabk',{mmbpa:12});
     this.scheduleQueueRefresh();
@@ -174,6 +177,17 @@ export default class Matchmaking extends Screen {
   private watchStatus(){
     this.setTimeout('status',()=>this.unanswered(),10000);
   }
+
+  private scheduleMatchRecovery(){
+    if(this.timeouts.has('match-recover'))return;
+    this.setTimeout('match-recover',()=>{
+      if(!this.live()||!['sent','accepted','roles','return'].includes(this.phase))return;
+      // Read-only polling is a safety net when an ACK or room notification is
+      // missed. Keep at most one unanswered status request; never resend accept.
+      if(!this.timeouts.has('status'))this.requestStatus();
+      this.scheduleMatchRecovery();
+    },5000);
+  }
   private unanswered(){
     if(!this.live()) return;
     this.removeTimeout('status');
@@ -181,11 +195,25 @@ export default class Matchmaking extends Screen {
     this.render();
   }
   private refresh(){
-    if(this.phase==='sent'||this.phase==='accepted') this.resumeSent=true;
+    if(this.joinIntent || ['sent','accepted','roles','return','enter'].includes(this.phase)) this.resumeSent=true;
+    if(!this.cancelled && ['search','offer','sent','accepted','roles','return'].includes(this.phase))this.recoverOffers=true;
     this.stopClock();
+    this.removeTimeout('accept-status');
     this.notice='';
     this.loadSocket=undefined;
     this.init();
+  }
+
+  private returnToAssignedRoom(){
+    if(!this.live() || this.phase==='enter' || this.phase==='return') return false;
+    this.joinIntent=true;
+    this.resumeSent=true;
+    this.recoverOffers=true;
+    this.phase='return';
+    if(!App.server.send('mmrtr',{})){this.disconnect();return false;}
+    this.watchStatus();
+    this.render();
+    return true;
   }
 
   private androidColorToCss(color?: string) {
@@ -587,6 +615,7 @@ export default class Matchmaking extends Screen {
   private stopClock(){
     this.removeInterval('match');
     this.until=undefined;
+    this.expiryChecked=false;
   }
   private clock(seconds:any, same=false){
     const n=this.count(seconds);
@@ -606,11 +635,19 @@ export default class Matchmaking extends Screen {
     clock.textContent=String(Math.floor(left/60)).padStart(2,'0')+':'+String(left%60).padStart(2,'0');
     if(!left || document.hidden) this.removeInterval('match');
     else if(!this.intervals.has('match')) this.setInterval('match',this.tickClock,250);
-    if(!left) this.render();
+    if(!left){
+      if(!this.expiryChecked && this.live() && ['offer','sent','accepted','roles'].includes(this.phase)){
+        this.expiryChecked=true;
+        this.requestStatus(); // Read-only; never accept or cancel on a timer.
+      }
+      this.render();
+    }
   };
 
   private render(){
     const phase=this.phase;
+    if(['sent','accepted','roles','return'].includes(phase))this.scheduleMatchRecovery();
+    else this.removeTimeout('match-recover');
     const roles=phase==='roles';
     const offer=['offer','sent','accepted'].includes(phase);
     const searching=phase==='search';
@@ -645,14 +682,17 @@ export default class Matchmaking extends Screen {
     }else if(searching){
       label='Отменить поиск';primary=false;
     }else if(timed){
-      if(expired || this.until===undefined){
-        note=expired?'Ждём решения сервера.':'Сервер не передал время.';
+      if(expired){
+        note='Ждём решения сервера.';
         label='Обновить статус';primary=false;
       }else if(phase==='offer'){
         label='Принять матч';
-      }else if(phase==='sent') note='Ждём подтверждения сервера.';
-      else if(phase==='accepted') note=this.accepted===this.size?'Ждём начала матча.':'Ждём остальных игроков.';
-      if(roles) for(const input of this.roleInputs.values())input.disabled=!this.left();
+        if(this.until===undefined&&!note)note='Сервер не передал оставшееся время.';
+      }else if(phase==='sent'){
+        if(note) {label='Обновить статус';primary=false;}
+        else note='Ждём подтверждения сервера.';
+      }else if(phase==='accepted'&&!note) note=this.accepted===this.size?'Ждём начала матча.':'Ждём остальных игроков.';
+      if(roles) for(const input of this.roleInputs.values())input.disabled=this.left()===0;
     }else if(phase==='offline'){
       note='После подключения проверим статус матча.';
       if(this.live())label='Обновить статус';
@@ -677,21 +717,28 @@ export default class Matchmaking extends Screen {
       if(!this.live()||phase!==this.phase||button!==this.action()||button.hidden||document.hidden)return;
       if(label==='Обновить статус'){this.refresh();return;}
       if(phase==='offer'){
-        if(!this.left()){this.tickClock();return;}
+        if(this.left()===0){this.tickClock();return;}
+        this.joinIntent=true;
+        this.notice='';
         if(!App.server.send('mmag',{})){this.disconnect();return;}
         this.phase='sent';
+        // Query the status once when the ACK is delayed. No automatic mmag retry.
+        this.setTimeout('accept-status',()=>{
+          if(this.phase==='sent'&&this.live())this.requestStatus();
+        },3000);
       }else if(searching){
         if(performance.now()-this.lastAction<350)return;
         this.cancel();return;
       }else if(phase==='idle'){
         if(performance.now()-this.lastAction<350)return;
         this.lastAction=performance.now();
-        if(!App.server.send(this.inRoom?'mmrtr':'mmauk',this.inRoom?{}:{mmbpa:12})){
-          this.disconnect();return;
-        }
-        this.phase=this.inRoom?'return':'search';
-        if(this.inRoom)this.watchStatus();
+        if(this.inRoom){this.cancelled=false;this.returnToAssignedRoom();return;}
+        if(!App.server.send('mmauk',{mmbpa:12})){this.disconnect();return;}
+        this.phase='search';
         this.cancelled=false;
+        this.joinIntent=false;
+        this.resumeSent=false;
+        this.recoverOffers=false;
         this.notice='';
         this.found=undefined;
         this.size=12;
@@ -705,6 +752,9 @@ export default class Matchmaking extends Screen {
     this.removeTimeout('status');
     this.phase='idle';
     this.resumeSent=false;
+    this.joinIntent=false;
+    this.recoverOffers=false;
+    this.removeTimeout('accept-status');
     this.notice=note;
     this.accepted=this.found=undefined;
     this.render();
@@ -721,6 +771,7 @@ export default class Matchmaking extends Screen {
     if(!this.live() || this.phase==='enter'||this.phase==='offline'||!d)return;
     const initial=this.phase==='loading';
     const offering=['offer','sent','accepted'].includes(this.phase);
+    const recover=(this.recoverOffers||this.resumeSent)&&!this.cancelled;
     if(d.ty==='mmuiabk'){
       if(this.count(d.mmuiabk)!==undefined){
         this.queue=d.mmuiabk;
@@ -730,15 +781,18 @@ export default class Matchmaking extends Screen {
       return;
     }
     if(d.ty==='mmrr'){
-      if(!initial && !['return','roles','sent','accepted'].includes(this.phase)) return;
+      if(!initial && !['return','roles','sent','accepted'].includes(this.phase) && !(this.joinIntent&&!this.cancelled&&recover)) return;
       const id=d.rr?.o??d.o;
       if(typeof id!=='string'||!id.trim()||(d.rr?.o && d.o && d.o!==d.rr.o))return;
+      this.joinIntent=true;
       this.phase='enter';
       this.stopClock();
       this.removeTimeout('status');
-      // Let awaitPacket finish before Screen.destroy aborts pending requests.
+      this.removeTimeout('accept-status');
+      this.removeTimeout('match-recover');
       queueMicrotask(()=>{
         if(!this.live() || this.phase!=='enter')return;
+        // Same successful-room handoff as the original Bafia client.
         if(!initial)App.server.send('mmruk',{});
         App.screen=new Room(id,{isMM:true,sendRoomEnter:false,dontWaitForAnswer:true,
           selectedRoles:Array.isArray(d.rr?.sr)?d.rr.sr:undefined});
@@ -752,40 +806,68 @@ export default class Matchmaking extends Screen {
       void this.loadPedestal(this.ui('list'));
     }
     switch(d.ty){
-      case 'mmms':
-        if(!initial && this.phase!=='idle')return;
-        this.inRoom=!!d.mmms?.mmuir;
-        this.idle();return;
+      case 'mmms':{
+        const hasRoom=!!d.mmms?.mmuir;
+        // A match already assigned after a user-approved accept must not be
+        // stranded behind a manual Return button after reconnect/refresh.
+        if(hasRoom && this.joinIntent && !this.cancelled && this.phase!=='return'){
+          this.inRoom=true;this.removeTimeout('status');this.removeTimeout('accept-status');
+          this.stopClock();this.returnToAssignedRoom();return;
+        }
+        if(!initial && this.phase!=='idle'){this.removeTimeout('status');return;}
+        this.inRoom=hasRoom;
+        const keepRecovery=!hasRoom&&recover;
+        const priorIntent=this.joinIntent;
+        this.idle();
+        if(keepRecovery){this.recoverOffers=true;this.resumeSent=priorIntent;this.joinIntent=priorIntent;this.cancelled=false;}
+        return;
+      }
       case 'mmis':
-        if(!initial && (this.phase!=='idle'||this.cancelled||this.inRoom))return;
-        this.inRoom=false;this.notice='';this.resumeSent=false;
-        this.phase='search';this.size=12;this.found=undefined;break;
+        if(!initial && this.phase!=='idle' && this.phase!=='search')return;
+        if(!initial && (this.cancelled||this.inRoom))return;
+        this.removeTimeout('status');
+        this.inRoom=false;this.notice='';
+        this.joinIntent=recover&&this.joinIntent;this.resumeSent=this.joinIntent;this.cancelled=false;
+        this.phase='search';this.size=12;break;
       case 'mmfun':
-        if(this.phase!=='search'||this.count(d.mmfun,this.size)===undefined)return;
-        this.found=d.mmfun;break;
-      case 'mmag':
-        if(!initial && this.phase!=='search'&&!offering)return;
+        if(this.count(d.mmfun,this.size)===undefined || (this.phase!=='search'&&!(['idle','loading'].includes(this.phase)&&recover)))return;
+        this.phase='search';this.found=d.mmfun;this.removeTimeout('status');break;
+      case 'mmag':{
+        if(!initial && this.phase!=='search'&&!offering&&!(this.phase==='idle'&&recover))return;
+        const priorUncertain=this.resumeSent;
         if(!offering){
           this.inRoom=false;
           this.size=this.count(d.mmbpa,100)||12;
           this.accepted=undefined;
-          this.phase=this.resumeSent?'sent':'offer';
+          // A fresh offer after reconnect is not an ACK. Never replay mmag,
+          // but allow the user to explicitly accept again if not confirmed.
+          this.phase='offer';this.cancelled=false;
+          this.joinIntent=priorUncertain&&d.mmcuag!==false;
           this.resumeSent=false;
+          this.recoverOffers=this.joinIntent;
+          this.notice=priorUncertain?'Проверили статус. Примите матч, если сервер ещё ждёт ответ.':'';
         }
-        if(d.mmcuag===true)this.phase='accepted';
+        if(d.mmcuag===true){this.phase='accepted';this.joinIntent=true;this.notice='';this.removeTimeout('accept-status');}
+        else if(d.mmcuag===false && this.phase==='sent'){
+          this.phase='offer';this.joinIntent=false;this.notice='Сервер не подтвердил принятие.';this.removeTimeout('accept-status');
+        }
         if(this.count(d.mmagua,this.size)!==undefined && (!offering || this.accepted===undefined))
           this.accepted=d.mmagua;
+        this.removeTimeout('status');
         this.clock(d.mmlt,offering);break;
+      }
       case 'mmagu':
         if(!offering||this.count(d.mmagua,this.size)===undefined)return;
         this.accepted=d.mmagua;break;
       case 'mmcuag':
-        if(this.phase!=='sent' || (d.mmcuag!==undefined && d.mmcuag!==true))return;
-        this.phase='accepted';break;
+        if(!offering || this.cancelled || (d.mmcuag!==undefined && d.mmcuag!==true))return;
+        this.phase='accepted';this.joinIntent=true;this.resumeSent=false;this.notice='';
+        this.removeTimeout('accept-status');this.removeTimeout('status');break;
       case 'mmsr':{
-        if(!initial && !['roles','sent','accepted'].includes(this.phase))return;
+        if(!initial && !['roles','sent','accepted'].includes(this.phase) && !(recover&&this.joinIntent))return;
         const same=this.phase==='roles';
-        this.phase='roles';this.inRoom=false;
+        this.phase='roles';this.inRoom=false;this.joinIntent=true;this.cancelled=false;this.notice='';
+        this.removeTimeout('accept-status');this.removeTimeout('status');
         if(!same){
           this.size=this.count(d.mmbpa,100)||this.size;
           this.buildRoles();
@@ -796,13 +878,33 @@ export default class Matchmaking extends Screen {
       case 'mmrc':case 'mmcusr':
         if(this.phase==='roles')this.updateRoles(d);
         return;
-      case 'mmss':case 'mmunag':case 'mmib':case 'mmneue':case 'nelfmm':
-        if(this.phase==='idle' && d.ty!=='mmib')return;
-        this.cancelled=true;
-        this.idle(({mmss:'Поиск остановлен.',mmunag:'Не все игроки приняли матч.',
-          mmib:'Поиск временно заблокирован.',mmneue:'Недостаточно энергии.',nelfmm:'Недостаточный уровень.'} as Record<string,string>)[d.ty]);
-        if(d.ty==='mmib')MessageBox('Поиск игр временно заблокирован.'+(d.mmbt===1?' Вы не присоединились к предыдущей игре.':''));
+      case 'mmunag':{
+        if(!offering&&!initial)return;
+        const confirmed=this.phase==='accepted';
+        const stay=confirmed||this.phase==='sent'||this.joinIntent||(initial&&this.resumeSent);
+        this.stopClock();this.removeTimeout('status');this.removeTimeout('accept-status');
+        this.accepted=this.found=undefined;this.joinIntent=false;this.resumeSent=false;
+        if(stay){
+          // Server keeps accepted users in the queue if someone else refused.
+          this.cancelled=false;this.recoverOffers=true;this.phase=confirmed?'search':'loading';
+          this.notice=confirmed?'Не все приняли матч. Продолжаем проверять очередь.':'Проверяем, остались ли вы в очереди.';
+          this.requestStatus();this.render();
+        }else{this.cancelled=true;this.idle('Не все игроки приняли матч.');}
         return;
+      }
+      case 'mmss':case 'mmib':case 'mmneue':case 'nelfmm':{
+        if(this.phase==='idle' && d.ty!=='mmib' && !recover)return;
+        this.cancelled=true;
+        if(d.ty==='mmib'){
+          const reason=({0:'Вы не приняли предыдущую игру.',1:'Вы не присоединились к предыдущей игре.',2:'Вы были неактивны в предыдущей игре.'} as Record<string,string>)[String(d.mmbt)]??'Сервер не указал известную причину.';
+          const seconds=Number(d.mmbut);
+          const duration=d.mmbut!==undefined&&d.mmbut!==null&&String(d.mmbut).trim()!==''&&Number.isSafeInteger(seconds)&&seconds>=0?
+            ' Осталось: '+Math.floor(seconds/3600)+' ч '+Math.floor(seconds%3600/60)+' мин '+(seconds%60)+' с.':'';
+          const ban='Поиск временно заблокирован. '+reason+duration;
+          this.idle(ban);MessageBox(ban,{height:240});return;
+        }
+        this.idle(({mmss:'Поиск остановлен.',mmneue:'Недостаточно энергии.',nelfmm:'Недостаточный уровень.'} as Record<string,string>)[d.ty]);return;
+      }
       default:return;
     }
     this.render();
@@ -822,7 +924,7 @@ export default class Matchmaking extends Screen {
       row.append(input,img,RuRoles[r-1],count);box.append(row);
       this.roleInputs.set(r,input);this.roleNumbers.set(r,count);
       input.onchange=()=>{
-        if(this.phase!=='roles'||!this.live()||!this.left()||document.hidden||this.roleInputs.get(r)!==input||
+        if(this.phase!=='roles'||!this.live()||this.left()===0||document.hidden||this.roleInputs.get(r)!==input||
             !App.server.send(input.checked?'mmsr':'mmusr',{r}))input.checked=!input.checked;
       };
     }

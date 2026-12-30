@@ -21443,21 +21443,75 @@ function neutralAnimationTone(color) {
   return high - low <= 18 ? (high + low) / 2 : null;
 }
 
+function neutralAnimationShadow(color, background = undefined) {
+    const tone = neutralAnimationTone(color);
+    if (tone === null) return 'none';
+    const hex = String(background ?? '');
+    if (/^#(?:[0-9a-f]{6}|[0-9a-f]{8})$/i.test(hex) && (hex.length === 7 || parseInt(hex.slice(1, 3), 16) >= 192)) {
+        const rgb = hex.slice(-6);
+        const [r, g, b] = [
+            0,
+            2,
+            4
+        ].map((i)=>parseInt(rgb.slice(i, i + 2), 16));
+        const bgTone = .2126 * r + .7152 * g + .0722 * b;
+        if (Math.abs(tone - bgTone) >= 75) return 'none';
+        return bgTone < 128 ? 'drop-shadow(0 0 0.45px rgba(255,255,255,.40))' : 'drop-shadow(0 0 0.45px rgba(27,22,25,.38))';
+    }
+    return tone >= 105 ? 'drop-shadow(0 0 0.45px rgba(27,22,25,.38))' : 'none';
+}
 function applyNeutralAnimationContrast(wrapper, decorations) {
-  if (decorations?.['1']?.['1'] || decorations?.['3']?.['1']) return false;
-  const layer = wrapper.querySelector('[data-bafia-username-animation="1"]');
-  if (!(layer instanceof HTMLElement)) return false;
-  const tone = neutralAnimationTone(decorations?.['0']?.['1']);
-  if (tone === null) return false;
-  wrapper.style.background = tone >= 190 ? '#898481' : '#ded7d1';
-  if (tone >= 105 && tone < 215) {
-    layer.style.filter = 'drop-shadow(0 0 0.65px rgba(30,24,27,.75))';
-    layer.style.clipPath = 'inset(0 round ' + (wrapper.style.borderRadius || '8px') + ')';
-  }
-  return true;
+    const layer = wrapper.querySelector('[data-bafia-username-animation="1"]');
+    if (!(layer instanceof HTMLElement)) return false;
+  if (layer.dataset.bafiaDirectTint === '1') {layer.style.filter='';layer.style.clipPath='';return false;}
+    const shadow = neutralAnimationShadow(decorations?.['0']?.['1'], decorations?.['1']?.['1']);
+    layer.style.filter = shadow === 'none' ? '' : shadow;
+    layer.style.clipPath = shadow === 'none' ? '' : 'inset(0 round ' + (wrapper.style.borderRadius || '8px') + ')';
+    return shadow !== 'none';
 }
 
-  function renderUsernameDecorations(wrapper, usernameElement, decorations, options = {}) {
+function directLightningTint(svg, asset, color) {
+    if (typeof asset !== 'string' || !/(?:^|\/)lightning_[01]\.json$/i.test(asset)) return false;
+    const match = /^#([0-9a-f]{6})(?:ff)?$/i.exec(color);
+    if (!match) return false;
+    const root = Array.from(svg.children).find((el)=>el.localName === 'g');
+    if (!root) return false;
+    const rgb = '#' + match[1];
+    const paints = [];
+    const ids = new Set();
+    for (const el of Array.from(root.querySelectorAll('[fill],[stroke]'))){
+        for (const key of [
+            'fill',
+            'stroke'
+        ]){
+            const value = el.getAttribute(key);
+            if (!value || value === 'none' || value === 'transparent') continue;
+            const ref = /^url\(["']?(?:[^#]*#)([^)"']+)["']?\)$/.exec(value);
+            if (ref) ids.add(ref[1]);
+            else if (/^(?:#(?:000|000000)|rgb\(\s*0\s*,\s*0\s*,\s*0\s*\)|black)$/i.test(value)) paints.push([
+                el,
+                key
+            ]);
+            else return false;
+        }
+    }
+    const stops = [];
+    const gradients = Array.from(svg.querySelectorAll('linearGradient,radialGradient'));
+    for (const id of ids){
+        const gradient = gradients.find((el)=>el.id === id);
+        if (!gradient) return false;
+        const own = Array.from(gradient.querySelectorAll('stop'));
+        if (!own.length) return false;
+        stops.push(...own);
+    }
+    if (!paints.length && !stops.length) return false;
+    for (const [el, key] of paints)el.style.setProperty(key, rgb, 'important');
+    for (const el of stops)el.style.setProperty('stop-color', rgb, 'important');
+    return true;
+}
+
+
+function renderUsernameDecorations(wrapper, usernameElement, decorations, options = {}) {
     const usernameAnimation = decorations?.["0"];
     const usernameBackground = decorations?.["1"];
     const usernameShadow = decorations?.["2"];
@@ -21570,6 +21624,7 @@ function applyNeutralAnimationContrast(wrapper, decorations) {
         () => {
           const svg = animationLayer.querySelector("svg");
           if (!svg) return;
+          if(directLightningTint(svg, filename, animationColor)) {animationLayer.style.filter='';animationLayer.style.clipPath='';animationLayer.dataset.bafiaDirectTint='1';return;}
           const rootGroup = svg.querySelector("g");
           if (!rootGroup) return;
           const ns = "http://www.w3.org/2000/svg";
@@ -21647,6 +21702,7 @@ function applyNeutralAnimationContrast(wrapper, decorations) {
         }
       );
     }
+    applyNeutralAnimationContrast(wrapper, decorations);
     return animation;
   }
   var import_lottie_web, usernameAnimations;
@@ -22092,6 +22148,9 @@ function keyboardDismissalGuard(field                  , enabled               )
 #bafia-room.brc-active .brc-column{max-width:100%}
 #bafia-room .brc-nick{cursor:pointer}
 #bafia-room .brc-nick-wrap{flex:0 1 auto!important}
+#bafia-room .brc-nick:has(>.brc-nick-wrap>[data-bafia-username-animation="1"]){min-width:min(125px,100%)}
+#bafia-room .brc-nick:has(>.brc-nick-wrap>[data-bafia-username-animation="1"]):has(>.brc-nick-wrap+span){min-width:min(154px,100%)}
+#bafia-room .brc-nick-wrap:has(>[data-bafia-username-animation="1"]){width:100%!important;min-width:0!important}
 #bafia-room .brc-nick-text{min-width:0}
 #bafia-room :is(.brc-nick,.brc-nick-wrap,.brc-nick-text,.brc-waiting-name,.brc-waiting-wrap,.brc-waiting-nick){-webkit-text-size-adjust:100%;text-size-adjust:100%}
 #bafia-room .brc-nick-text,#bafia-room .brc-waiting-nick{font-family:inherit;font-weight:700;font-synthesis:none;line-height:1.25}
@@ -29670,7 +29729,7 @@ function paintChatIdentity(host, avatar, username, user, context) {
       backgroundPadding: compact ? "2px 6px" : "4px 8px",
       borderRadius: "6px"
     });
-    if (player && !d[1]?.[1] && !applyNeutralAnimationContrast(wrap, d)) wrap.style.background = "#ccc6";
+    if (player && !d[1]?.[1]) wrap.style.background = "#ccc6";
     if (!player && !d[1]?.[1] && !d[3]?.[1]) label.style.color = "inherit";
     const row = document.createElement("span");
     row.style.cssText = "display:inline-flex;align-items:center;max-width:100%;vertical-align:middle";
@@ -39062,7 +39121,7 @@ Ratings = class extends Screen {
     Object.assign(this.element.style,{overflow:'hidden',height:'100%',maxHeight:'100%',display:'flex',flexDirection:'column',boxSizing:'border-box'});
     const style=document.createElement('style');
     style.textContent=`
-#bafia-ratings{color:#392e2b;font-family:Arial,sans-serif;text-align:left}
+#bafia-ratings{container-type:inline-size;color:#392e2b;font-family:Arial,sans-serif;text-align:left}
 #bafia-ratings .brt-header{position:relative;flex:0 0 auto;min-height:53px;display:flex;align-items:center;justify-content:center;padding:7px 43px;background:linear-gradient(180deg,#c7444c,#a92d3b);color:#fff;border-bottom:1px solid #a52c36;box-sizing:border-box}
 #bafia-ratings .brt-header label{font-weight:700;font-size:19px;line-height:1.2;text-align:center;white-space:normal;color:#fff;text-shadow:none}
 #bafia-ratings .brt-header button{position:absolute;left:8px;top:50%;transform:translateY(-50%);height:34px;width:34px;padding:0;display:grid;place-items:center;background:#ffffff16;border:1px solid #ffffff55;border-radius:9px;box-shadow:none}
@@ -39097,6 +39156,7 @@ Ratings = class extends Screen {
 #bafia-ratings .brt-footer-text strong{font-size:15px;color:#fff4ea;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #bafia-ratings .brt-footer button{flex:0 0 auto;border:1px solid #ae3440;background:#ca3b47;color:#fff;border-radius:9px;padding:8px 10px;font-size:12px;font-weight:700;cursor:pointer;box-shadow:none}
 #bafia-ratings .brt-state{padding:24px 13px;text-align:center;color:#f4e9df;text-shadow:0 1px 2px #312b29;font-size:14px}
+@container(max-width:360px){#bafia-ratings .brt-row,#bafia-ratings .brt-columns{grid-template-columns:30px 54px minmax(0,1fr) 66px;gap:6px}#bafia-ratings .brt-row{padding-inline:8px}#bafia-ratings .brt-place{width:30px}#bafia-ratings .brt-columns span:nth-child(2){padding-left:60px}}
 `;
     this.element.appendChild(style);
 
@@ -39700,10 +39760,12 @@ if(usernameAnimation?.['2'] && getUsernameAnimationAsset(usernameAnimation['2'])
     }
 
    
-    playerNameWrap.style.padding = '2px 16px';
+    playerNameWrap.style.padding = '2px 10px';
+    playerNameWrap.style.justifyContent = 'center';
+    playerName.style.textAlign = 'center';
     playerNameWrap.style.minHeight = '32px';
     playerNameRow.style.width = '100%';
-    playerNameWrap.style.minWidth = hasRatingVip ? 'min(100px, max(0px, calc(100% - 24px)))' : 'min(100px, 100%)';
+    playerNameWrap.style.minWidth = hasRatingVip ? 'min(125px, max(0px, calc(100% - 24px)))' : 'min(125px, 100%)';
     if(!usernameBackground?.['1']) playerNameWrap.style.borderRadius = '10px';
 
     const animationLayer = document.createElement('div');
@@ -39722,7 +39784,9 @@ if(usernameAnimation?.['2'] && getUsernameAnimationAsset(usernameAnimation['2'])
     playerName.style.position = 'relative';
     playerName.style.zIndex = '1';
 
+    animationLayer.dataset.bafiaUsernameAnimation = "1";
     playerNameWrap.insertBefore(animationLayer, playerName);
+    applyNeutralAnimationContrast(playerNameWrap, decorations);
     playerName.style.position = 'relative';
     playerName.style.zIndex = '2';
 
@@ -39765,6 +39829,7 @@ if(animationColor) {
             animationLayer.querySelector('svg');
 
         if(!svg) return;
+        if(directLightningTint(svg, usernameAnimation?.['2'], animationColor)) {animationLayer.style.filter='';animationLayer.style.clipPath='';animationLayer.dataset.bafiaDirectTint='1';return;}
 
         const rootGroup =
             svg.querySelector('g');
@@ -40856,6 +40921,9 @@ Matchmaking = class extends Screen {
   until;
   inRoom = false;
   resumeSent = false;
+  joinIntent = false;
+  recoverOffers = false;
+  expiryChecked = false;
   cancelled = false;
   notice = "";
   closeBinding;
@@ -40948,77 +41016,139 @@ Matchmaking = class extends Screen {
   live() {
     return this.currentLoad(App_default.server.webSocket) && App_default.server.canSend();
   }
-  disconnect() {
-    if (this.lifecycleClosed) return;
-    if (this.phase === "sent" || this.phase === "accepted") this.resumeSent = true;
-    this.stopClock();
-    this.removeTimeout("status");
-    this.removeTimeout("queue-refresh");
-    this.phase = "offline";
-    this.render();
-  }
-  reconnect() {
-    if (!this.lifecycleClosed && this.loadSocket !== App_default.server.webSocket) {
-      this.disconnect();
-      if (App_default.server.canSend()) this.init();
+    disconnect() {
+        if (this.lifecycleClosed) return;
+        if (this.joinIntent || [
+            'sent',
+            'accepted',
+            'roles',
+            'return',
+            'enter'
+        ].includes(this.phase)) this.resumeSent = true;
+        if (!this.cancelled && (this.joinIntent || [
+            'search',
+            'offer',
+            'sent',
+            'accepted',
+            'roles',
+            'return',
+            'enter'
+        ].includes(this.phase))) this.recoverOffers = true;
+        this.stopClock();
+        this.removeTimeout('status');
+        this.removeTimeout('accept-status');
+        this.removeTimeout('queue-refresh');
+        this.phase = 'offline';
+        this.render();
     }
-  }
-  destroy() {
-    if (this.lifecycleClosed) return;
-    if (this.live() && (this.phase === "search" || this.phase === "offer")) App_default.server.send("mmruk", {});
-    this.closeBinding.remove();
-    document.removeEventListener("visibilitychange", this.tickClock);
-    window.removeEventListener("pageshow", this.tickClock);
-    super.destroy();
-  }
-  init() {
-    if (!this.beginLoad()) return;
-    const socket = App_default.server.webSocket;
-    this.phase = "loading";
-    this.notice = "";
-    this.queue = void 0;
-    this.render();
-    const reply = this.readPacket(["mmms", "mmrr", "mmag", "mmsr", "mmis", "mmib", "mmss", "mmunag", "mmneue", "nelfmm"]);
-    void reply.then(() => {
-      if (this.currentLoad(socket) && this.phase === "loading") this.unanswered();
-    });
-    if (!App_default.server.send("mmgsk", { [PacketDataKeys_default.USER_OBJECT_ID]: App_default.user.objectId, [PacketDataKeys_default.TOKEN]: App_default.user.token })) {
-      this.disconnect();
-      return;
+    reconnect() {
+        if (!this.lifecycleClosed && this.loadSocket !== App_default.server.webSocket) {
+            this.disconnect();
+            if (App_default.server.canSend()) this.init();
+        }
     }
-    this.requestQueueCount();
-  }
-  // Aggregate queue only; do not touch active search or accepted counts.
-  requestQueueCount() {
-    App_default.server.send("mmguiabk", { mmbpa: 12 });
-    this.scheduleQueueRefresh();
-  }
-  scheduleQueueRefresh() {
-    this.setTimeout("queue-refresh", () => {
-      if (!this.live() || this.phase === "offline" || this.phase === "enter") return;
-      if (document.hidden || this.phase === "roles" || this.phase === "return") {
+    destroy() {
+        if (this.lifecycleClosed) return;
+        if (this.live() && (this.phase === 'search' || this.phase === 'offer')) App_default.server.send('mmruk', {});
+        this.closeBinding.remove();
+        document.removeEventListener('visibilitychange', this.tickClock);
+        window.removeEventListener('pageshow', this.tickClock);
+        super.destroy();
+    }
+    init() {
+        if (!this.beginLoad()) return;
+        this.phase = 'loading';
+        this.notice = '';
+        this.queue = undefined;
+        this.render();
+        if (!this.requestStatus()) {
+            this.disconnect();
+            return;
+        }
+        this.requestQueueCount();
+    }
+    requestStatus() {
+        if (!App_default.server.send('mmgsk', {
+            [PacketDataKeys_default.USER_OBJECT_ID]: App_default.user.objectId,
+            [PacketDataKeys_default.TOKEN]: App_default.user.token
+        })) return false;
+        this.watchStatus();
+        return true;
+    }
+    requestQueueCount() {
+        App_default.server.send('mmguiabk', {
+            mmbpa: 12
+        });
         this.scheduleQueueRefresh();
-        return;
-      }
-      this.requestQueueCount();
-    }, 5000);
-  }
-  watchStatus() {
-    this.setTimeout("status", () => this.unanswered(), 1e4);
-  }
-  unanswered() {
-    if (!this.live()) return;
-    this.removeTimeout("status");
-    this.notice = "Нет ответа. Обновите статус подбора.";
-    this.render();
-  }
-  refresh() {
-    if (this.phase === "sent" || this.phase === "accepted") this.resumeSent = true;
-    this.stopClock();
-    this.notice = "";
-    this.loadSocket = void 0;
-    this.init();
-  }
+    }
+    scheduleQueueRefresh() {
+        this.setTimeout('queue-refresh', ()=>{
+            if (!this.live() || this.phase === 'offline' || this.phase === 'enter') return;
+            if (document.hidden || this.phase === 'roles' || this.phase === 'return') {
+                this.scheduleQueueRefresh();
+                return;
+            }
+            this.requestQueueCount();
+        }, 5000);
+    }
+    watchStatus() {
+        this.setTimeout('status', ()=>this.unanswered(), 10000);
+    }
+    scheduleMatchRecovery() {
+        if (this.timeouts.has('match-recover')) return;
+        this.setTimeout('match-recover', ()=>{
+            if (!this.live() || ![
+                'sent',
+                'accepted',
+                'roles',
+                'return'
+            ].includes(this.phase)) return;
+            if (!this.timeouts.has('status')) this.requestStatus();
+            this.scheduleMatchRecovery();
+        }, 5000);
+    }
+    unanswered() {
+        if (!this.live()) return;
+        this.removeTimeout('status');
+        this.notice = 'Нет ответа. Обновите статус подбора.';
+        this.render();
+    }
+    refresh() {
+        if (this.joinIntent || [
+            'sent',
+            'accepted',
+            'roles',
+            'return',
+            'enter'
+        ].includes(this.phase)) this.resumeSent = true;
+        if (!this.cancelled && [
+            'search',
+            'offer',
+            'sent',
+            'accepted',
+            'roles',
+            'return'
+        ].includes(this.phase)) this.recoverOffers = true;
+        this.stopClock();
+        this.removeTimeout('accept-status');
+        this.notice = '';
+        this.loadSocket = undefined;
+        this.init();
+    }
+    returnToAssignedRoom() {
+        if (!this.live() || this.phase === 'enter' || this.phase === 'return') return false;
+        this.joinIntent = true;
+        this.resumeSent = true;
+        this.recoverOffers = true;
+        this.phase = 'return';
+        if (!App_default.server.send('mmrtr', {})) {
+            this.disconnect();
+            return false;
+        }
+        this.watchStatus();
+        this.render();
+        return true;
+    }
   androidColorToCss(color) {
     if (!color) return "";
     if (/^#[0-9a-fA-F]{8}$/.test(color)) {
@@ -41246,276 +41376,445 @@ Matchmaking = class extends Screen {
       pedestalList.appendChild(failed);
     }
   }
-  count(n, max = Number.MAX_SAFE_INTEGER) {
-    return Number.isSafeInteger(n) && n >= 0 && n <= max ? n : void 0;
-  }
-  stopClock() {
-    this.removeInterval("match");
-    this.until = void 0;
-  }
-  clock(seconds, same = false) {
-    const n = this.count(seconds);
-    if (!same) this.stopClock();
-    if (n !== void 0) this.until = Math.min(this.until ?? Infinity, Date.now() + n * 1e3);
-    this.tickClock();
-  }
-  left() {
-    return this.until === void 0 ? void 0 : Math.max(0, Math.ceil((this.until - Date.now()) / 1e3));
-  }
-  tickClock = () => {
-    if (this.lifecycleClosed) return;
-    const left = this.left();
-    const clock = this.ui("time");
-    clock.hidden = left === void 0;
-    if (left === void 0) return;
-    clock.textContent = String(Math.floor(left / 60)).padStart(2, "0") + ":" + String(left % 60).padStart(2, "0");
-    if (!left || document.hidden) this.removeInterval("match");
-    else if (!this.intervals.has("match")) this.setInterval("match", this.tickClock, 250);
-    if (!left) this.render();
-  };
-  render() {
-    const phase = this.phase;
-    const roles = phase === "roles";
-    const offer = ["offer", "sent", "accepted"].includes(phase);
-    const searching = phase === "search";
-    const expired = this.left() === 0;
-    const timed = offer || roles;
-    this.element.dataset.role = String(roles);
-    this.ui("queue").textContent = String(this.queue ?? "—");
-    this.ui("roles").hidden = !roles;
-    this.ui("time").hidden = !timed || this.until === void 0;
-    this.ui("progress").hidden = !searching && !offer;
-    if (searching || offer) {
-      const value = searching ? this.found : this.accepted;
-      this.ui("label").textContent = searching ? "Найдено игроков" : "Приняли матч";
-      this.ui("count").textContent = (value ?? "—") + " / " + this.size;
-      const track = this.ui("track");
-      if (track.children.length !== this.size) {
-        track.replaceChildren(...Array.from({ length: this.size }, () => document.createElement("i")));
-      }
-      Array.from(track.children).forEach((el, i) => el.classList.toggle("on", i < (value ?? 0)));
+    count(n, max = Number.MAX_SAFE_INTEGER) {
+        return Number.isSafeInteger(n) && n >= 0 && n <= max ? n : undefined;
     }
-    const title = {
-      loading: "Проверяем статус",
-      idle: this.inRoom ? "Матч уже идёт" : "Поиск матча",
-      search: "Ищем игроков",
-      offer: "Матч найден",
-      sent: "Ответ отправлен",
-      accepted: "Вы приняли матч",
-      roles: "Выбор ролей",
-      return: "Возвращаемся в матч",
-      enter: "Входим в матч",
-      offline: "Нет соединения"
-    }[phase];
-    this.ui("title").textContent = timed && expired ? "Время вышло" : title;
-    let note = this.notice;
-    let label = "", primary = true;
-    if (phase === "idle") {
-      label = this.inRoom ? "Вернуться в игру" : "Начать поиск";
-      if (!note && !this.inRoom) note = "За столом 12 игроков.";
-    } else if (searching) {
-      label = "Отменить поиск";
-      primary = false;
-    } else if (timed) {
-      if (expired || this.until === void 0) {
-        note = expired ? "Ждём решения сервера." : "Сервер не передал время.";
-        label = "Обновить статус";
-        primary = false;
-      } else if (phase === "offer") {
-        label = "Принять матч";
-      } else if (phase === "sent") note = "Ждём подтверждения сервера.";
-      else if (phase === "accepted") note = this.accepted === this.size ? "Ждём начала матча." : "Ждём остальных игроков.";
-      if (roles) for (const input of this.roleInputs.values()) input.disabled = !this.left();
-    } else if (phase === "offline") {
-      note = "После подключения проверим статус матча.";
-      if (this.live()) label = "Обновить статус";
-    } else if (this.notice) label = "Обновить статус";
-    this.ui("note").textContent = note;
-    this.ui("note").hidden = !note;
-    let button = this.action();
-    if (button.dataset.phase !== phase || button.textContent !== label) {
-      const fresh = button.cloneNode(false);
-      fresh.dataset.phase = phase;
-      button.replaceWith(fresh);
-      button = fresh;
+    stopClock() {
+        this.removeInterval('match');
+        this.until = undefined;
+        this.expiryChecked = false;
     }
-    button.hidden = !label;
-    button.disabled = !label;
-    button.classList.toggle("bfa-primary", primary);
-    button.textContent = label;
-    this.ui("leave").hidden = phase !== "offer" || expired;
-    button.onclick = () => {
-      if (!this.live() || phase !== this.phase || button !== this.action() || button.hidden || document.hidden) return;
-      if (label === "Обновить статус") {
-        this.refresh();
-        return;
-      }
-      if (phase === "offer") {
-        if (!this.left()) {
-          this.tickClock();
-          return;
+    clock(seconds, same = false) {
+        const n = this.count(seconds);
+        if (!same) this.stopClock();
+        if (n !== undefined) this.until = Math.min(this.until ?? Infinity, Date.now() + n * 1000);
+        this.tickClock();
+    }
+    left() {
+        return this.until === undefined ? undefined : Math.max(0, Math.ceil((this.until - Date.now()) / 1000));
+    }
+    tickClock = ()=>{
+        if (this.lifecycleClosed) return;
+        const left = this.left();
+        const clock = this.ui('time');
+        clock.hidden = left === undefined;
+        if (left === undefined) return;
+        clock.textContent = String(Math.floor(left / 60)).padStart(2, '0') + ':' + String(left % 60).padStart(2, '0');
+        if (!left || document.hidden) this.removeInterval('match');
+        else if (!this.intervals.has('match')) this.setInterval('match', this.tickClock, 250);
+        if (!left) {
+            if (!this.expiryChecked && this.live() && [
+                'offer',
+                'sent',
+                'accepted',
+                'roles'
+            ].includes(this.phase)) {
+                this.expiryChecked = true;
+                this.requestStatus();
+            }
+            this.render();
         }
-        if (!App_default.server.send("mmag", {})) {
-          this.disconnect();
-          return;
-        }
-        this.phase = "sent";
-      } else if (searching) {
-        if (performance.now() - this.lastAction < 350) return;
-        this.cancel();
-        return;
-      } else if (phase === "idle") {
-        if (performance.now() - this.lastAction < 350) return;
-        this.lastAction = performance.now();
-        if (!App_default.server.send(this.inRoom ? "mmrtr" : "mmauk", this.inRoom ? {} : { mmbpa: 12 })) {
-          this.disconnect();
-          return;
-        }
-        this.phase = this.inRoom ? "return" : "search";
-        if (this.inRoom) this.watchStatus();
-        this.cancelled = false;
-        this.notice = "";
-        this.found = void 0;
-        this.size = 12;
-      }
-      this.render();
     };
-  }
-  idle(note = "") {
-    this.stopClock();
-    this.removeTimeout("status");
-    this.phase = "idle";
-    this.resumeSent = false;
-    this.notice = note;
-    this.accepted = this.found = void 0;
-    this.render();
-  }
-  cancel() {
-    if (!App_default.server.send("mmruk", {})) {
-      this.disconnect();
-      return;
+    render() {
+        const phase = this.phase;
+        if ([
+            'sent',
+            'accepted',
+            'roles',
+            'return'
+        ].includes(phase)) this.scheduleMatchRecovery();
+        else this.removeTimeout('match-recover');
+        const roles = phase === 'roles';
+        const offer = [
+            'offer',
+            'sent',
+            'accepted'
+        ].includes(phase);
+        const searching = phase === 'search';
+        const expired = this.left() === 0;
+        const timed = offer || roles;
+        this.element.dataset.role = String(roles);
+        this.ui('queue').textContent = String(this.queue ?? '—');
+        this.ui('roles').hidden = !roles;
+        this.ui('time').hidden = !timed || this.until === undefined;
+        this.ui('progress').hidden = !searching && !offer;
+        if (searching || offer) {
+            const value = searching ? this.found : this.accepted;
+            this.ui('label').textContent = searching ? 'Найдено игроков' : 'Приняли матч';
+            this.ui('count').textContent = (value ?? '—') + ' / ' + this.size;
+            const track = this.ui('track');
+            if (track.children.length !== this.size) {
+                track.replaceChildren(...Array.from({
+                    length: this.size
+                }, ()=>document.createElement('i')));
+            }
+            Array.from(track.children).forEach((el, i)=>el.classList.toggle('on', i < (value ?? 0)));
+        }
+        const title = {
+            loading: 'Проверяем статус',
+            idle: this.inRoom ? 'Матч уже идёт' : 'Поиск матча',
+            search: 'Ищем игроков',
+            offer: 'Матч найден',
+            sent: 'Ответ отправлен',
+            accepted: 'Вы приняли матч',
+            roles: 'Выбор ролей',
+            return: 'Возвращаемся в матч',
+            enter: 'Входим в матч',
+            offline: 'Нет соединения'
+        }[phase];
+        this.ui('title').textContent = timed && expired ? 'Время вышло' : title;
+        let note = this.notice;
+        let label = '', primary = true;
+        if (phase === 'idle') {
+            label = this.inRoom ? 'Вернуться в игру' : 'Начать поиск';
+            if (!note && !this.inRoom) note = 'За столом 12 игроков.';
+        } else if (searching) {
+            label = 'Отменить поиск';
+            primary = false;
+        } else if (timed) {
+            if (expired) {
+                note = 'Ждём решения сервера.';
+                label = 'Обновить статус';
+                primary = false;
+            } else if (phase === 'offer') {
+                label = 'Принять матч';
+                if (this.until === undefined && !note) note = 'Сервер не передал оставшееся время.';
+            } else if (phase === 'sent') {
+                if (note) {
+                    label = 'Обновить статус';
+                    primary = false;
+                } else note = 'Ждём подтверждения сервера.';
+            } else if (phase === 'accepted' && !note) note = this.accepted === this.size ? 'Ждём начала матча.' : 'Ждём остальных игроков.';
+            if (roles) for (const input of this.roleInputs.values())input.disabled = this.left() === 0;
+        } else if (phase === 'offline') {
+            note = 'После подключения проверим статус матча.';
+            if (this.live()) label = 'Обновить статус';
+        } else if (this.notice) label = 'Обновить статус';
+        this.ui('note').textContent = note;
+        this.ui('note').hidden = !note;
+        let button = this.action();
+        if (button.dataset.phase !== phase || button.textContent !== label) {
+            const fresh = button.cloneNode(false);
+            fresh.dataset.phase = phase;
+            button.replaceWith(fresh);
+            button = fresh;
+        }
+        button.hidden = !label;
+        button.disabled = !label;
+        button.classList.toggle('bfa-primary', primary);
+        button.textContent = label;
+        this.ui('leave').hidden = phase !== 'offer' || expired;
+        button.onclick = ()=>{
+            if (!this.live() || phase !== this.phase || button !== this.action() || button.hidden || document.hidden) return;
+            if (label === 'Обновить статус') {
+                this.refresh();
+                return;
+            }
+            if (phase === 'offer') {
+                if (this.left() === 0) {
+                    this.tickClock();
+                    return;
+                }
+                this.joinIntent = true;
+                this.notice = '';
+                if (!App_default.server.send('mmag', {})) {
+                    this.disconnect();
+                    return;
+                }
+                this.phase = 'sent';
+                this.setTimeout('accept-status', ()=>{
+                    if (this.phase === 'sent' && this.live()) this.requestStatus();
+                }, 3000);
+            } else if (searching) {
+                if (performance.now() - this.lastAction < 350) return;
+                this.cancel();
+                return;
+            } else if (phase === 'idle') {
+                if (performance.now() - this.lastAction < 350) return;
+                this.lastAction = performance.now();
+                if (this.inRoom) {
+                    this.cancelled = false;
+                    this.returnToAssignedRoom();
+                    return;
+                }
+                if (!App_default.server.send('mmauk', {
+                    mmbpa: 12
+                })) {
+                    this.disconnect();
+                    return;
+                }
+                this.phase = 'search';
+                this.cancelled = false;
+                this.joinIntent = false;
+                this.resumeSent = false;
+                this.recoverOffers = false;
+                this.notice = '';
+                this.found = undefined;
+                this.size = 12;
+            }
+            this.render();
+        };
     }
-    this.cancelled = true;
-    this.lastAction = performance.now();
-    this.idle("Вы вышли из поиска.");
-    this.requestQueueCount();
-  }
-  receive(d) {
-    if (!this.live() || this.phase === "enter" || this.phase === "offline" || !d) return;
-    const initial = this.phase === "loading";
-    const offering = ["offer", "sent", "accepted"].includes(this.phase);
-    if (d.ty === "mmuiabk") {
-      if (this.count(d.mmuiabk) !== void 0) {
-        this.queue = d.mmuiabk;
-        this.ui("queue").textContent = String(this.queue);
-        this.scheduleQueueRefresh();
-      }
-      return;
-    }
-    if (d.ty === "mmrr") {
-      if (!initial && !["return", "roles", "sent", "accepted"].includes(this.phase)) return;
-      const id = d.rr?.o ?? d.o;
-      if (typeof id !== "string" || !id.trim() || d.rr?.o && d.o && d.o !== d.rr.o) return;
-      this.phase = "enter";
-      this.stopClock();
-      this.removeTimeout("status");
-      queueMicrotask(() => {
-        if (!this.live() || this.phase !== "enter") return;
-        if (!initial) App_default.server.send("mmruk", {});
-        App_default.screen = new Room(id, {
-          isMM: true,
-          sendRoomEnter: false,
-          dontWaitForAnswer: true,
-          selectedRoles: Array.isArray(d.rr?.sr) ? d.rr.sr : void 0
-        });
-      });
-      return;
-    }
-    if (initial && ["mmms", "mmag", "mmsr", "mmis", "mmib", "mmss", "mmunag", "mmneue", "nelfmm"].includes(d.ty)) {
-      this.removeTimeout("status");
-      this.notice = "";
-      void this.loadOwnCompetitiveScore(this.ui("score"));
-      void this.loadPedestal(this.ui("list"));
-    }
-    switch (d.ty) {
-      case "mmms":
-        if (!initial && this.phase !== "idle") return;
-        this.inRoom = !!d.mmms?.mmuir;
-        this.idle();
-        return;
-      case "mmis":
-        if (!initial && (this.phase !== "idle" || this.cancelled || this.inRoom)) return;
-        this.inRoom = false;
-        this.notice = "";
+    idle(note = '') {
+        this.stopClock();
+        this.removeTimeout('status');
+        this.phase = 'idle';
         this.resumeSent = false;
-        this.phase = "search";
-        this.size = 12;
-        this.found = void 0;
-        break;
-      case "mmfun":
-        if (this.phase !== "search" || this.count(d.mmfun, this.size) === void 0) return;
-        this.found = d.mmfun;
-        break;
-      case "mmag":
-        if (!initial && this.phase !== "search" && !offering) return;
-        if (!offering) {
-          this.inRoom = false;
-          this.size = this.count(d.mmbpa, 100) || 12;
-          this.accepted = void 0;
-          this.phase = this.resumeSent ? "sent" : "offer";
-          this.resumeSent = false;
-        }
-        if (d.mmcuag === true) this.phase = "accepted";
-        if (this.count(d.mmagua, this.size) !== void 0 && (!offering || this.accepted === void 0))
-          this.accepted = d.mmagua;
-        this.clock(d.mmlt, offering);
-        break;
-      case "mmagu":
-        if (!offering || this.count(d.mmagua, this.size) === void 0) return;
-        this.accepted = d.mmagua;
-        break;
-      case "mmcuag":
-        if (this.phase !== "sent" || d.mmcuag !== void 0 && d.mmcuag !== true) return;
-        this.phase = "accepted";
-        break;
-      case "mmsr": {
-        if (!initial && !["roles", "sent", "accepted"].includes(this.phase)) return;
-        const same = this.phase === "roles";
-        this.phase = "roles";
-        this.inRoom = false;
-        if (!same) {
-          this.size = this.count(d.mmbpa, 100) || this.size;
-          this.buildRoles();
-        }
-        this.updateRoles(d);
-        this.clock(d.mmlt, same);
-        break;
-      }
-      case "mmrc":
-      case "mmcusr":
-        if (this.phase === "roles") this.updateRoles(d);
-        return;
-      case "mmss":
-      case "mmunag":
-      case "mmib":
-      case "mmneue":
-      case "nelfmm":
-        if (this.phase === "idle" && d.ty !== "mmib") return;
-        this.cancelled = true;
-        this.idle({
-          mmss: "Поиск остановлен.",
-          mmunag: "Не все игроки приняли матч.",
-          mmib: "Поиск временно заблокирован.",
-          mmneue: "Недостаточно энергии.",
-          nelfmm: "Недостаточный уровень."
-        }[d.ty]);
-        if (d.ty === "mmib") MessageBox_default("Поиск игр временно заблокирован." + (d.mmbt === 1 ? " Вы не присоединились к предыдущей игре." : ""));
-        return;
-      default:
-        return;
+        this.joinIntent = false;
+        this.recoverOffers = false;
+        this.removeTimeout('accept-status');
+        this.notice = note;
+        this.accepted = this.found = undefined;
+        this.render();
     }
-    this.render();
-  }
+    cancel() {
+        if (!App_default.server.send('mmruk', {})) {
+            this.disconnect();
+            return;
+        }
+        this.cancelled = true;
+        this.lastAction = performance.now();
+        this.idle('Вы вышли из поиска.');
+        this.requestQueueCount();
+    }
+    receive(d) {
+        if (!this.live() || this.phase === 'enter' || this.phase === 'offline' || !d) return;
+        const initial = this.phase === 'loading';
+        const offering = [
+            'offer',
+            'sent',
+            'accepted'
+        ].includes(this.phase);
+        const recover = (this.recoverOffers || this.resumeSent) && !this.cancelled;
+        if (d.ty === 'mmuiabk') {
+            if (this.count(d.mmuiabk) !== undefined) {
+                this.queue = d.mmuiabk;
+                this.ui('queue').textContent = String(this.queue);
+                this.scheduleQueueRefresh();
+            }
+            return;
+        }
+        if (d.ty === 'mmrr') {
+            if (!initial && ![
+                'return',
+                'roles',
+                'sent',
+                'accepted'
+            ].includes(this.phase) && !(this.joinIntent && !this.cancelled && recover)) return;
+            const id = d.rr?.o ?? d.o;
+            if (typeof id !== 'string' || !id.trim() || d.rr?.o && d.o && d.o !== d.rr.o) return;
+            this.joinIntent = true;
+            this.phase = 'enter';
+            this.stopClock();
+            this.removeTimeout('status');
+            this.removeTimeout('accept-status');
+            this.removeTimeout('match-recover');
+            queueMicrotask(()=>{
+                if (!this.live() || this.phase !== 'enter') return;
+                if (!initial) App_default.server.send('mmruk', {});
+                App_default.screen = new Room(id, {
+                    isMM: true,
+                    sendRoomEnter: false,
+                    dontWaitForAnswer: true,
+                    selectedRoles: Array.isArray(d.rr?.sr) ? d.rr.sr : undefined
+                });
+            });
+            return;
+        }
+        if (initial && [
+            'mmms',
+            'mmag',
+            'mmsr',
+            'mmis',
+            'mmib',
+            'mmss',
+            'mmunag',
+            'mmneue',
+            'nelfmm'
+        ].includes(d.ty)) {
+            this.removeTimeout('status');
+            this.notice = '';
+            void this.loadOwnCompetitiveScore(this.ui('score'));
+            void this.loadPedestal(this.ui('list'));
+        }
+        switch(d.ty){
+            case 'mmms':
+                {
+                    const hasRoom = !!d.mmms?.mmuir;
+                    if (hasRoom && this.joinIntent && !this.cancelled && this.phase !== 'return') {
+                        this.inRoom = true;
+                        this.removeTimeout('status');
+                        this.removeTimeout('accept-status');
+                        this.stopClock();
+                        this.returnToAssignedRoom();
+                        return;
+                    }
+                    if (!initial && this.phase !== 'idle') {
+                        this.removeTimeout('status');
+                        return;
+                    }
+                    this.inRoom = hasRoom;
+                    const keepRecovery = !hasRoom && recover;
+                    const priorIntent = this.joinIntent;
+                    this.idle();
+                    if (keepRecovery) {
+                        this.recoverOffers = true;
+                        this.resumeSent = priorIntent;
+                        this.joinIntent = priorIntent;
+                        this.cancelled = false;
+                    }
+                    return;
+                }
+            case 'mmis':
+                if (!initial && this.phase !== 'idle' && this.phase !== 'search') return;
+                if (!initial && (this.cancelled || this.inRoom)) return;
+                this.removeTimeout('status');
+                this.inRoom = false;
+                this.notice = '';
+                this.joinIntent = recover && this.joinIntent;
+                this.resumeSent = this.joinIntent;
+                this.cancelled = false;
+                this.phase = 'search';
+                this.size = 12;
+                break;
+            case 'mmfun':
+                if (this.count(d.mmfun, this.size) === undefined || this.phase !== 'search' && !([
+                    'idle',
+                    'loading'
+                ].includes(this.phase) && recover)) return;
+                this.phase = 'search';
+                this.found = d.mmfun;
+                this.removeTimeout('status');
+                break;
+            case 'mmag':
+                {
+                    if (!initial && this.phase !== 'search' && !offering && !(this.phase === 'idle' && recover)) return;
+                    const priorUncertain = this.resumeSent;
+                    if (!offering) {
+                        this.inRoom = false;
+                        this.size = this.count(d.mmbpa, 100) || 12;
+                        this.accepted = undefined;
+                        this.phase = 'offer';
+                        this.cancelled = false;
+                        this.joinIntent = priorUncertain && d.mmcuag !== false;
+                        this.resumeSent = false;
+                        this.recoverOffers = this.joinIntent;
+                        this.notice = priorUncertain ? 'Проверили статус. Примите матч, если сервер ещё ждёт ответ.' : '';
+                    }
+                    if (d.mmcuag === true) {
+                        this.phase = 'accepted';
+                        this.joinIntent = true;
+                        this.notice = '';
+                        this.removeTimeout('accept-status');
+                    } else if (d.mmcuag === false && this.phase === 'sent') {
+                        this.phase = 'offer';
+                        this.joinIntent = false;
+                        this.notice = 'Сервер не подтвердил принятие.';
+                        this.removeTimeout('accept-status');
+                    }
+                    if (this.count(d.mmagua, this.size) !== undefined && (!offering || this.accepted === undefined)) this.accepted = d.mmagua;
+                    this.removeTimeout('status');
+                    this.clock(d.mmlt, offering);
+                    break;
+                }
+            case 'mmagu':
+                if (!offering || this.count(d.mmagua, this.size) === undefined) return;
+                this.accepted = d.mmagua;
+                break;
+            case 'mmcuag':
+                if (!offering || this.cancelled || d.mmcuag !== undefined && d.mmcuag !== true) return;
+                this.phase = 'accepted';
+                this.joinIntent = true;
+                this.resumeSent = false;
+                this.notice = '';
+                this.removeTimeout('accept-status');
+                this.removeTimeout('status');
+                break;
+            case 'mmsr':
+                {
+                    if (!initial && ![
+                        'roles',
+                        'sent',
+                        'accepted'
+                    ].includes(this.phase) && !(recover && this.joinIntent)) return;
+                    const same = this.phase === 'roles';
+                    this.phase = 'roles';
+                    this.inRoom = false;
+                    this.joinIntent = true;
+                    this.cancelled = false;
+                    this.notice = '';
+                    this.removeTimeout('accept-status');
+                    this.removeTimeout('status');
+                    if (!same) {
+                        this.size = this.count(d.mmbpa, 100) || this.size;
+                        this.buildRoles();
+                    }
+                    this.updateRoles(d);
+                    this.clock(d.mmlt, same);
+                    break;
+                }
+            case 'mmrc':
+            case 'mmcusr':
+                if (this.phase === 'roles') this.updateRoles(d);
+                return;
+            case 'mmunag':
+                {
+                    if (!offering && !initial) return;
+                    const confirmed = this.phase === 'accepted';
+                    const stay = confirmed || this.phase === 'sent' || this.joinIntent || initial && this.resumeSent;
+                    this.stopClock();
+                    this.removeTimeout('status');
+                    this.removeTimeout('accept-status');
+                    this.accepted = this.found = undefined;
+                    this.joinIntent = false;
+                    this.resumeSent = false;
+                    if (stay) {
+                        this.cancelled = false;
+                        this.recoverOffers = true;
+                        this.phase = confirmed ? 'search' : 'loading';
+                        this.notice = confirmed ? 'Не все приняли матч. Продолжаем проверять очередь.' : 'Проверяем, остались ли вы в очереди.';
+                        this.requestStatus();
+                        this.render();
+                    } else {
+                        this.cancelled = true;
+                        this.idle('Не все игроки приняли матч.');
+                    }
+                    return;
+                }
+            case 'mmss':
+            case 'mmib':
+            case 'mmneue':
+            case 'nelfmm':
+                {
+                    if (this.phase === 'idle' && d.ty !== 'mmib' && !recover) return;
+                    this.cancelled = true;
+                    if (d.ty === 'mmib') {
+                        const reason = {
+                            0: 'Вы не приняли предыдущую игру.',
+                            1: 'Вы не присоединились к предыдущей игре.',
+                            2: 'Вы были неактивны в предыдущей игре.'
+                        }[String(d.mmbt)] ?? 'Сервер не указал известную причину.';
+                        const seconds = Number(d.mmbut);
+                        const duration = d.mmbut !== undefined && d.mmbut !== null && String(d.mmbut).trim() !== '' && Number.isSafeInteger(seconds) && seconds >= 0 ? ' Осталось: ' + Math.floor(seconds / 3600) + ' ч ' + Math.floor(seconds % 3600 / 60) + ' мин ' + seconds % 60 + ' с.' : '';
+                        const ban = 'Поиск временно заблокирован. ' + reason + duration;
+                        this.idle(ban);
+                        MessageBox_default(ban, {
+                            height: 240
+                        });
+                        return;
+                    }
+                    this.idle({
+                        mmss: 'Поиск остановлен.',
+                        mmneue: 'Недостаточно энергии.',
+                        nelfmm: 'Недостаточный уровень.'
+                    }[d.ty]);
+                    return;
+                }
+            default:
+                return;
+        }
+        this.render();
+    }
   buildRoles() {
     const box = this.ui("roles");
     box.replaceChildren();
@@ -41535,7 +41834,7 @@ Matchmaking = class extends Screen {
       this.roleInputs.set(r, input);
       this.roleNumbers.set(r, count);
       input.onchange = () => {
-        if (this.phase !== "roles" || !this.live() || !this.left() || document.hidden || this.roleInputs.get(r) !== input || !App_default.server.send(input.checked ? "mmsr" : "mmusr", { r })) input.checked = !input.checked;
+        if (this.phase !== "roles" || !this.live() || this.left() === 0 || document.hidden || this.roleInputs.get(r) !== input || !App_default.server.send(input.checked ? "mmsr" : "mmusr", { r })) input.checked = !input.checked;
       };
     }
   }
@@ -41671,7 +41970,7 @@ Matchmaking = class extends Screen {
       init_Decorations();
       init_ProfileInfo();
 const SHOP_PREVIEW_NAMES = {"playing_cards_0":"Карты 1","stars_pop_style_0":"Искры","bats_0":"Летучие мыши 1","hearts_0":"Сердца 1","flame_0":"Пламя 1","cats_0":"Кошки 1","sky_birds_0":"Птицы","sea_waves_1":"Волны 2","lightning_1":"Молнии 2","branches_0":"Ветви 1","snowflakes_0":"Снежинки 1","arrows_2":"Стрелки 3","arrows_0":"Стрелки 1","arrows_1":"Стрелки 2","arrows_3":"Стрелки 4","dots_0":"Точки 1","dots_1":"Точки 2","gradient_0":"Градиент 1","gradient_1":"Градиент 2","gradient_2":"Градиент 3","rings_0":"Кольца","anime_0":"Аниме 1","anime_1":"Аниме 2","bats_1":"Летучие мыши 2","blots_0":"Кляксы 1","blots_1":"Кляксы 2","branches_1":"Ветви 2","cats_1":"Кошки 2","christmas_toys_0":"Гирлянда 1","christmas_toys_1":"Гирлянда 2","crosses_0":"Крестики 1","crosses_1":"Крестики 2","fireworks_0":"Салют 1","fireworks_1":"Салют 2","fish_0":"Рыбки 1","fish_1":"Рыбки 2","flame_1":"Пламя 2","flashes_0":"Вспышки 1","flashes_1":"Вспышки 2","grass_0":"Трава 1","grass_1":"Трава 2","hearts_1":"Сердца 2","kawaii_kitty_0":"Котята 1","kawaii_kitty_1":"Котята 2","lightning_0":"Молнии 1","playing_cards_1":"Карты 2","rain_0":"Дождь 1","rain_1":"Дождь 2","sea_waves_0":"Волны 1","skulls_0":"Черепа 1","skulls_1":"Черепа 2","snowflakes_1":"Снежинки 2","space_cat_0":"Кот в космосе 1","space_cat_1":"Кот в космосе 2","spiders_0":"Пауки 1","spiders_1":"Пауки 2","stars_0":"Звездопад 1","stars_1":"Звездопад 2","teddy_bears_0":"Мишки 1","teddy_bears_1":"Мишки 2","wind_0":"Ветер 1","wind_1":"Ветер 2"};
-const SHOP_GALLERY_CSS = "#bafia-shop{container-type:inline-size;box-sizing:border-box;font:15px/1.25 Arial,sans-serif;text-align:left;color:#392f2c;--bsh-paper:#e0d9d2;--bsh-surface:#d4cbc3;--bsh-line:#b7aaa0;--bsh-ink:#3b302f;--bsh-muted:#685954;--bsh-selected:#e2c3c1}\n#bafia-shop *,#bafia-shop *:before,#bafia-shop *:after{box-sizing:border-box}\n#bafia-shop [hidden]{display:none!important}\n#bafia-shop button{font:inherit;cursor:pointer;min-width:0;touch-action:manipulation;-webkit-tap-highlight-color:transparent;color:var(--bsh-ink)}\n#bafia-shop button:disabled{cursor:default;opacity:.55}\n#bafia-shop button:focus-visible{outline:2px solid var(--bafia-button-border,#b63d48);outline-offset:-2px}\n#bafia-shop .bsh-header{position:relative;display:grid;grid-template-columns:42px minmax(0,1fr) auto;gap:8px;align-items:center;min-height:51px;flex:none;padding:5px 10px;background:var(--bafia-header-gradient,linear-gradient(180deg,#e04a54,#c4323e));border-bottom:1px solid #a52c36;color:#fff}\n#bafia-shop .bsh-header label{font-size:19px;font-weight:700;white-space:nowrap;text-align:left;color:white;min-width:0}\n#bafia-shop .bsh-back{width:38px;height:38px;display:grid;place-items:center;padding:0;background:#ffffff16;border:1px solid #ffffff55;border-radius:9px;color:white;font-size:30px}\n#bafia-shop .bsh-wallet{display:flex;align-items:center;gap:6px;max-width:100%;padding:7px 9px;border:1px solid #ffffff30;border-radius:9px;background:#44191c38;color:#fff8f1;font-variant-numeric:tabular-nums;font-size:15px;white-space:nowrap}\n#bafia-shop .bsh-wallet svg,#bafia-shop .bsh-price-box svg,#bafia-shop .bsh-term-price svg{display:block;flex:none}\n#bafia-shop .bsh-loading{padding:20px;text-align:center;color:#fff4eb}\n#bafia-shop .bsh-nav{display:grid;grid-template-columns:1.25fr repeat(4,minmax(0,1fr));gap:4px;flex:none;background:rgba(207,199,191,.97);padding:6px 8px;border-bottom:1px solid var(--bsh-line)}\n#bafia-shop .bsh-tab{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border:1px solid transparent;border-radius:8px;min-height:48px;background:transparent;font-weight:700;font-size:12px;padding:4px 2px;white-space:nowrap}\n#bafia-shop .bsh-tab svg{width:20px;height:20px;color:#78544e}\n#bafia-shop .bsh-tab[aria-pressed=true]{background:var(--bafia-button-gradient,linear-gradient(145deg,#ca4851,#ad303d));border-color:var(--bafia-button-border,#ac3541);color:#fff}\n#bafia-shop .bsh-tab[aria-pressed=true] svg{color:#fff4e9}\n#bafia-shop .bsh-stage{display:flex;flex-direction:column;min-height:0;flex:1;width:100%;max-width:1050px;margin:0 auto;overflow:hidden}\n#bafia-shop .bsh-top{flex:none;padding:10px 12px 0}\n#bafia-shop .bsh-hero{display:flex;align-items:center;gap:14px;min-height:94px;padding:12px 15px;position:relative;isolation:isolate;overflow:hidden;border:1px solid #b48c84;border-radius:12px;background:var(--bafia-header-hero,linear-gradient(112deg,#35262c,#582733 60%,#8d3d45));color:#fff6ed}\n#bafia-shop .bsh-avatar-box{height:62px;width:62px;border-radius:50%;flex:none;position:relative;background:#45383b;overflow:hidden;outline:none;box-shadow:none}\n#bafia-shop .bsh-avatar{display:block;width:100%;height:100%;object-fit:cover;border-radius:50%;outline:none}\n#bafia-shop .bsh-bio{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0}\n#bafia-shop .bsh-bio>small{font-size:12px;font-weight:700;color:#fff4eb;text-shadow:0 1px 3px #26171b;text-transform:uppercase;letter-spacing:1px}\n#bafia-shop .bsh-nick-wrap{min-width:0;max-width:100%}\n#bafia-shop .bsh-nick{font-size:18px;font-weight:800;max-width:100%;overflow-wrap:anywhere;line-height:1.15}\n#bafia-shop .bsh-gallery{min-height:0;flex:1;display:flex;flex-direction:column;padding:0 12px 6px;overflow:hidden}\n#bafia-shop .bsh-gallery-head{padding:8px 0;min-height:36px;display:flex;align-items:center;justify-content:space-between;gap:8px;color:#fff4ec;text-shadow:0 1px 3px #302526;font-size:15px;flex:none}\n#bafia-shop .bsh-gallery-head small{font-size:12px;font-weight:700}\n#bafia-shop .bsh-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:max-content;align-content:start;gap:7px;min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#ab9284 transparent;padding:1px 1px 6px}\n#bafia-shop .bsh-tile{display:flex;min-height:0;min-width:0;flex-direction:column;align-items:stretch;gap:3px;padding:4px 9px;background:rgba(224,217,210,.94);border:1px solid var(--bsh-line);border-radius:9px;box-shadow:0 1px 2px #51392a12}\n#bafia-shop .bsh-tile[aria-pressed=true]{background:var(--bsh-selected);border-color:var(--bafia-button-border,#b73b48);box-shadow:inset 0 0 0 1px var(--bafia-button-border,#b73b48)}\n#bafia-shop .bsh-pattern{display:block;width:94%;align-self:center;aspect-ratio:5;flex:none;background:var(--bsh-pattern-color,#bf3745);mask-size:contain;mask-position:center;mask-repeat:no-repeat;-webkit-mask-size:contain;-webkit-mask-position:center;-webkit-mask-repeat:no-repeat}\n#bafia-shop .bsh-pattern:not([style*=\"mask\"]){background:transparent}\n#bafia-shop .bsh-caption{font-size:12px;min-height:16px;display:flex;align-items:center;gap:5px;text-align:left;line-height:1.15;overflow-wrap:anywhere;color:var(--bsh-ink)}\n#bafia-shop .bsh-tile[aria-pressed=true] .bsh-caption{font-weight:bold}\n#bafia-shop .bsh-tile[aria-pressed=true] .bsh-caption:after{content:\"✓\";font-size:11px;display:grid;place-items:center;border-radius:50%;margin-left:auto;width:16px;height:16px;flex:none;background:var(--bafia-button-border,#b73b48);color:white}\n#bafia-shop .bsh-color-tile{height:46px;display:flex;align-items:center;justify-content:center;min-width:0;overflow:hidden;border-radius:6px;background:#cfc5bc}\n#bafia-shop .bsh-sample{font-size:15px;font-weight:bold;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block;border-radius:7px;color:#241f1e}\n#bafia-shop .bsh-tile-avatar{width:42px;height:42px;object-fit:cover;border-radius:50%;background:#8a7c76}\n#bafia-shop .bsh-dock{flex:none;background:rgba(214,206,198,.98);padding:8px 12px 10px;border-top:1px solid var(--bsh-line);box-shadow:0 -3px 9px #30252620}\n#bafia-shop .bsh-tools,#bafia-shop .bsh-confirm-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}\n#bafia-shop .bsh-setting,#bafia-shop .bsh-secondary{display:flex;align-items:center;justify-content:center;gap:6px;padding:5px 8px;border:1px solid #b5a79b;border-radius:8px;background:#e3dad2;min-height:51px;font-weight:700;font-size:16px}\n#bafia-shop .bsh-dot{width:18px;height:18px;border:1px solid #9e8b80;border-radius:50%;display:inline-block;flex:none}\n#bafia-shop .bsh-caption .bsh-dot{width:12px;height:12px}\n#bafia-shop .bsh-setting:after{content:\"⌄\";font-size:14px;color:#78645d;margin-left:3px}\n#bafia-shop .bsh-summary{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px}\n#bafia-shop .bsh-price-box{min-width:0}\n#bafia-shop .bsh-price-box small{display:block;font-size:13px;color:var(--bsh-muted);margin-bottom:3px}\n#bafia-shop .bsh-price-box strong,#bafia-shop .bsh-term-price{display:flex;align-items:center;gap:5px;font-variant-numeric:tabular-nums;font-size:20px;white-space:nowrap}\n#bafia-shop .bsh-buy{display:flex;align-items:center;justify-content:center;min-height:54px;min-width:51%;padding:7px 16px;background:var(--bafia-button-gradient,linear-gradient(145deg,#ce424d,#b9303e));border:1px solid var(--bafia-button-border,#a83a43);border-radius:9px;color:white;font-size:18px;font-weight:700}\n#bafia-shop .bsh-empty,#bafia-shop .bsh-vip-note{background:rgba(224,217,210,.94);border:1px solid var(--bsh-line);padding:15px;border-radius:10px;color:var(--bsh-ink)}\n#bafia-shop .bsh-empty{grid-column:1/-1;margin:0}\n#bafia-shop .bsh-vip-note{margin:12px;min-height:140px;display:flex;flex-direction:column;justify-content:center;text-align:center;gap:8px}\n#bafia-shop .bsh-vip-note strong{font-size:20px;color:#705733}\n#bafia-shop .bsh-vip-note p{margin:0;color:var(--bsh-muted)}\n#bafia-shop .bsh-modal,#bafia-shop .bsh-modal-body{min-height:0;color:#382d2a}\n#bafia-shop .bsh-modal-body{scrollbar-width:thin;scrollbar-color:#a48e83 transparent}\n#bafia-shop .bsh-message{font-size:16px;line-height:1.4;margin:0 0 12px;color:#332923}\n#bafia-shop .bsh-colors{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px}\n#bafia-shop .bsh-swatch{height:42px;border-radius:8px;border:1px solid #ad9b8c}\n#bafia-shop .bsh-swatch[aria-pressed=true],#bafia-shop .bsh-term[aria-pressed=true]{outline:2px solid var(--bafia-button-border,#be3947);outline-offset:1px}\n#bafia-shop .bsh-terms{display:flex;flex-direction:column;gap:8px}\n#bafia-shop .bsh-term{min-height:44px;display:flex;justify-content:space-between;align-items:center;gap:9px;padding:8px 11px;background:#e2d9d0;border:1px solid #b7aaa0;border-radius:8px}\n@container (max-width:345px){#bafia-shop .bsh-header{gap:4px;padding-inline:7px}#bafia-shop .bsh-header label{font-size:16px}#bafia-shop .bsh-wallet{font-size:13px;padding-inline:6px}#bafia-shop .bsh-tab{font-size:11px}#bafia-shop .bsh-top{padding-inline:8px}#bafia-shop .bsh-gallery{padding-inline:8px}#bafia-shop .bsh-hero{gap:10px;padding:10px;min-height:82px}#bafia-shop .bsh-avatar-box{width:53px;height:53px}#bafia-shop .bsh-tile{padding:4px 6px;gap:3px}#bafia-shop .bsh-caption{font-size:11px}#bafia-shop .bsh-dock{padding-inline:8px}}\n@container (min-width:700px){#bafia-shop .bsh-nav{padding-inline:max(12px,calc((100% - 820px)/2));gap:8px}#bafia-shop .bsh-tab{flex-direction:row;font-size:15px}#bafia-shop .bsh-stage{display:grid;grid-template-columns:minmax(240px,305px) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:14px 18px;padding:16px}#bafia-shop .bsh-top{padding:0;grid-area:1/1}#bafia-shop .bsh-hero{min-height:150px;flex-direction:column;padding:20px}#bafia-shop .bsh-bio{align-items:center}#bafia-shop .bsh-avatar-box{width:82px;height:82px}#bafia-shop .bsh-gallery{grid-area:1/2/3/3;padding:0}#bafia-shop .bsh-grid{grid-template-columns:repeat(3,minmax(0,1fr))}#bafia-shop .bsh-dock{grid-area:2/1;align-self:start;border:1px solid var(--bsh-line);border-radius:10px}#bafia-shop .bsh-vip-note{grid-area:1/1/3/3;align-self:start;margin:0}}\n@media(max-height:550px){#bafia-shop .bsh-stage{overflow:auto}#bafia-shop .bsh-gallery{min-height:160px}#bafia-shop .bsh-hero{min-height:72px;padding-block:8px}#bafia-shop .bsh-tab{min-height:40px;gap:2px}}\n\n#bafia-shop .bsh-color-option{position:relative;padding:5px}\n#bafia-shop .bsh-color-option[aria-pressed=true]:after{content:\"✓\";position:absolute;right:7px;top:7px;width:18px;height:18px;display:grid;place-items:center;font-size:12px;background:var(--bafia-button-border,#b73b48);color:#fff;border-radius:50%;pointer-events:none}\n\n#bafia-shop .bsh-tile:enabled:is(:hover,:active){background:rgba(224,217,210,.94);transform:none}\n#bafia-shop .bsh-tile[aria-pressed=true]:enabled:is(:hover,:active){background:var(--bsh-selected);transform:none}\n\n#bafia-shop .bsh-pattern-plate{display:block;width:94%;align-self:center;aspect-ratio:5;flex:none;border-radius:5px;background:var(--bsh-pattern-plate,transparent);overflow:hidden}\n#bafia-shop .bsh-pattern-plate .bsh-pattern{width:100%;height:100%}\n";
+const SHOP_GALLERY_CSS = "#bafia-shop{container-type:inline-size;box-sizing:border-box;font:15px/1.25 Arial,sans-serif;text-align:left;color:#392f2c;--bsh-paper:#e0d9d2;--bsh-surface:#d4cbc3;--bsh-line:#b7aaa0;--bsh-ink:#3b302f;--bsh-muted:#685954;--bsh-selected:#e2c3c1}\n#bafia-shop *,#bafia-shop *:before,#bafia-shop *:after{box-sizing:border-box}\n#bafia-shop [hidden]{display:none!important}\n#bafia-shop button{font:inherit;cursor:pointer;min-width:0;touch-action:manipulation;-webkit-tap-highlight-color:transparent;color:var(--bsh-ink)}\n#bafia-shop button:disabled{cursor:default;opacity:.55}\n#bafia-shop button:focus-visible{outline:2px solid var(--bafia-button-border,#b63d48);outline-offset:-2px}\n#bafia-shop .bsh-header{position:relative;display:grid;grid-template-columns:42px minmax(0,1fr) auto;gap:8px;align-items:center;min-height:51px;flex:none;padding:5px 10px;background:var(--bafia-header-gradient,linear-gradient(180deg,#e04a54,#c4323e));border-bottom:1px solid #a52c36;color:#fff}\n#bafia-shop .bsh-header label{font-size:19px;font-weight:700;white-space:nowrap;text-align:left;color:white;min-width:0}\n#bafia-shop .bsh-back{width:38px;height:38px;display:grid;place-items:center;padding:0;background:#ffffff16;border:1px solid #ffffff55;border-radius:9px;color:white;font-size:30px}\n#bafia-shop .bsh-wallet{display:flex;align-items:center;gap:6px;max-width:100%;padding:7px 9px;border:1px solid #ffffff30;border-radius:9px;background:#44191c38;color:#fff8f1;font-variant-numeric:tabular-nums;font-size:15px;white-space:nowrap}\n#bafia-shop .bsh-wallet svg,#bafia-shop .bsh-price-box svg,#bafia-shop .bsh-term-price svg{display:block;flex:none}\n#bafia-shop .bsh-loading{padding:20px;text-align:center;color:#fff4eb}\n#bafia-shop .bsh-nav{display:grid;grid-template-columns:1.25fr repeat(4,minmax(0,1fr));gap:4px;flex:none;background:rgba(207,199,191,.97);padding:6px 8px;border-bottom:1px solid var(--bsh-line)}\n#bafia-shop .bsh-tab{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border:1px solid transparent;border-radius:8px;min-height:48px;background:transparent;font-weight:700;font-size:12px;padding:4px 2px;white-space:nowrap}\n#bafia-shop .bsh-tab svg{width:20px;height:20px;color:#78544e}\n#bafia-shop .bsh-tab[aria-pressed=true]{background:var(--bafia-button-gradient,linear-gradient(145deg,#ca4851,#ad303d));border-color:var(--bafia-button-border,#ac3541);color:#fff}\n#bafia-shop .bsh-tab[aria-pressed=true] svg{color:#fff4e9}\n#bafia-shop .bsh-stage{display:flex;flex-direction:column;min-height:0;flex:1;width:100%;max-width:1050px;margin:0 auto;overflow:hidden}\n#bafia-shop .bsh-top{flex:none;padding:10px 12px 0}\n#bafia-shop .bsh-hero{display:flex;align-items:center;gap:14px;min-height:94px;padding:12px 15px;position:relative;isolation:isolate;overflow:hidden;border:1px solid #b48c84;border-radius:12px;background:var(--bafia-header-hero,linear-gradient(112deg,#35262c,#582733 60%,#8d3d45));color:#fff6ed}\n#bafia-shop .bsh-avatar-box{height:62px;width:62px;border-radius:50%;flex:none;position:relative;background:#45383b;overflow:hidden;outline:none;box-shadow:none}\n#bafia-shop .bsh-avatar{display:block;width:100%;height:100%;object-fit:cover;border-radius:50%;outline:none}\n#bafia-shop .bsh-bio{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0}\n#bafia-shop .bsh-bio>small{font-size:12px;font-weight:700;color:#fff4eb;text-shadow:0 1px 3px #26171b;text-transform:uppercase;letter-spacing:1px}\n#bafia-shop .bsh-nick-wrap{min-width:0;max-width:100%}\n#bafia-shop .bsh-nick{font-size:18px;font-weight:800;max-width:100%;overflow-wrap:anywhere;line-height:1.15}\n#bafia-shop .bsh-gallery{min-height:0;flex:1;display:flex;flex-direction:column;padding:0 12px 6px;overflow:hidden}\n#bafia-shop .bsh-gallery-head{padding:8px 0;min-height:36px;display:flex;align-items:center;justify-content:space-between;gap:8px;color:#fff4ec;text-shadow:0 1px 3px #302526;font-size:15px;flex:none}\n#bafia-shop .bsh-gallery-head small{font-size:12px;font-weight:700}\n#bafia-shop .bsh-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:max-content;align-content:start;gap:7px;min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#ab9284 transparent;padding:1px 1px 6px}\n#bafia-shop .bsh-tile{display:flex;min-height:0;min-width:0;flex-direction:column;align-items:stretch;gap:3px;padding:4px 9px;background:rgba(224,217,210,.94);border:1px solid var(--bsh-line);border-radius:9px;box-shadow:0 1px 2px #51392a12}\n#bafia-shop .bsh-tile[aria-pressed=true]{background:var(--bsh-selected);border-color:var(--bafia-button-border,#b73b48);box-shadow:inset 0 0 0 1px var(--bafia-button-border,#b73b48)}\n#bafia-shop .bsh-pattern{display:block;width:94%;align-self:center;aspect-ratio:5;flex:none;background:var(--bsh-pattern-color,#bf3745);mask-size:contain;mask-position:center;mask-repeat:no-repeat;-webkit-mask-size:contain;-webkit-mask-position:center;-webkit-mask-repeat:no-repeat}\n#bafia-shop .bsh-pattern:not([style*=\"mask\"]){background:transparent}\n#bafia-shop .bsh-caption{font-size:12px;min-height:16px;display:flex;align-items:center;gap:5px;text-align:left;line-height:1.15;overflow-wrap:anywhere;color:var(--bsh-ink)}\n#bafia-shop .bsh-tile[aria-pressed=true] .bsh-caption{font-weight:bold}\n#bafia-shop .bsh-tile[aria-pressed=true] .bsh-caption:after{content:\"✓\";font-size:11px;display:grid;place-items:center;border-radius:50%;margin-left:auto;width:16px;height:16px;flex:none;background:var(--bafia-button-border,#b73b48);color:white}\n#bafia-shop .bsh-color-tile{height:46px;display:flex;align-items:center;justify-content:center;min-width:0;overflow:hidden;border-radius:6px;background:#cfc5bc}\n#bafia-shop .bsh-sample{font-size:15px;font-weight:bold;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block;border-radius:7px;color:#241f1e}\n#bafia-shop .bsh-tile-avatar{width:42px;height:42px;object-fit:cover;border-radius:50%;background:#8a7c76}\n#bafia-shop .bsh-dock{flex:none;background:rgba(214,206,198,.98);padding:8px 12px 10px;border-top:1px solid var(--bsh-line);box-shadow:0 -3px 9px #30252620}\n#bafia-shop .bsh-tools,#bafia-shop .bsh-confirm-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}\n#bafia-shop .bsh-setting,#bafia-shop .bsh-secondary{display:flex;align-items:center;justify-content:center;gap:6px;padding:5px 8px;border:1px solid #b5a79b;border-radius:8px;background:#e3dad2;min-height:51px;font-weight:700;font-size:16px}\n#bafia-shop .bsh-dot{width:18px;height:18px;border:1px solid #9e8b80;border-radius:50%;display:inline-block;flex:none}\n#bafia-shop .bsh-caption .bsh-dot{width:12px;height:12px}\n#bafia-shop .bsh-setting:after{content:\"⌄\";font-size:14px;color:#78645d;margin-left:3px}\n#bafia-shop .bsh-summary{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px}\n#bafia-shop .bsh-price-box{min-width:0}\n#bafia-shop .bsh-price-box small{display:block;font-size:13px;color:var(--bsh-muted);margin-bottom:3px}\n#bafia-shop .bsh-price-box strong,#bafia-shop .bsh-term-price{display:flex;align-items:center;gap:5px;font-variant-numeric:tabular-nums;font-size:20px;white-space:nowrap}\n#bafia-shop .bsh-buy{display:flex;align-items:center;justify-content:center;min-height:54px;min-width:51%;padding:7px 16px;background:var(--bafia-button-gradient,linear-gradient(145deg,#ce424d,#b9303e));border:1px solid var(--bafia-button-border,#a83a43);border-radius:9px;color:white;font-size:18px;font-weight:700}\n#bafia-shop .bsh-empty,#bafia-shop .bsh-vip-note{background:rgba(224,217,210,.94);border:1px solid var(--bsh-line);padding:15px;border-radius:10px;color:var(--bsh-ink)}\n#bafia-shop .bsh-empty{grid-column:1/-1;margin:0}\n#bafia-shop .bsh-vip-note{margin:12px;min-height:140px;display:flex;flex-direction:column;justify-content:center;text-align:center;gap:8px}\n#bafia-shop .bsh-vip-note strong{font-size:20px;color:#705733}\n#bafia-shop .bsh-vip-note p{margin:0;color:var(--bsh-muted)}\n#bafia-shop .bsh-modal,#bafia-shop .bsh-modal-body{min-height:0;color:#382d2a}\n#bafia-shop .bsh-modal-body{scrollbar-width:thin;scrollbar-color:#a48e83 transparent}\n#bafia-shop .bsh-message{font-size:16px;line-height:1.4;margin:0 0 12px;color:#332923}\n#bafia-shop .bsh-colors{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px}\n#bafia-shop .bsh-swatch{height:42px;border-radius:8px;border:1px solid #ad9b8c}\n#bafia-shop .bsh-swatch[aria-pressed=true],#bafia-shop .bsh-term[aria-pressed=true]{outline:2px solid var(--bafia-button-border,#be3947);outline-offset:1px}\n#bafia-shop .bsh-terms{display:flex;flex-direction:column;gap:8px}\n#bafia-shop .bsh-term{min-height:44px;display:flex;justify-content:space-between;align-items:center;gap:9px;padding:8px 11px;background:#e2d9d0;border:1px solid #b7aaa0;border-radius:8px}\n@container (max-width:345px){#bafia-shop .bsh-header{gap:4px;padding-inline:7px}#bafia-shop .bsh-header label{font-size:16px}#bafia-shop .bsh-wallet{font-size:13px;padding-inline:6px}#bafia-shop .bsh-tab{font-size:11px}#bafia-shop .bsh-top{padding-inline:8px}#bafia-shop .bsh-gallery{padding-inline:8px}#bafia-shop .bsh-hero{gap:10px;padding:10px;min-height:82px}#bafia-shop .bsh-avatar-box{width:53px;height:53px}#bafia-shop .bsh-tile{padding:4px 6px;gap:3px}#bafia-shop .bsh-caption{font-size:11px}#bafia-shop .bsh-dock{padding-inline:8px}}\n@container (min-width:700px){#bafia-shop .bsh-nav{padding-inline:max(12px,calc((100% - 820px)/2));gap:8px}#bafia-shop .bsh-tab{flex-direction:row;font-size:15px}#bafia-shop .bsh-stage{display:grid;grid-template-columns:minmax(240px,305px) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:14px 18px;padding:16px}#bafia-shop .bsh-top{padding:0;grid-area:1/1}#bafia-shop .bsh-hero{min-height:150px;flex-direction:column;padding:20px}#bafia-shop .bsh-bio{align-items:center}#bafia-shop .bsh-avatar-box{width:82px;height:82px}#bafia-shop .bsh-gallery{grid-area:1/2/3/3;padding:0}#bafia-shop .bsh-grid{grid-template-columns:repeat(3,minmax(0,1fr))}#bafia-shop .bsh-dock{grid-area:2/1;align-self:start;border:1px solid var(--bsh-line);border-radius:10px}#bafia-shop .bsh-vip-note{grid-area:1/1/3/3;align-self:start;margin:0}}\n@media(max-height:550px){#bafia-shop .bsh-stage{overflow:auto}#bafia-shop .bsh-gallery{min-height:160px}#bafia-shop .bsh-hero{min-height:72px;padding-block:8px}#bafia-shop .bsh-tab{min-height:40px;gap:2px}}\n\n#bafia-shop .bsh-color-option{position:relative;padding:5px}\n#bafia-shop .bsh-color-option[aria-pressed=true]:after{content:\"✓\";position:absolute;right:7px;top:7px;width:18px;height:18px;display:grid;place-items:center;font-size:12px;background:var(--bafia-button-border,#b73b48);color:#fff;border-radius:50%;pointer-events:none}\n\n#bafia-shop .bsh-tile:enabled:is(:hover,:active){background:rgba(224,217,210,.94);transform:none}\n#bafia-shop .bsh-tile[aria-pressed=true]:enabled:is(:hover,:active){background:var(--bsh-selected);transform:none}\n\n#bafia-shop .bsh-pattern-plate{display:block;width:94%;align-self:center;aspect-ratio:5;flex:none;border-radius:5px;background:transparent;filter:var(--bsh-pattern-shadow,none);overflow:hidden}\n#bafia-shop .bsh-pattern-plate .bsh-pattern{width:100%;height:100%}\n";
 Shop = class extends Screen {
   shopCleanup = null;
 
@@ -41953,8 +42252,7 @@ Shop = class extends Screen {
           applyPhotoBorder(avatar,active.type===8&&color?{"8":{"1":color}}:{},isMobile()?5:6);
           colorDot.style.background=colorName(color)||"transparent";
           grid.style.setProperty("--bsh-pattern-color",colorName(color)||"#bf3745");
-          const tone=active.type===0?neutralAnimationTone(color):null;
-          grid.style.setProperty("--bsh-pattern-plate",tone===null?"transparent":tone>=115?"#494243":"#ded7d1");
+          grid.style.setProperty("--bsh-pattern-shadow",active.type===0?neutralAnimationShadow(color):"none");
         }
         refreshPurchase=()=>{
           if(!active||!buy)return;
@@ -42107,6 +42405,7 @@ Shop = class extends Screen {
       animation.addEventListener("DOMLoaded", () => {
         const svg = container.querySelector("svg");
         if (!svg) return;
+        if(directLightningTint(svg, animationData2, color)) return;
         const rootGroup = svg.querySelector("g");
         if (!rootGroup) return;
         const ns = "http://www.w3.org/2000/svg";
@@ -44270,6 +44569,7 @@ Shop = class extends Screen {
             silverCoinsValue.textContent = `${App_default.user.sliverCoins}`;
             goldCoinsValue.textContent = `${App_default.user.goldCoins}`;
             const vipValue = String(dashboardVipVariant ?? "").trim();
+            vipBadge.classList.toggle('bfd-vip-active',!!vipValue&&vipValue!=='0');
             if (vipValue && vipValue !== "0") {
               vipBadge.textContent = vipValue === "1" ? "\u{1F451}" : vipValue;
               vipBadge.style.display = "inline-flex";
@@ -45506,6 +45806,8 @@ ${e2}`
 .bfd-bio{display:contents}.bfd-identity .bfd-nickrow{grid-area:nick;align-self:end}.bfd-identity .bfd-quick{grid-area:tools;align-self:start}.bfd-identity .bfd-backpack{grid-area:bag;justify-self:end}
 .bfd-nickrow{display:flex;align-items:center;gap:4px;flex-wrap:wrap;min-width:0;position:relative;isolation:isolate;z-index:0}
 .bfd-nickrow>*{max-width:100%}
+.bfd-nickrow{--bfd-nick-reserve:18px}
+.bfd-nickrow:has(>.bfd-vip-active){--bfd-nick-reserve:54px}
 .bfd-nick{font-size:25px;font-weight:800;line-height:1.12;letter-spacing:-.03em;white-space:normal;overflow-wrap:anywhere;min-width:0;text-align:left}
 .bfd-rank{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:3px 6px;align-items:center;padding-top:7px;border-top:1px solid #dba8ac35;min-width:0}
 .bfd-rank img{width:20px;height:20px;object-fit:contain}
@@ -45642,8 +45944,8 @@ ${e2}`
     gap:5px;
     pointer-events:none;
   }
-  .bfd-player.bfd-panorama .bfd-nickrow>div{min-width:0!important}
-  .bfd-player.bfd-panorama .bfd-nickrow:has([data-bafia-username-animation]) .bfd-nick{font-size:clamp(18px,5cqi,25px)!important}
+  .bfd-player.bfd-panorama .bfd-nickrow>div:not(:has([data-bafia-username-animation])){min-width:0!important}
+  .bfd-player.bfd-panorama .bfd-nickrow:has([data-bafia-username-animation]) .bfd-nick{font-size:clamp(18px,5cqi,25px)!important;text-align:center}
   .bfd-player.bfd-panorama .bfd-nickrow:after{
     content:"";width:6px;height:6px;flex:none;
     border:solid #ffd1b5;border-width:2px 2px 0 0;
@@ -45714,6 +46016,16 @@ ${e2}`
   .bfd-player.bfd-panorama .bfd-nick{font-size:19px!important}
   .bfd-player.bfd-panorama .bfd-nickrow>div:has([data-bafia-username-animation]){padding-inline:5px!important}
   .bfd-player.bfd-panorama .bfd-nickrow>span{font-size:18px!important}
+}
+
+/* Animated nicknames need the same wide plate on narrow banners. Reuse the
+   empty upper area for the two controls only when the animation would compete
+   for width; keep the profile hit target over the entire nickname row. */
+@container (min-width:311px) and (max-width:450px){
+  #bfd-dashboard .bfd-player.bfd-panorama:has(.bfd-nickrow [data-bafia-username-animation]) .bfd-identity .bfd-nickrow{grid-area:3/4/4/7}
+  #bfd-dashboard .bfd-player.bfd-panorama:has(.bfd-nickrow [data-bafia-username-animation]) .bfd-quick button.bfd-icon-action:first-child{grid-area:3/4/4/7}
+  #bfd-dashboard .bfd-player.bfd-panorama:has(.bfd-nickrow [data-bafia-username-animation]) .bfd-identity .bfd-backpack{grid-area:1/5;align-self:end;top:0}
+  #bfd-dashboard .bfd-player.bfd-panorama:has(.bfd-nickrow [data-bafia-username-animation]) .bfd-quick button:last-child{grid-area:1/6;align-self:end;top:0}
 }
 
 /* Duet, with the requested larger Rooms tile. Banner selectors unchanged. */
@@ -45876,7 +46188,7 @@ ${e2}`
                 borderRadius: "9px"
               }
             );
-          if(nickWrap.style.minWidth)nickWrap.style.minWidth='min(100%, '+nickWrap.style.minWidth+')';nickWrap.style.flexShrink='1';
+          if(nickWrap.style.minWidth)nickWrap.style.minWidth='min('+nickWrap.style.minWidth+', max(0px, calc(100% - var(--bfd-nick-reserve, 54px))))';nickWrap.style.flexShrink='1';
     if(!dashboardDecorations?.['3']?.['1'] && !dashboardDecorations?.['1']?.['1'] && !dashboardDecorations?.['0']?.['2']) nick.style.color='#fff4e9';
     } catch (error2) {
             console.warn(

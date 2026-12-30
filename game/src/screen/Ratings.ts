@@ -5,7 +5,7 @@ import ProfileInfo from "../dialog/ProfileInfo";
 import PacketDataKeys from "../../../core/src/PacketDataKeys";
 import Screen from "./Screen";
 import lottie from "lottie-web";
-import { getUsernameAnimationAsset, usernameLottieInput, USERNAME_ANIMATION_ASPECT } from "../utils/Decorations";
+import { getUsernameAnimationAsset, usernameLottieInput, USERNAME_ANIMATION_ASPECT, applyNeutralAnimationContrast, directLightningTint } from "../utils/Decorations";
 
 
 export default class Ratings extends Screen {
@@ -20,7 +20,7 @@ export default class Ratings extends Screen {
     Object.assign(this.element.style,{overflow:'hidden',height:'100%',maxHeight:'100%',display:'flex',flexDirection:'column',boxSizing:'border-box'});
     const style=document.createElement('style');
     style.textContent=`
-#bafia-ratings{color:#392e2b;font-family:Arial,sans-serif;text-align:left}
+#bafia-ratings{container-type:inline-size;color:#392e2b;font-family:Arial,sans-serif;text-align:left}
 #bafia-ratings .brt-header{position:relative;flex:0 0 auto;min-height:53px;display:flex;align-items:center;justify-content:center;padding:7px 43px;background:linear-gradient(180deg,#c7444c,#a92d3b);color:#fff;border-bottom:1px solid #a52c36;box-sizing:border-box}
 #bafia-ratings .brt-header label{font-weight:700;font-size:19px;line-height:1.2;text-align:center;white-space:normal;color:#fff;text-shadow:none}
 #bafia-ratings .brt-header button{position:absolute;left:8px;top:50%;transform:translateY(-50%);height:34px;width:34px;padding:0;display:grid;place-items:center;background:#ffffff16;border:1px solid #ffffff55;border-radius:9px;box-shadow:none}
@@ -55,6 +55,7 @@ export default class Ratings extends Screen {
 #bafia-ratings .brt-footer-text strong{font-size:15px;color:#fff4ea;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #bafia-ratings .brt-footer button{flex:0 0 auto;border:1px solid #ae3440;background:#ca3b47;color:#fff;border-radius:9px;padding:8px 10px;font-size:12px;font-weight:700;cursor:pointer;box-shadow:none}
 #bafia-ratings .brt-state{padding:24px 13px;text-align:center;color:#f4e9df;text-shadow:0 1px 2px #312b29;font-size:14px}
+@container(max-width:360px){#bafia-ratings .brt-row,#bafia-ratings .brt-columns{grid-template-columns:30px 54px minmax(0,1fr) 66px;gap:6px}#bafia-ratings .brt-row{padding-inline:8px}#bafia-ratings .brt-place{width:30px}#bafia-ratings .brt-columns span:nth-child(2){padding-left:60px}}
 `;
     this.element.appendChild(style);
 
@@ -657,10 +658,12 @@ if(usernameAnimation?.['2'] && getUsernameAnimationAsset(usernameAnimation['2'])
     }
 
    
-    playerNameWrap.style.padding = '2px 16px';
+    playerNameWrap.style.padding = '2px 10px';
+    playerNameWrap.style.justifyContent = 'center';
+    playerName.style.textAlign = 'center';
     playerNameWrap.style.minHeight = '32px';
     playerNameRow.style.width = '100%';
-    playerNameWrap.style.minWidth = hasRatingVip ? 'min(100px, max(0px, calc(100% - 24px)))' : 'min(100px, 100%)';
+    playerNameWrap.style.minWidth = hasRatingVip ? 'min(125px, max(0px, calc(100% - 24px)))' : 'min(125px, 100%)';
     if(!usernameBackground?.['1']) playerNameWrap.style.borderRadius = '10px';
 
     const animationLayer = document.createElement('div');
@@ -679,7 +682,9 @@ if(usernameAnimation?.['2'] && getUsernameAnimationAsset(usernameAnimation['2'])
     playerName.style.position = 'relative';
     playerName.style.zIndex = '1';
 
+    animationLayer.dataset.bafiaUsernameAnimation = "1";
     playerNameWrap.insertBefore(animationLayer, playerName);
+    applyNeutralAnimationContrast(playerNameWrap, decorations);
     playerName.style.position = 'relative';
     playerName.style.zIndex = '2';
 
@@ -722,6 +727,7 @@ if(animationColor) {
             animationLayer.querySelector('svg');
 
         if(!svg) return;
+        if(directLightningTint(svg, usernameAnimation?.['2'], animationColor)) {animationLayer.style.filter='';animationLayer.style.clipPath='';animationLayer.dataset.bafiaDirectTint='1';return;}
 
         const rootGroup =
             svg.querySelector('g');

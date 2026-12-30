@@ -528,6 +528,9 @@ export default class Room extends Screen {
 #bafia-room.brc-active .brc-column{max-width:100%}
 #bafia-room .brc-nick{cursor:pointer}
 #bafia-room .brc-nick-wrap{flex:0 1 auto!important}
+#bafia-room .brc-nick:has(>.brc-nick-wrap>[data-bafia-username-animation="1"]){min-width:min(125px,100%)}
+#bafia-room .brc-nick:has(>.brc-nick-wrap>[data-bafia-username-animation="1"]):has(>.brc-nick-wrap+span){min-width:min(154px,100%)}
+#bafia-room .brc-nick-wrap:has(>[data-bafia-username-animation="1"]){width:100%!important;min-width:0!important}
 #bafia-room .brc-nick-text{min-width:0}
 #bafia-room :is(.brc-nick,.brc-nick-wrap,.brc-nick-text,.brc-waiting-name,.brc-waiting-wrap,.brc-waiting-nick){-webkit-text-size-adjust:100%;text-size-adjust:100%}
 #bafia-room .brc-nick-text,#bafia-room .brc-waiting-nick{font-family:inherit;font-weight:700;font-synthesis:none;line-height:1.25}
