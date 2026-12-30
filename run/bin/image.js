@@ -22025,10 +22025,17 @@ function keyboardFocusAnchor(field                  , eligible               ) {
 // accessory remains), release that stale focus. Never blur during opening,
 // momentary geometry changes, rotation, or hardware-keyboard-only use.
 function keyboardDismissalGuard(field                  , enabled               ) {
-  let opened=false, width=0, baseline=0, timer=0;
-  const clear=()=>{if(timer)window.clearTimeout(timer);timer=0;};
+  let opened=false, width=0, baseline=0, timer=0, nearSince=-1;
+  const clear=()=>{if(timer)window.clearTimeout(timer);timer=0;nearSince=-1;};
   const reset=()=>{clear();opened=false;width=0;baseline=0;};
   const nearClosed=(height       )=>baseline-height<=Math.min(90,baseline*.14);
+  const canRecoverOnTap=()=>{
+    const v=window.visualViewport;
+    return opened && nearSince>=0 && performance.now()-nearSince>=100 &&
+      enabled() && !!v && field.isConnected && document.activeElement===field &&
+      Math.abs(window.innerWidth-width)<=2 && Math.abs(v.scale-1)<=.02 &&
+      Math.abs(v.offsetTop)<=1 && Math.abs(window.scrollY)<=1 && nearClosed(v.height);
+  };
   const observe=(closed       )=>{
     const viewport=window.visualViewport;
     if(!enabled() || !viewport || !field.isConnected || document.activeElement!==field ||
@@ -22042,6 +22049,7 @@ function keyboardDismissalGuard(field                  , enabled               )
       return;
     }
     if(!nearClosed(viewport.height)){clear();return;}
+    if(nearSince<0)nearSince=performance.now();
     if(timer)return;
     timer=window.setTimeout(()=>{
       timer=0;
@@ -22054,7 +22062,7 @@ function keyboardDismissalGuard(field                  , enabled               )
       field.blur();
     },320);
   };
-  return {observe,reset};
+  return {observe,reset,canRecoverOnTap};
 }
 
   // game/src/screen/Room.ts
@@ -22423,6 +22431,8 @@ prepareOrientationLayout() {
   initialTouchFocusCleanup;
 
   settleTouchFocus;
+  resetTouchFocus;
+  recoverStaleTouchFocus;
 
   installInitialTouchFocus() {
     this.initialTouchFocusCleanup?.();
@@ -22432,6 +22442,7 @@ prepareOrientationLayout() {
 
     const anchor=keyboardFocusAnchor(field,()=>!this.isHistory);
     this.settleTouchFocus=anchor.settle;
+    this.resetTouchFocus=anchor.reset;
     let tap = null;
     const onEarlyFocus = (event) => {
       if (tap) {
@@ -22449,10 +22460,11 @@ prepareOrientationLayout() {
     field.addEventListener('focus',onEarlyFocus,true);
     const onTouchStart = (event) => {
       tap = null;
+      const recover=document.activeElement===field&&this.recoverStaleTouchFocus?.()===true;
       if(event.target !== field || !event.isTrusted || event.touches.length !== 1 ||
-        document.activeElement === field)return;
+        (document.activeElement === field&&!recover))return;
       const point = event.touches[0];
-      tap = {id:point.identifier,x:point.clientX,y:point.clientY,time:performance.now()};
+      tap = {id:point.identifier,x:point.clientX,y:point.clientY,time:performance.now(),recover};
     };
     const onTouchMove = (event) => {
       if(!tap)return;
@@ -22465,7 +22477,7 @@ prepareOrientationLayout() {
       const token = tap;
       tap = null;
       if(!token || event.target !== field || !event.isTrusted || !event.cancelable ||
-        !field.isConnected || document.activeElement === field || field.disabled ||
+        !field.isConnected || (document.activeElement === field && !token.recover) || field.disabled ||
         field.readOnly || event.touches.length !== 0 ||
         event.changedTouches.length !== 1)return;
       const point = event.changedTouches[0];
@@ -22476,6 +22488,13 @@ prepareOrientationLayout() {
       // Drafts and inserted mentions need the same protected focus as an empty field.
       // Selection gestures on an active field, long presses and failed focus stay native.
       try {
+        if(document.activeElement===field){
+          // If UIKit closed the keyboard but retained focus, a normal tap on
+          // the already-focused element does not reopen it. Re-focus only
+          // inside this trusted short tap and only on verified stale geometry.
+          if(!token.recover||this.recoverStaleTouchFocus?.()!==true)return;
+          field.blur();
+        }
         anchor.prepare();
         field.focus({preventScroll:true});
         if(document.activeElement === field)event.preventDefault();
@@ -22491,6 +22510,7 @@ prepareOrientationLayout() {
       field.removeEventListener('focus',onEarlyFocus,true);
       anchor.dispose();
       this.settleTouchFocus=undefined;
+      this.resetTouchFocus=undefined;
       tap = null;
       document.removeEventListener('touchstart',onTouchStart,true);
       document.removeEventListener('touchmove',onTouchMove,true);
@@ -23757,7 +23777,7 @@ prepareOrientationLayout() {
           emojiBtn.onclick = (event) => {
             event.preventDefault();
           };
-          this.on("keydown", (e) => e.key == "Enter" && this.input.focus());
+          this.on('keydown', e => { if(e.key==='Enter'&&!(isIOS()&&isMobile())&&document.activeElement!==this.input)this.input.focus({preventScroll:true}); });
           footer2.appendChild(this.input);
           const sendHit = document.createElement("span");
     sendHit.className="brc-send-hit";
@@ -23782,13 +23802,14 @@ prepareOrientationLayout() {
             if (sendTouchLocked)
               return;
             sendTouchLocked = true;
+            const wasFocused=document.activeElement===this.input;
             sendCurrentMessage();
-            requestAnimationFrame(() => {
-              if (document.activeElement !== this.input) {
-                this.input.focus({
-                  preventScroll: true
-                });
-              }
+            if(isIOS()&&isMobile()){
+              if(wasFocused&&document.activeElement!==this.input&&this.input.isConnected)
+                this.input.focus({preventScroll:true});
+            }else requestAnimationFrame(() => {
+              if(this.input.isConnected&&document.activeElement !== this.input)
+                this.input.focus({preventScroll:true});
             });
             window.setTimeout(
               () => {
@@ -23932,7 +23953,8 @@ prepareOrientationLayout() {
           };
                     let closedVisibleBottom = readVisibleBottom();
           let closedViewportWidth = window.innerWidth;
-          const dismissalGuard=keyboardDismissalGuard(this.input,()=>isStandaloneMode && isIOS() && isMobile() && !this.isHistory && this.isWaitingRoom);
+          const dismissalGuard=keyboardDismissalGuard(this.input,()=>isStandaloneMode && isIOS() && isMobile() && !this.isHistory);
+          this.recoverStaleTouchFocus=dismissalGuard.canRecoverOnTap;
 
           const refreshClosedBaseline = () => {
             if(keyboardFocused || document.activeElement===this.input)return;
@@ -24033,6 +24055,7 @@ const startKeyboardOpenTransition = () => {
             });
           };
           const keyboardLayout = () => {
+      if(keyboardFocused && document.activeElement!==this.input){onKeyboardBlur();return;}
       dismissalGuard.observe(closedVisibleBottom);
             if (!keyboardFocused || !viewport) {
               normalLayout();
@@ -24046,6 +24069,7 @@ const startKeyboardOpenTransition = () => {
               viewportRaf = requestAnimationFrame(() => {
                 if (!keyboardFocused) return;
                 this.settleTouchFocus?.();
+                dismissalGuard.observe(closedVisibleBottom);
                 pinMessagesToBottom();
               });
               return;
@@ -24103,6 +24127,7 @@ const startKeyboardOpenTransition = () => {
             });
           };
           const onViewportChange = () => {
+      if(keyboardFocused && document.activeElement!==this.input){onKeyboardBlur();return;}
             if (fitted && keyboardFocused) { keyboardLayout(); return; }
             if(!keyboardFocused){refreshClosedBaseline();return;}
             if ((window.scrollY || 0) > 1 || (Number(viewport?.offsetTop) || 0) > 1) {
@@ -24153,12 +24178,11 @@ const startKeyboardOpenTransition = () => {
               scheduleKeyboardSettle(keyboardLayout,320);
             }
           );
-          this.input.addEventListener(
-            "blur",
-            () => {
+          const onKeyboardBlur = () => {
               clearKeyboardSettle();
               cancelAnimationFrame(viewportRaf);
               fitted?.reset();
+              this.resetTouchFocus?.();
               keyboardFocused = false;
               stableKeyboardInset = 0;
         dismissalGuard.reset();
@@ -24185,8 +24209,8 @@ const startKeyboardOpenTransition = () => {
                 },
                 850
               );
-            }
-          );
+          };
+          this.input.addEventListener("blur",onKeyboardBlur);
           const onKeyboardResize = () => {
             if (keyboardFocused) {
               keyboardLayout();
@@ -24206,7 +24230,7 @@ const startKeyboardOpenTransition = () => {
             onKeyboardResize
           ).key("room-chat-keyboard");
           const onVisibilityChange = () => {
-            if (fitted && keyboardFocused && document.visibilityState === 'visible') keyboardLayout();
+            if (keyboardFocused && document.visibilityState === 'visible') keyboardLayout();
             if (document.visibilityState === "visible" && !keyboardFocused) {
               normalLayout();
               window.clearTimeout(
@@ -24222,7 +24246,11 @@ const startKeyboardOpenTransition = () => {
             "visibilitychange",
             onVisibilityChange
           );
+          window.addEventListener('pageshow',onVisibilityChange);
           this.keyboardCleanup = () => {
+            window.removeEventListener('pageshow',onVisibilityChange);
+            this.input.removeEventListener('blur',onKeyboardBlur);
+            this.recoverStaleTouchFocus=undefined;
             fitted?.reset();
       dismissalGuard.reset();
               clearKeyboardSettle();

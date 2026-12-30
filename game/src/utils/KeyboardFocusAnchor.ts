@@ -84,10 +84,17 @@ export function keyboardFocusAnchor(field: HTMLInputElement, eligible: () => boo
 // accessory remains), release that stale focus. Never blur during opening,
 // momentary geometry changes, rotation, or hardware-keyboard-only use.
 export function keyboardDismissalGuard(field: HTMLInputElement, enabled: () => boolean) {
-  let opened=false, width=0, baseline=0, timer=0;
-  const clear=()=>{if(timer)window.clearTimeout(timer);timer=0;};
+  let opened=false, width=0, baseline=0, timer=0, nearSince=-1;
+  const clear=()=>{if(timer)window.clearTimeout(timer);timer=0;nearSince=-1;};
   const reset=()=>{clear();opened=false;width=0;baseline=0;};
   const nearClosed=(height:number)=>baseline-height<=Math.min(90,baseline*.14);
+  const canRecoverOnTap=()=>{
+    const v=window.visualViewport;
+    return opened && nearSince>=0 && performance.now()-nearSince>=100 &&
+      enabled() && !!v && field.isConnected && document.activeElement===field &&
+      Math.abs(window.innerWidth-width)<=2 && Math.abs(v.scale-1)<=.02 &&
+      Math.abs(v.offsetTop)<=1 && Math.abs(window.scrollY)<=1 && nearClosed(v.height);
+  };
   const observe=(closed:number)=>{
     const viewport=window.visualViewport;
     if(!enabled() || !viewport || !field.isConnected || document.activeElement!==field ||
@@ -101,6 +108,7 @@ export function keyboardDismissalGuard(field: HTMLInputElement, enabled: () => b
       return;
     }
     if(!nearClosed(viewport.height)){clear();return;}
+    if(nearSince<0)nearSince=performance.now();
     if(timer)return;
     timer=window.setTimeout(()=>{
       timer=0;
@@ -113,5 +121,5 @@ export function keyboardDismissalGuard(field: HTMLInputElement, enabled: () => b
       field.blur();
     },320);
   };
-  return {observe,reset};
+  return {observe,reset,canRecoverOnTap};
 }

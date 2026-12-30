@@ -122,6 +122,8 @@ export default class Room extends Screen {
 
   private initialTouchFocusCleanup?: () => void;
   private settleTouchFocus?: () => void;
+  private resetTouchFocus?: () => void;
+  private recoverStaleTouchFocus?: () => boolean;
 
   private installInitialTouchFocus() {
     this.initialTouchFocusCleanup?.();
@@ -131,7 +133,8 @@ export default class Room extends Screen {
 
     const anchor=keyboardFocusAnchor(field,()=>!this.isHistory);
     this.settleTouchFocus=anchor.settle;
-    let tap: {id:number,x:number,y:number,time:number} | null = null;
+    this.resetTouchFocus=anchor.reset;
+    let tap: {id:number,x:number,y:number,time:number,recover:boolean} | null = null;
     const onEarlyFocus = (event: FocusEvent) => {
       if (tap) {
         if (performance.now() - tap.time <= 450) anchor.prepare();
@@ -148,10 +151,11 @@ export default class Room extends Screen {
     field.addEventListener('focus',onEarlyFocus,true);
     const onTouchStart = (event: TouchEvent) => {
       tap = null;
+      const recover=document.activeElement===field&&this.recoverStaleTouchFocus?.()===true;
       if(event.target !== field || !event.isTrusted || event.touches.length !== 1 ||
-        document.activeElement === field)return;
+        (document.activeElement === field&&!recover))return;
       const point = event.touches[0];
-      tap = {id:point.identifier,x:point.clientX,y:point.clientY,time:performance.now()};
+      tap = {id:point.identifier,x:point.clientX,y:point.clientY,time:performance.now(),recover};
     };
     const onTouchMove = (event: TouchEvent) => {
       if(!tap)return;
@@ -164,7 +168,7 @@ export default class Room extends Screen {
       const token = tap;
       tap = null;
       if(!token || event.target !== field || !event.isTrusted || !event.cancelable ||
-        !field.isConnected || document.activeElement === field || field.disabled ||
+        !field.isConnected || (document.activeElement === field && !token.recover) || field.disabled ||
         field.readOnly || event.touches.length !== 0 ||
         event.changedTouches.length !== 1)return;
       const point = event.changedTouches[0];
@@ -175,6 +179,13 @@ export default class Room extends Screen {
       // Drafts and inserted mentions need the same protected focus as an empty field.
       // Selection gestures on an active field, long presses and failed focus stay native.
       try {
+        if(document.activeElement===field){
+          // If UIKit closed the keyboard but retained focus, a normal tap on
+          // the already-focused element does not reopen it. Re-focus only
+          // inside this trusted short tap and only on verified stale geometry.
+          if(!token.recover||this.recoverStaleTouchFocus?.()!==true)return;
+          field.blur();
+        }
         anchor.prepare();
         field.focus({preventScroll:true});
         if(document.activeElement === field)event.preventDefault();
@@ -190,6 +201,7 @@ export default class Room extends Screen {
       field.removeEventListener('focus',onEarlyFocus,true);
       anchor.dispose();
       this.settleTouchFocus=undefined;
+      this.resetTouchFocus=undefined;
       tap = null;
       document.removeEventListener('touchstart',onTouchStart,true);
       document.removeEventListener('touchmove',onTouchMove,true);
@@ -2152,7 +2164,7 @@ export default class Room extends Screen {
       event.preventDefault();
     };
 
-    this.on('keydown', e => e.key == 'Enter' && this.input.focus());
+    this.on('keydown', e => { if(e.key==='Enter'&&!(isIOS()&&isMobile())&&document.activeElement!==this.input)this.input.focus({preventScroll:true}); });
     footer2.appendChild(this.input);
 
     const sendHit = document.createElement("span");
@@ -2184,14 +2196,14 @@ export default class Room extends Screen {
         return;
 
       sendTouchLocked = true;
+      const wasFocused=document.activeElement===this.input;
       sendCurrentMessage();
-
-      requestAnimationFrame(() => {
-        if(document.activeElement !== this.input) {
-          this.input.focus({
-            preventScroll: true
-          });
-        }
+      if(isIOS()&&isMobile()){
+        if(wasFocused&&document.activeElement!==this.input&&this.input.isConnected)
+          this.input.focus({preventScroll:true});
+      }else requestAnimationFrame(() => {
+        if(this.input.isConnected&&document.activeElement !== this.input)
+          this.input.focus({preventScroll:true});
       });
 
       window.setTimeout(
@@ -2376,7 +2388,8 @@ export default class Room extends Screen {
 
           let closedVisibleBottom = readVisibleBottom();
           let closedViewportWidth = window.innerWidth;
-          const dismissalGuard=keyboardDismissalGuard(this.input,()=>isStandaloneMode && isIOS() && isMobile() && !this.isHistory && this.isWaitingRoom);
+          const dismissalGuard=keyboardDismissalGuard(this.input,()=>isStandaloneMode && isIOS() && isMobile() && !this.isHistory);
+          this.recoverStaleTouchFocus=dismissalGuard.canRecoverOnTap;
 
           const refreshClosedBaseline = () => {
             if(keyboardFocused || document.activeElement===this.input)return;
@@ -2524,6 +2537,7 @@ export default class Room extends Screen {
     };
 
     const keyboardLayout = () => {
+      if(keyboardFocused && document.activeElement!==this.input){onKeyboardBlur();return;}
       dismissalGuard.observe(closedVisibleBottom);
       if(
         !keyboardFocused ||
@@ -2540,6 +2554,7 @@ export default class Room extends Screen {
         viewportRaf = requestAnimationFrame(() => {
           if (!keyboardFocused) return;
           this.settleTouchFocus?.();
+          dismissalGuard.observe(closedVisibleBottom);
           pinMessagesToBottom();
         });
         return;
@@ -2619,6 +2634,7 @@ export default class Room extends Screen {
     };
 
     const onViewportChange = () => {
+      if(keyboardFocused && document.activeElement!==this.input){onKeyboardBlur();return;}
       if (fitted && keyboardFocused) { keyboardLayout(); return; }
       if(!keyboardFocused){refreshClosedBaseline();return;}
 
@@ -2684,12 +2700,11 @@ export default class Room extends Screen {
       }
     );
 
-    this.input.addEventListener(
-      'blur',
-      () => {
+    const onKeyboardBlur = () => {
         clearKeyboardSettle();
         cancelAnimationFrame(viewportRaf);
         fitted?.reset();
+        this.resetTouchFocus?.();
         keyboardFocused = false;
         stableKeyboardInset = 0;
         dismissalGuard.reset();
@@ -2723,8 +2738,8 @@ export default class Room extends Screen {
             },
             850
           );
-      }
-    );
+    };
+    this.input.addEventListener('blur',onKeyboardBlur);
 
     const onKeyboardResize = () => {
       if(keyboardFocused) {
@@ -2750,7 +2765,7 @@ export default class Room extends Screen {
     ).key('room-chat-keyboard');
 
     const onVisibilityChange = () => {
-      if (fitted && keyboardFocused && document.visibilityState === 'visible') keyboardLayout();
+      if (keyboardFocused && document.visibilityState === 'visible') keyboardLayout();
       if(
         document.visibilityState === 'visible' &&
         !keyboardFocused
@@ -2774,7 +2789,11 @@ export default class Room extends Screen {
       onVisibilityChange
     );
 
+    window.addEventListener('pageshow',onVisibilityChange);
     this.keyboardCleanup = () => {
+      window.removeEventListener('pageshow',onVisibilityChange);
+      this.input.removeEventListener('blur',onKeyboardBlur);
+      this.recoverStaleTouchFocus=undefined;
       fitted?.reset();
       dismissalGuard.reset();
       clearKeyboardSettle();
